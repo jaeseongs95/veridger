@@ -43,7 +43,7 @@ class ServiceStartHoldTest {
             return new CommandResult(0, "", "", false);
         }
         // the labels are in the language of the system
-        return new CommandResult(0, "        TYPE               : 10  WIN32_OWN_PROCESS\r\n        \uC2DC\uC791 \uC720\uD615          : "
+        return new CommandResult(0, "        TYPE               : 10  WIN32_OWN_PROCESS\r\n        시작 유형          : "
                 + services.get(service) + "\r\n        ERROR_CONTROL      : 1   NORMAL\r\n", "", false);
     }
 
@@ -113,5 +113,26 @@ class ServiceStartHoldTest {
 
         assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START  (DELAYED)"), Map.entry("b", "3   DEMAND_START"));
         assertThat(lib).isEmptyDirectory();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8852")
+    @Test
+    @DisplayName("a run that registered the services anew leaves no record: a service that the operator disables later stays disabled")
+    void anEndedHoldLeavesNoRecord() throws Exception {
+        services.put("a", "2   AUTO_START");
+        ServiceStartHold installation = new ServiceStartHold();
+        installation.hold(this::sc, "a", lib);
+        // the registration gives the service its start type
+        services.put("a", "2   AUTO_START");
+        installation.end();
+        assertThat(lib).isEmptyDirectory();
+        services.put("a", "4   DISABLED");
+
+        ServiceStartHold next = new ServiceStartHold();
+        next.hold(this::sc, "a", lib);
+        next.release(this::sc);
+
+        assertThat(next.keptOff("a")).isTrue();
+        assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"));
     }
 }

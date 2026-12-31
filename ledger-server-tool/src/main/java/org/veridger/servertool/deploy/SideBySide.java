@@ -13,6 +13,7 @@ import java.util.concurrent.Future;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Steps on a host that need no order among themselves, such as stopping the two servers, run side by side, so that they take as
@@ -29,15 +30,18 @@ public final class SideBySide {
 
     /** Runs the steps and returns when all ended; the failure of the first one that failed is thrown, the others with it. */
     public static void run(List<Step> steps) throws IOException, InterruptedException {
-        List<Future<Void>> ended;
+        if (steps.isEmpty()) {
+            return;
+        }
+        List<Future<@Nullable Void>> ended;
         try (ExecutorService workers = Executors.newFixedThreadPool(steps.size())) {
-            ended = workers.invokeAll(steps.stream().<Callable<Void>>map(step -> () -> {
+            ended = workers.invokeAll(steps.stream().<Callable<@Nullable Void>>map(step -> () -> {
                 step.run();
                 return null;
             }).toList());
         }
         List<Throwable> failures = new ArrayList<>();
-        for (Future<Void> step : ended) {
+        for (Future<@Nullable Void> step : ended) {
             try {
                 step.get();
             } catch (ExecutionException failed) {

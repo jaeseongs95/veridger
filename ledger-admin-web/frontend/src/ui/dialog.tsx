@@ -9,6 +9,7 @@ import { cx } from "./cx";
 import { FooterPlace } from "./dialog-footer";
 import { DialogForms, keepFocus, wayBack } from "./dialog-state";
 import { useLeaveGuard } from "./leave-guard";
+import { useScrollStop } from "./scrolls";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
 const WAY_OUT = "[data-way-out] button:not(:disabled)";
@@ -92,10 +93,7 @@ export function Dialog({
           {/* a low screen, such as a phone on its side, gives the content the room of the margins */}
           <header className="flex items-start gap-3 border-b px-5 py-4 [@media(max-height:500px)]:py-2">
             <div className="min-w-0 flex-1 space-y-1">
-              {/* a long name is never cut: past four lines it scrolls in its own place, and the half line at the bottom tells that it goes on */}
-              <Base.Title className="max-h-[4.5lh] overflow-y-auto text-md font-semibold wrap-anywhere">
-                {title}
-              </Base.Title>
+              <Heading>{title}</Heading>
               {description && <Base.Description className="text-sm text-muted">{description}</Base.Description>}
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
@@ -114,5 +112,18 @@ export function Dialog({
         </Base.Popup>
       </Base.Portal>
     </Base.Root>
+  );
+}
+
+/**
+ * The name of a dialog. A long one is never cut: past four lines it scrolls in its own place, by the keyboard too, and the half
+ * line at the bottom tells that it goes on.
+ */
+function Heading({ children }: { children: ReactNode }) {
+  const { ref, tabIndex } = useScrollStop<HTMLHeadingElement>();
+  return (
+    <Base.Title ref={ref} tabIndex={tabIndex} className="max-h-[4.5lh] overflow-y-auto text-md font-semibold wrap-anywhere">
+      {children}
+    </Base.Title>
   );
 }

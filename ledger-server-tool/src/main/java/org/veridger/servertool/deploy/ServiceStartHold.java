@@ -28,7 +28,8 @@ import org.veridger.servertool.deploy.HostCommands.CommandResult;
  * Keeps services of Windows from starting while their files change. A stopped service can have a restart of its failure
  * actions due, which no stop takes back; Windows does not start a disabled service. {@link #release} gives each service the
  * start type that it had. That type is also written beside the programs, where only an administrator writes, before the service
- * is disabled: a run that is ended before it releases leaves it for the next one.
+ * is disabled: a run that is ended before it releases leaves it for the next one, and a run that registered the services anew
+ * takes it away by {@link #end}.
  */
 @Slf4j
 public final class ServiceStartHold {
@@ -116,6 +117,17 @@ public final class ServiceStartHold {
         if (failure != null) {
             throw failure;
         }
+        if (recordFile != null) {
+            Files.deleteIfExists(recordFile);
+        }
+    }
+
+    /**
+     * Ends the hold of services that have their start type from a new registration. Without the record, a service that the
+     * operator disables from now on is not taken for one that a run left disabled.
+     */
+    public void end() throws IOException {
+        former.clear();
         if (recordFile != null) {
             Files.deleteIfExists(recordFile);
         }

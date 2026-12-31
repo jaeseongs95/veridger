@@ -111,3 +111,50 @@ test(
     act(() => setTheme("system"));
   }),
 );
+
+test(
+  "the name of a dialog that is too long for its place is reached by the keyboard, and one that fits is no stop of the Tab key",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1750", async () => {
+    const heading = async () => {
+      const { user } = await openPage("codes");
+      await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
+      return within(await dialog(t("codes.modal.addTitle"))).getByRole("heading", { name: t("codes.modal.addTitle") });
+    };
+    expect((await heading()).tabIndex).toBe(-1);
+
+    const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100);
+    try {
+      expect((await heading()).tabIndex).toBe(0);
+    } finally {
+      tall.mockRestore();
+    }
+  }),
+);
+
+test(
+  "the link to the milestone among the words over the tests of a record is told by its line too, not by its color alone",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1751", async () => {
+    const { user } = await openPage("task");
+    await user.click(screen.getByRole("button", { name: /^Tests/ }));
+    const tests = await screen.findByRole("dialog");
+    expect(within(tests).getByRole("link", { name: "2.0.1" }).classList.contains("underline")).toBe(true);
+  }),
+);
+
+test(
+  "the word of a copy in a cell of a list is not cut by its cell",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1752", async () => {
+    const passkey = { credentialId: "a", label: "laptop", fingerprint: "1323 FD7C 68ED B367", registeredAt: "2026-12-01T00:00:00Z" };
+    const { user } = await openPage("passkeys", { props: { passkeys: [passkey] } });
+    const [copy] = within(screen.getByRole("table")).getAllByRole("button", { name: new RegExp(`^${t("common.copy")}: `) });
+    const cell = copy!.closest("td")!;
+    // the cell cuts what is too long for it, except while the word stands
+    expect(cell.classList.contains("overflow-hidden")).toBe(true);
+    expect(cell.matches(":has(output:not(:empty))")).toBe(false);
+
+    await user.click(copy!);
+
+    await waitFor(() => expect(cell.matches(":has(output:not(:empty))")).toBe(true));
+    expect(cell.classList.contains("has-[output:not(:empty)]:overflow-visible")).toBe(true);
+  }),
+);

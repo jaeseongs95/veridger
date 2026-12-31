@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -90,6 +91,42 @@ class HostUpdateServiceControlTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("veridger stop");
         assertThat(stops.getCount()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8851")
+    @Test
+    @DisplayName("no step to run side by side is no failure")
+    void noStepIsNoFailure() {
+        assertThatCode(() -> SideBySide.run(List.of())).doesNotThrowAnyException();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8853")
+    @Test
+    @DisplayName("when the operator had disabled both services, the update starts neither, and both stay disabled")
+    void bothServicesThatWereDisabledStayOff(@TempDir Path lib) throws Exception {
+        Files.writeString(lib.resolve("veridger.exe"), "stub");
+        Files.writeString(lib.resolve("veridger-admin.exe"), "stub");
+        List<List<String>> calls = Collections.synchronizedList(new ArrayList<>());
+        SystemHostUpdateServiceControl control = new SystemHostUpdateServiceControl(
+                winswWithDisabledServices(calls), lib, List.of(), lib.resolve("sc.exe"));
+
+        control.stopServices("veridger", "veridger-admin");
+        control.startServices("veridger", "veridger-admin");
+
+        assertThat(calls).doesNotContain(List.of("start"));
+        assertThat(calls).filteredOn(call -> "config".equals(call.getFirst()))
+                .isNotEmpty().allMatch(call -> "disabled".equals(call.getLast()));
+        assertThat(control.keptOff("veridger")).isTrue();
+        assertThat(control.keptOff("veridger-admin")).isTrue();
+    }
+
+    /** Wrappers that record what they are called with: both services are stopped and disabled, and every call succeeds. */
+    private static HostCommands winswWithDisabledServices(List<List<String>> calls) {
+        return spec -> {
+            calls.add(spec.arguments().subList(1, spec.arguments().size()));
+            boolean type = "qc".equals(spec.arguments().get(1));
+            return new HostCommands.CommandResult(0, type ? "        START_TYPE         : 4   DISABLED\n" : "Stopped\n", "", false);
+        };
     }
 
     /** Wrappers that record their calls: the admin web is stopped, the MCP server runs, and every other call succeeds. */

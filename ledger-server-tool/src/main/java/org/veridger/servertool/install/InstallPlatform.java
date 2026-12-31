@@ -68,6 +68,9 @@ public interface InstallPlatform {
     /** Gives the services that {@link #holdServices} held their start type again. */
     void releaseServices(InstallPlan plan) throws IOException;
 
+    /** Ends what {@link #holdServices} began when {@link #registerAndStartServices} has given the services their start type. */
+    void endHold(InstallPlan plan) throws IOException;
+
     /** The services that the operator had disabled: they are neither started nor waited for. */
     default Set<String> keptOffServices(InstallPlan plan) {
         return Set.of();

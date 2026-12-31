@@ -2213,7 +2213,7 @@
   "oauth.duration.h": "{0} hours",
   "oauth.duration.m": "{0} minutes",
   "oauth.duration.s": "{0} seconds",
-  "oauth.families.clearClient": "Stop narrowing to the app {0}",
+  "oauth.families.clearClient": "App: {0} × Stop narrowing to this app",
   "oauth.families.ofClient": "App: {0}",
   "oauth.keys.listTitle": "Key list",
   "oauth.keys.pendingNext": "A request for a new signing key is waiting. It takes effect when the MCP server is restarted.",

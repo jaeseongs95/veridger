@@ -102,6 +102,7 @@ class InstallWorkflowTest {
                 "writeSchemaUpdatesMarker",
                 "registerAndStartServices",
                 "verifyHealth",
+                "endHold",
                 "buildAotCaches",
                 "removeUnusedAotCaches");
         assertThat(output.info()).contains("ADMIN-TOKEN-ONCE")
@@ -150,6 +151,7 @@ class InstallWorkflowTest {
                 "writeUpdaterMetadata:17.0.2",
                 "registerAndStartServices",
                 "verifyHealth",
+                "endHold",
                 "buildAotCaches",
                 "removeUnusedAotCaches");
     }
@@ -418,7 +420,7 @@ class InstallWorkflowTest {
         List<Boolean> interruptedAtRelease = new ArrayList<>();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events) {
             @Override
-            public void stopServices(InstallPlan p) throws IOException, InterruptedException {
+            public void stopServices(InstallPlan p) throws InterruptedException {
                 throw new InterruptedException("stopped by the operator");
             }
 
@@ -556,7 +558,7 @@ class InstallWorkflowTest {
         workflow.execute(plan);
 
         assertThat(Thread.interrupted()).isTrue();
-        assertThat(events).endsWith("verifyHealth", "buildAotCaches");
+        assertThat(events).endsWith("verifyHealth", "endHold", "buildAotCaches");
         assertThat(output.info()).contains("install: done.");
     }
 
@@ -934,6 +936,14 @@ class InstallWorkflowTest {
     @DisplayName("an upgrade that fails after the move puts the attachment keys back into the settings folder")
     void aFailedUpgradeMovesTheAttachmentKeysBack() throws IOException {
         InstallPlan plan = planOverFormerKeys();
+
+        assertThatInstallFails(workflowWhoseDriverIsRefused(), plan).hasRootCauseMessage("driver refused");
+
+        assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
+        assertThat(Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys")).doesNotExist();
+    }
+
+    private InstallWorkflow workflowWhoseDriverIsRefused() {
         List<String> events = new ArrayList<>();
         RecordingSteps steps = new RecordingSteps(events) {
             @Override
@@ -941,13 +951,8 @@ class InstallWorkflowTest {
                 throw new IOException("driver refused");
             }
         };
-        InstallWorkflow workflow = new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+        return new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
                 steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
-
-        assertThatInstallFails(workflow, plan).hasRootCauseMessage("driver refused");
-
-        assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
-        assertThat(Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys")).doesNotExist();
     }
 
     @RequiredArgsConstructor
@@ -979,12 +984,17 @@ class InstallWorkflowTest {
         }
 
         @Override
+        public void endHold(InstallPlan plan) {
+            events.add("endHold");
+        }
+
+        @Override
         public void stopServices(InstallPlan plan) throws IOException, InterruptedException {
             events.add("stopServices");
         }
 
         @Override
-        public AttachmentKeyRelocation.Reversal ensureServiceUser(InstallPlan plan) throws IOException {
+        public AttachmentKeyRelocation.Reversal ensureServiceUser(InstallPlan plan) {
             events.add("ensureServiceUser");
             return () -> events.add("restoreAccounts");
         }

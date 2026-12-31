@@ -225,6 +225,11 @@ final class SystemInstallPlatform implements InstallPlatform {
         startHold.release(serviceControl(plan));
     }
 
+    @Override
+    public void endHold(InstallPlan plan) throws IOException {
+        startHold.end();
+    }
+
     private ServiceStartHold.ServiceControl serviceControl(InstallPlan plan) {
         return arguments -> {
             List<String> command = new ArrayList<>();

@@ -151,6 +151,7 @@ final class InstallWorkflow {
             timed("waited for both servers to answer", () -> requireHealthy(plan));
             // the registration has given the services their start type
             installed = true;
+            endHold(plan);
             long caching = System.nanoTime();
             makeAotCaches(plan);
             took("made the caches for a faster start", caching);
@@ -209,6 +210,16 @@ final class InstallWorkflow {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
+        }
+    }
+
+    /** The installation runs by now: what cannot be tidied up is said and does not take it back. */
+    private void endHold(InstallPlan plan) {
+        try {
+            platform.endHold(plan);
+        } catch (IOException notEnded) {
+            output.warn("install: the record of the start types of the services was not removed: " + describe(notEnded)
+                    + ". Run the installer again before you disable a service.");
         }
     }
 

@@ -2213,7 +2213,7 @@
   "oauth.duration.h": "{0}시간",
   "oauth.duration.m": "{0}분",
   "oauth.duration.s": "{0}초",
-  "oauth.families.clearClient": "{0} 앱으로 좁힌 것 풀기",
+  "oauth.families.clearClient": "앱: {0} × 이 앱으로 좁힌 것 풀기",
   "oauth.families.ofClient": "앱: {0}",
   "oauth.keys.listTitle": "키 목록",
   "oauth.keys.pendingNext": "새 서명 키를 만들라는 요청이 기다리고 있습니다. MCP 서버를 다시 시작하면 적용됩니다.",
