@@ -58,6 +58,12 @@ class ServiceAccountSystemTest {
     /** The line of {@code install.cmd} that lists the digests of the WinSW 2.12.0 executables that it accepts. */
     private static final Pattern ACCEPTED_WINSW = Pattern.compile("(?m)^for %%H in \\(([0-9a-f ]+)\\) do if /i \"%VI_ACTUAL%\"");
 
+    /** The line of an installer that shows a new token once. */
+    private static final Pattern SHOWN_TOKEN = Pattern.compile("(?m)(shown only now[^:\\r\\n]*: ).*");
+    /** What says how a service starts and what it wrote. */
+    private static final Pattern DIAGNOSTIC = Pattern.compile(".*\\.(args|xml|log)");
+    private static final int DIAGNOSTIC_LINES = 150;
+
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @TempDir
@@ -208,8 +214,54 @@ class ServiceAccountSystemTest {
             String passwords = database.appPassword().orElseThrow() + "\n" + database.ownerPassword().orElseThrow() + "\n";
             JavaProcess.Result installed = JavaProcess.run(runs, Map.of(), passwords, INSTALL_SECONDS,
                     jars.resolve("ledger-server-tool.jar"), arguments.toArray(String[]::new));
-            assertThat(installed.exit()).as(installed.streams()).isZero();
+            assertThat(installed.exit()).as(() -> withoutSecrets(installed.streams()) + diagnostics()).isZero();
             return installed.out();
+        }
+
+        /** What a failed test prints goes to a public log: the tokens that an installer shows once are hidden. */
+        private String withoutSecrets(String printed) {
+            String shown = SHOWN_TOKEN.matcher(printed).replaceAll("$1(hidden)");
+            for (String password : List.of(database.appPassword().orElseThrow(), database.ownerPassword().orElseThrow())) {
+                shown = shown.replace(password, "(hidden)");
+            }
+            return shown;
+        }
+
+        /** Why a service does not answer: its state, what starts it, and the end of what it and the host wrote. */
+        private String diagnostics() {
+            StringBuilder found = new StringBuilder();
+            try {
+                for (String service : List.of(name, name + "-admin")) {
+                    found.append(tool("sc.exe", "queryex", service)).append(tool("sc.exe", "qc", service));
+                }
+                Path lib = home.resolve("lib");
+                for (Path folder : List.of(lib, lib.resolve("run"), home.resolve("logs"))) {
+                    if (!Files.isDirectory(folder)) {
+                        continue;
+                    }
+                    try (Stream<Path> files = Files.list(folder)) {
+                        for (Path file : files.filter(file -> DIAGNOSTIC.matcher(file.getFileName().toString()).matches())
+                                .sorted().toList()) {
+                            found.append("\n==== ").append(file).append('\n').append(end(file));
+                        }
+                    }
+                }
+                found.append("\n==== events of the service control manager and of Java\n").append(tool("powershell.exe",
+                        "-NoProfile", "-Command", "Get-WinEvent -FilterHashtable @{LogName='System','Application'; "
+                                + "StartTime=(Get-Date).AddMinutes(-10); Level=1,2,3} -ErrorAction SilentlyContinue | "
+                                + "Where-Object { $_.Message -match '" + name + "|java' } | Select-Object -First 20 | "
+                                + "Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 200"));
+            } catch (IOException unreadable) {
+                found.append("\nthe diagnostics stopped: ").append(unreadable);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return withoutSecrets(found.toString());
+        }
+
+        private String end(Path file) throws IOException {
+            List<String> lines = Files.readAllLines(file, StandardCharsets.ISO_8859_1);
+            return String.join("\n", lines.subList(Math.max(0, lines.size() - DIAGNOSTIC_LINES), lines.size()));
         }
 
         void assertServicesRunAs(String mcp, String admin) throws IOException, InterruptedException {
@@ -342,7 +394,7 @@ class ServiceAccountSystemTest {
                 } catch (IOException | AssertionError _) {
                     return false;
                 }
-            })).as("the server on %d is healthy after the restart", port).isTrue();
+            })).as(() -> "the server on " + port + " is healthy after the restart" + diagnostics()).isTrue();
         }
 
         private void assertHealthy(int port) throws Exception {
