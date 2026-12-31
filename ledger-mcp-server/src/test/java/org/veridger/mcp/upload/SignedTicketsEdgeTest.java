@@ -8,7 +8,9 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -109,7 +111,8 @@ class SignedTicketsEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8725")
     @Test
-    @DisplayName("each injection of the signer gets its own key: a ticket of one signer of the context never opens at another")
+    @DisplayName("every kind of ticket has a key of its own: the beans of the context share one random source, and a ticket of "
+            + "one kind, or of another instance of its kind, never opens")
     void theContextGivesEveryKindOfTicketItsOwnKey() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources()
@@ -117,12 +120,26 @@ class SignedTicketsEdgeTest {
             context.registerBean(Clock.class, () -> clock);
             context.registerBean(JsonMapper.class, () -> json);
             context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
-            context.register(SignedTickets.class);
+            context.register(AttachmentUploadTickets.class, AttachmentDownloadTickets.class, TestIngestTickets.class);
             context.refresh();
+            AttachmentUploadTickets uploads = context.getBean(AttachmentUploadTickets.class);
+            AttachmentDownloadTickets downloads = context.getBean(AttachmentDownloadTickets.class);
+            TestIngestTickets ingests = context.getBean(TestIngestTickets.class);
+            String upload = uploads.issue("codex:a", "att", "up", 1L, "sha", NOW).value();
+            String download = downloads.issue("codex:a", "att", 0).value();
+            String ingest = ingests.issue("codex:a", "ing", 1L, "sha", NOW.plusSeconds(60)).value();
 
-            SampleClaims claims = new SampleClaims(NOW.getEpochSecond() + 60L);
-            String ticket = context.getBean(SignedTickets.class).seal(claims);
-            assertThat(context.getBean(SignedTickets.class).open(ticket, SampleClaims.class, SampleClaims::expires)).isEmpty();
+            assertThat(List.of(uploads.verify(download), uploads.verify(ingest), downloads.verify(upload),
+                    downloads.verify(ingest), ingests.verify(upload), ingests.verify(download)))
+                    .allMatch(Optional::isEmpty);
+            // the same kind with the same beans makes another key: the purpose of the claims alone does not part the kinds
+            SecureRandom random = context.getBean(SecureRandom.class);
+            assertThat(new AttachmentUploadTickets(clock, json, random).verify(upload)).isEmpty();
+            assertThat(new AttachmentDownloadTickets(clock, json, random).verify(download)).isEmpty();
+            assertThat(new TestIngestTickets(clock, json, random).verify(ingest)).isEmpty();
+            assertThat(uploads.verify(upload)).isPresent();
+            assertThat(downloads.verify(download)).isPresent();
+            assertThat(ingests.verify(ingest)).isPresent();
         }
     }
 

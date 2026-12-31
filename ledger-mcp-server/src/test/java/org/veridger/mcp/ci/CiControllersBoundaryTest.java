@@ -68,7 +68,6 @@ import org.veridger.mcp.ci.CiTestsController.SyncResponse;
 import org.veridger.mcp.ci.CiTestsController.TestItem;
 import org.veridger.mcp.security.McpHttpExceptionAdvice;
 import org.veridger.mcp.tool.WriteOutputs;
-import org.veridger.mcp.upload.SignedTickets;
 import org.veridger.mcp.upload.TestIngestTickets;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -145,8 +144,8 @@ class CiControllersBoundaryTest {
         TestSyncService syncService = mock(TestSyncService.class);
         TestIngestService ingestService = mock(TestIngestService.class);
         TestManifestService manifestService = mock(TestManifestService.class);
-        TestIngestTickets ticketIssuer = new TestIngestTickets(new SignedTickets(FIXED_CLOCK, JsonMapper.builder().build(),
-                new SecureRandom()));
+        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build(),
+                new SecureRandom());
         AttachmentTransferProperties transferProps = new AttachmentTransferProperties("https://mcp.example", false);
 
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
