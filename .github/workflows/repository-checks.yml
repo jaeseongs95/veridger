@@ -268,10 +268,15 @@ jobs:
       # part of every page in a browser (the longest test of all; the admin web group leaves it out).
       matrix:
         include:
-          - group: web
+          - group: web-opened-tablet
             modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
+          - group: web-browser
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
             opened: none
+            browser-pages: rest
           - group: web-opened-desktop-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -282,17 +287,23 @@ jobs:
             tasks: ":ledger-admin-web:integrationTest"
             opened: desktop
             shard: "2/2"
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
           # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
           - group: web-pages
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
             vitest-workers: "4"
+          - group: web-browser-korean
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: none
+            browser-pages: korean
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+          - group: web
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
+            opened: none
+            browser-pages: none
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: web-opened-phone
@@ -440,6 +451,7 @@ jobs:
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
           OPENED_PARTS_SHARD: ${{ matrix.shard }}
+          BROWSER_PAGES: ${{ matrix.browser-pages }}
           SERVICE_ACCOUNT_SHARD: ${{ matrix.service-accounts }}
           VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
@@ -459,6 +471,7 @@ jobs:
           fi
           if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
           if [[ -n "$OPENED_PARTS_SHARD" ]]; then tasks+=("-Pledger.test.openedPartsShard=$OPENED_PARTS_SHARD"); fi
+          if [[ -n "$BROWSER_PAGES" ]]; then tasks+=("-Pledger.test.browserPages=$BROWSER_PAGES"); fi
           if [[ -n "$SERVICE_ACCOUNT_SHARD" ]]; then tasks+=("-Pledger.test.serviceAccountShard=$SERVICE_ACCOUNT_SHARD"); fi
           # a suite that fails does not keep the later ones from running: one run shows every failure of the group
           ./gradlew --no-daemon --parallel --max-workers=3 --continue \
@@ -555,7 +568,8 @@ jobs:
       # Separate groups run the command line unit checks, the command line process tests, the client hook, the admin web,
       # and the packaged system test. The test of the admin web that opens every part of every page in a browser is the longest
       # test of all: the admin web group leaves it out, and a group for each device runs it, in two shards of the pages for the
-      # desktop and the tablet. The tests of the installed services of the packaged system are shared between two more groups.
+      # desktop and the tablet. The other tests of that class run in two groups of their own, the walk of the Korean pages in one
+      # of them. The tests of the installed services of the packaged system are shared between two more groups.
       # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
       # Because they are the longest Windows suite, they have a dedicated runner.
       # Their classes run four at a time in one test JVM (see ledger-server-tool/build.gradle.kts).
@@ -575,10 +589,6 @@ jobs:
             tasks: ":ledger-admin-web:integrationTest"
             opened: desktop
             shard: "2/2"
-          - group: web
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
-            opened: none
           # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
           - group: web-pages
             modules: "ledger-admin-web"
@@ -587,11 +597,24 @@ jobs:
           - group: system-service-accounts-1
             modules: "ledger-system-test"
             service-accounts: "1/2"
+          - group: web-browser
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: none
+            browser-pages: rest
           - group: system-service-accounts-2
             modules: "ledger-system-test"
             service-accounts: "2/2"
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+          - group: web-browser-korean
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: none
+            browser-pages: korean
+          - group: system
+            modules: "ledger-system-test"
+            service-accounts: "none"
           - group: web-opened-tablet-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -602,9 +625,11 @@ jobs:
             tasks: ":ledger-admin-web:integrationTest"
             opened: tablet
             shard: "2/2"
-          - group: system
-            modules: "ledger-system-test"
-            service-accounts: "none"
+          - group: web
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
+            opened: none
+            browser-pages: none
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -852,6 +877,7 @@ jobs:
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
           OPENED_PARTS_SHARD: ${{ matrix.shard }}
+          BROWSER_PAGES: ${{ matrix.browser-pages }}
           SERVICE_ACCOUNT_SHARD: ${{ matrix.service-accounts }}
           VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
@@ -883,6 +909,7 @@ jobs:
           }
           if ($env:OPENED_PARTS) { $tasks += "-Pledger.test.openedParts=$env:OPENED_PARTS" }
           if ($env:OPENED_PARTS_SHARD) { $tasks += "-Pledger.test.openedPartsShard=$env:OPENED_PARTS_SHARD" }
+          if ($env:BROWSER_PAGES) { $tasks += "-Pledger.test.browserPages=$env:BROWSER_PAGES" }
           if ($env:SERVICE_ACCOUNT_SHARD) { $tasks += "-Pledger.test.serviceAccountShard=$env:SERVICE_ACCOUNT_SHARD" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))

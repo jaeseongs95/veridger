@@ -119,7 +119,27 @@ require(openedPartsShard == null || openedParts in openedDevices &&
         openedPartsShard.substringBefore('/').toInt() <= openedPartsShard.substringAfter('/').toInt()) {
     "ledger.test.openedPartsShard must be number/count with ledger.test.openedParts of a device, but is '$openedPartsShard'"
 }
+// The other tests of that class run one after the other and take longer than all other classes of the suite, so the CI gives
+// them two runners: -Pledger.test.browserPages=korean runs the walk of the Korean pages, rest all others of the class, and none
+// the suite without the class. It goes with ledger.test.openedParts=none.
+val browserPages = providers.gradleProperty("ledger.test.browserPages").orNull
+require(browserPages == null || openedParts == "none" && browserPages in listOf("none", "rest", "korean")) {
+    "ledger.test.browserPages must be none, rest or korean with ledger.test.openedParts=none, but is '$browserPages'"
+}
 tasks.named<Test>("integrationTest") {
+    val pagesTest = "org.veridger.admin.PagesInTheBrowserTest"
+    val koreanWalk = "$pagesTest.koreanPagesFitEveryWindow"
+    if (browserPages == "none") {
+        filter.excludeTestsMatching(pagesTest)
+    } else if (browserPages != null) {
+        filter.includeTestsMatching(if (browserPages == "korean") koreanWalk else pagesTest)
+        if (browserPages == "rest") {
+            filter.excludeTestsMatching(koreanWalk)
+        }
+        extensions.configure<JacocoTaskExtension> {
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-browser-$browserPages.exec").get().asFile
+        }
+    }
     if (openedPartsShard != null) {
         systemProperty("ledger.test.opened-parts-shard", openedPartsShard)
     }
