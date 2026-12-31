@@ -210,8 +210,9 @@ class ServiceAccountSystemTest {
             if (account != null) {
                 arguments.add("--service-account=" + account);
             }
-            // the passwords are asked for once each, and only while the installation does not have them yet
-            String passwords = database.appPassword().orElseThrow() + "\n" + database.ownerPassword().orElseThrow() + "\n";
+            // a line each for what is asked: the password of the application account only while it is not stored, then the owner's
+            String passwords = (Files.exists(etc.resolve("secrets/common/ledger.jdbc.password"))
+                    ? "" : database.appPassword().orElseThrow() + "\n") + database.ownerPassword().orElseThrow() + "\n";
             JavaProcess.Result installed = JavaProcess.run(runs, Map.of(), passwords, INSTALL_SECONDS,
                     jars.resolve("ledger-server-tool.jar"), arguments.toArray(String[]::new));
             assertThat(installed.exit()).as(() -> withoutSecrets(installed.streams()) + diagnostics()).isZero();
