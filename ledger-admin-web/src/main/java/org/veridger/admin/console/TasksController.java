@@ -2,17 +2,10 @@
 
 package org.veridger.admin.console;
 
-import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.admin.DetailScreens;
-import org.veridger.application.admin.DetailScreens.StatusForm;
-import org.veridger.application.admin.DetailScreens.MoveForm;
-import org.veridger.application.admin.DetailScreens.WithdrawForm;
-import org.veridger.application.admin.ListScreens;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -20,6 +13,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.DetailScreens.MoveForm;
+import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.admin.DetailScreens.WithdrawForm;
+import org.veridger.application.admin.ListScreens;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.OwnerIdentity;
 
 /** The tasks of a project (filtered, paged) and the detail of a task. */
 @Controller
@@ -27,7 +27,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class TasksController {
 
     /** The filters and the paging position of the task list. */
-    public record TaskFilter(@Nullable String project, @Nullable List<String> state, @Nullable List<String> owner, @Nullable List<String> attention, @Nullable String milestone, @Nullable Integer limit,
+    public record TaskFilter(@Nullable String project, @Nullable List<String> state, @Nullable List<String> owner,
+            @Nullable List<String> attention, @Nullable String milestone, @Nullable Integer limit,
             @Nullable String cursor, @Nullable String back, @Nullable String q) {
 
         /** The narrowing and the page the screen is asked for. */

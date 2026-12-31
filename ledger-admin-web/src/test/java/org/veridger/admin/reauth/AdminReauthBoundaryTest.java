@@ -472,7 +472,8 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5999")
     @Test
-    @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC registrations")
+    @DisplayName("ReauthService.beginOidc and ReauthController.beginOidc handle missing, non-iterable, empty, and active OIDC "
+            + "registrations")
     void beginOidcCoversRegistrationDiscoveryAndControllerDelegation() {
         LoginAttempts attempts = freshAttempts();
         AdminTokenProvider provider = tokenProvider(attempts);
@@ -600,7 +601,8 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7320")
     @Test
-    @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another one takes it waits, finds none and is refused, and the challenge is verified once")
+    @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another "
+            + "one takes it waits, finds none and is refused, and the challenge is verified once")
     void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
         LoginAttempts attempts = freshAttempts();
         AdminTokenProvider provider = tokenProvider(attempts);

@@ -47,10 +47,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.Paging;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.ConsolePages;
-import org.veridger.testing.browser.DevToolsBrowser;
-import org.veridger.testing.browser.DevToolsBrowser.Device;
 import org.veridger.admin.support.Seeds;
-import org.veridger.testing.browser.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -100,6 +97,9 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.browser.DevToolsBrowser;
+import org.veridger.testing.browser.DevToolsBrowser.Device;
+import org.veridger.testing.browser.TestBrowser;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -262,14 +262,17 @@ class PagesInTheBrowserTest {
               }
               for (const table of document.querySelectorAll("table:has(th[data-column])")) {
                 const hidden = table.offsetWidth - table.parentElement.clientWidth;
-                if (table.checkVisibility() && hidden > 0) { problems.push("the list " + table.caption.textContent + " is wider than its box by " + hidden); }
+                if (table.checkVisibility() && hidden > 0) { problems.push("the list " + table.caption.textContent + " is wider than its \
+              box by " + hidden); }
               }
               for (const text of cutText(document.body, width)) { problems.push("cut: " + text); }
               for (const target of smallTargets(least)) { problems.push("small target: " + target); }
               // a range, the edge of a column, shows no text
-              for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range]), select, textarea")) {
+              for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range]), \
+              select, textarea")) {
                 const size = parseFloat(getComputedStyle(field).fontSize);
-                if (field.checkVisibility() && size < leastText) { problems.push("small text in " + (field.name || field.id) + ": " + size); }
+                if (field.checkVisibility() && size < leastText) { problems.push("small text in " + (field.name || field.id) + ": " + \
+              size); }
                 if (field.placeholder && !field.value && field.tagName === "INPUT" && getComputedStyle(field).textOverflow !== "ellipsis") {
                   problems.push("a placeholder that is cut in a letter: " + field.placeholder);
                 }
@@ -377,7 +380,8 @@ class PagesInTheBrowserTest {
                 const el = node.parentElement;
                 if (!el || checkedTextEls.has(el)) continue;
                 checkedTextEls.add(el);
-                if (el.closest(".sr-only, [hidden], dialog:not([open]), script, style, template, option, :disabled, [aria-disabled='true']")) continue;
+                if (el.closest(".sr-only, [hidden], dialog:not([open]), script, style, template, option, :disabled, \
+            [aria-disabled='true']")) continue;
                 if (isHiddenByClosedDetails(el)) continue;
                 const cs = getComputedStyle(el);
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -490,7 +494,8 @@ class PagesInTheBrowserTest {
               if (look(one) === look(other)) { problems.push("looks like the others: " + one.outerHTML.slice(0, 100)); }
               one.focus({ focusVisible: true });
               const ring = getComputedStyle(one);
-              if (ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) < 2) { problems.push("no ring: " + one.outerHTML.slice(0, 100)); }
+              if (ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) < 2) { problems.push("no ring: " + one.outerHTML.slice(0, \
+            100)); }
               return problems;
             })()""";
 
@@ -517,7 +522,8 @@ class PagesInTheBrowserTest {
               for (const fold of document.querySelectorAll("main details, [role=dialog] details")) fold.open = true;
               const top = overlays().at(-1);
               const within = top ? top.getAttribute("role") + " "
-                  + plain(top.getAttribute("aria-label") ?? document.getElementById(top.getAttribute("aria-labelledby"))?.textContent) + "/" : "";
+                  + plain(top.getAttribute("aria-label") ?? document.getElementById(top.getAttribute("aria-labelledby"))?.textContent) + \
+            "/" : "";
               const found = [];
               for (const el of (top ?? document.body).querySelectorAll("button, [role=tab], [role=menuitem]:not(a)")) {
                 if (!el.checkVisibility({ visibilityProperty: true }) || el.closest("[inert], .sr-only")) continue;
@@ -572,17 +578,20 @@ class PagesInTheBrowserTest {
     /** Waits for two frames and for every animation that ends, such as a popup that fades in. */
     private static final String STILL_SCRIPT = """
             new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations()
-                .filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished)).then(() => done(true)))))""";
+                .filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished))\
+            .then(() => done(true)))))""";
 
     /** Keeps a press from changing the records: no request but a read leaves the page, and no form is sent. */
     private static final String READ_ONLY_SCRIPT = """
             (() => {
               const reads = (method) => /^(get|head)$/i.test(method);
               const { open, send } = XMLHttpRequest.prototype;
-              XMLHttpRequest.prototype.open = function (method, ...rest) { this.writes = !reads(method); return open.call(this, method, ...rest); };
+              XMLHttpRequest.prototype.open = function (method, ...rest) { this.writes = !reads(method); return open.call(this, method, \
+            ...rest); };
               XMLHttpRequest.prototype.send = function (body) { if (!this.writes) send.call(this, body); };
               const get = window.fetch;
-              window.fetch = (input, init) => reads(init?.method ?? input.method ?? "GET") ? get.call(window, input, init) : new Promise(() => {});
+              window.fetch = (input, init) => reads(init?.method ?? input.method ?? "GET") ? get.call(window, input, init) : new \
+            Promise(() => {});
               HTMLFormElement.prototype.submit = () => {};
               addEventListener("submit", (event) => event.preventDefault(), true);
               return true;
@@ -592,7 +601,8 @@ class PagesInTheBrowserTest {
      * The texts and controls that something else lies over, so that a person cannot read or press them: the element at a point
      * of theirs is neither they, what holds them, nor what they hold. Looked at are those of the topmost popup, or of the page when
      * there is none. Meant to lie over others is a popup alone: a bar that is fixed or sticks leaves room for what is scrolled to
-     * the middle of the window. What is not seen (the select under a drawn choice) hides nothing. The points are at a quarter, the middle and three quarters of the width: the middle
+     * the middle of the window. What is not seen (the select under a drawn choice) hides nothing. The points are at a quarter,
+     * the middle and three quarters of the width: the middle
      * alone misses a neighbour over one end, and a point at an edge falls on the border of the next one. What is left of a box
      * under 4 pixels is a remainder of clipping, not something to read or press.
      */
@@ -635,14 +645,16 @@ class PagesInTheBrowserTest {
                 range.selectNodeContents(node);
                 targets.push({ el: node.parentElement, name: node.data.trim().slice(0, 40), rects: () => [...range.getClientRects()] });
               }
-              for (const el of root.querySelectorAll("a[href], button, input:not([type=hidden], [type=range]), select, textarea, summary")) {
+              for (const el of root.querySelectorAll("a[href], button, input:not([type=hidden], [type=range]), select, textarea, \
+            summary")) {
                 const field = el.matches("input:not([type=checkbox], [type=radio]), select, textarea");
                 targets.push({ el, name: el.outerHTML.replace(/\\s+/g, " ").slice(0, 100),
                   rects: () => field ? [written(el)] : [...el.getClientRects()] });
               }
               const problems = new Set();
               for (const { el, name, rects } of targets) {
-                if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest(".sr-only, script, style, option")
+                if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest(".sr-only, script, style, \
+            option")
                     || el.offsetWidth === 1 || getComputedStyle(el).pointerEvents === "none") continue;
                 el.scrollIntoView({ block: "center", inline: "center" });
                 for (let line = 0; line < rects().length; line++) {
@@ -1332,7 +1344,8 @@ class PagesInTheBrowserTest {
                             .asBoolean()) {
                         problems.add("a row is higher than its two lines" + where + ": " + browser.evaluate(
                                 "(() => [...[...document.querySelectorAll('main tbody tr')].find((row) => row.offsetHeight > 72).cells]"
-                                        + ".map((cell) => cell.offsetWidth + ':' + Math.max(0, ...[...cell.children].map((one) => one.offsetHeight))"
+                                        + ".map((cell) => cell.offsetWidth + ':' + Math.max(0, ...[...cell.children].map((one) => "
+                                                + "one.offsetHeight))"
                                         + " + ':' + cell.textContent.slice(0, 30)).join(' | '))()").asString());
                     }
                 }
@@ -1391,7 +1404,8 @@ class PagesInTheBrowserTest {
             + "so does each of its tabs")
     void aRecordWithVeryMuchStaysShort() throws Exception {
         Seeded project = seeds.project();
-        String paragraph = "The saved file loses its extension when its name is longer than the file system takes.\n\n- first\n- second\n\n";
+        String paragraph = "The saved file loses its extension when its name is longer than the file system takes.\n\n- first\n- "
+                + "second\n\n";
         String text = paragraph.repeat(4000 / paragraph.length());
         String issue = seeds.issue(project, "A name of a record that goes on and on ".repeat(7).strip());
         saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "issue", issue, 1L,
@@ -1420,7 +1434,8 @@ class PagesInTheBrowserTest {
                     JsonNode shown = browser.evaluate("""
                             (() => {
                               const part = document.querySelector('[role="tabpanel"]:not([hidden])');
-                              return { top: part.getBoundingClientRect().top / innerHeight, windows: document.documentElement.scrollHeight / innerHeight };
+                              return { top: part.getBoundingClientRect().top / innerHeight, windows: \
+                            document.documentElement.scrollHeight / innerHeight };
                             })()""");
                     assertThat(shown.path("top").asDouble()).as("%s is on the screen of a %s", part, windows.device()).isBetween(0.0, 0.9);
                     assertThat(shown.path("windows").asDouble()).as("windows of %s on a %s", part, windows.device())
@@ -1868,7 +1883,8 @@ class PagesInTheBrowserTest {
         jdbc.sql("INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at) VALUES (:kid, :pub, 'VERIFY_ONLY', :ts)")
                 .param("kid", keyId).param("pub", pubKey).param("ts", Timestamp.from(clock.instant().minusSeconds(60)))
                 .update();
-        jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, NULL, NULL, :note)")
+        jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, "
+                + "NULL, NULL, :note)")
                 .param("id", "okr_vp_" + UUID.randomUUID().toString().substring(0, 8))
                 .param("by", "token:owner").param("ts", Timestamp.from(clock.instant()))
                 .param("note", "Quarterly signing key rotation request for viewport verification").update();

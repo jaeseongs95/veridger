@@ -11,6 +11,8 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.TestsCards.TestsCardView;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
@@ -29,8 +31,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The detail screens of the console: the page of one issue, specification or task with the panel that moves

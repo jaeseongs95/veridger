@@ -50,7 +50,8 @@ class TestMcpUploadBoundaryTest {
         TestIngestTickets tickets = new TestIngestTickets(new SignedTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom()));
         ObjectProvider<TestIngestTickets> ticketProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory(
                 java.util.Map.of("tickets", tickets)).getBeanProvider(TestIngestTickets.class);
-        ObjectProvider<AttachmentTransferProperties> transferProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory()
+        ObjectProvider<AttachmentTransferProperties> transferProvider =
+                new org.springframework.beans.factory.support.StaticListableBeanFactory()
                 .getBeanProvider(AttachmentTransferProperties.class);
         TestUploadAnswers answers = new TestUploadAnswers(ticketProvider, transferProvider, CLOCK);
 

@@ -32,12 +32,12 @@ import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.AdminSessionFilter;
-import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
 import org.veridger.admin.session.SessionSignIn;
 import org.veridger.application.admin.AdminSessionService;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**

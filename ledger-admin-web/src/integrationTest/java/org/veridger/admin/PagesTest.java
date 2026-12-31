@@ -14,6 +14,11 @@ import java.util.TimeZone;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -21,11 +26,6 @@ import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.admin.web.ViewModeService;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-003, 006, 016, 017, 018, 039, 044: what the server tells the pages of a seeded project. The rows are made through the

@@ -10,11 +10,11 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
-import org.veridger.mcp.upload.SignedTickets;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
+import org.veridger.mcp.upload.SignedTickets;
 import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("UNIT")

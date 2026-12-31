@@ -9,6 +9,8 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import java.lang.reflect.RecordComponent;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -18,24 +20,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import jakarta.validation.Validation;
-import jakarta.validation.ValidatorFactory;
-import org.springframework.boot.context.properties.bind.validation.BindValidationException;
-import org.springframework.boot.context.properties.bind.validation.ValidationBindHandler;
-import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.validation.BindValidationException;
+import org.springframework.boot.context.properties.bind.validation.ValidationBindHandler;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.util.unit.DataSize;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentSettingsException;
 import org.veridger.application.support.AttachmentSettings;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.util.unit.DataSize;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ATA-019: the settings of the attachments ({@code ledger.attachments.*}) bound from a map the way Spring Boot binds them from the
@@ -72,7 +72,8 @@ class AttachmentPropertiesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0893")
     @Test
-    @DisplayName("ATA-019: the keys have the defaults of the design: 64 MiB, 512 MiB, 10 GiB, 4, a disk margin of 64 MiB, 10 minutes, 24 hours, 1 minute")
+    @DisplayName("ATA-019: the keys have the defaults of the design: 64 MiB, 512 MiB, 10 GiB, 4, a disk margin of 64 MiB, 10 minutes, 24 "
+            + "hours, 1 minute")
     void ata019_theDefaults() {
         AttachmentProperties properties = bind(required());
 
@@ -132,7 +133,8 @@ class AttachmentPropertiesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0894")
     @Test
-    @DisplayName("ATA-019: a key directory inside the attachment directory (or the same one) is a failure of the settings (no tool error code) whose message names both keys in English and Korean; a sibling whose name only starts the same is allowed")
+    @DisplayName("ATA-019: a key directory inside the attachment directory (or the same one) is a failure of the settings (no tool error "
+            + "code) whose message names both keys in English and Korean; a sibling whose name only starts the same is allowed")
     void ata019_theKeyDirectoryInsideTheStorageIsRefused() {
         for (Path inside : new Path[] {DIRECTORY.resolve("keys"), DIRECTORY, DIRECTORY.resolve("a").resolve("b")}) {
             assertThatThrownBy(() -> AttachmentSettings.properties(DIRECTORY, inside, "key-a"))

@@ -35,7 +35,10 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 
-/** The test case catalog of a project: its cases found by id, reference hash and prior id, changed under their version, and linked to milestones. */
+/**
+ * The test case catalog of a project: its cases found by id, reference hash and prior id, changed under their version, and linked
+ * to milestones.
+ */
 @VeridgerKind("INT")
 @DatabaseTest
 class TestCaseRepositoryTest {
@@ -68,7 +71,8 @@ class TestCaseRepositoryTest {
     private Case testCase(int n, @Nullable String framework, TestCaseState state, @Nullable String priorId) {
         String ref = "pkg.Suite.case" + n + "()";
         String hash = Sha256.ofText(code + ref).hex();
-        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, null, "purpose " + n,
+        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, null,
+                "purpose " + n,
                 null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, framework, "src/Suite.java", priorId, state, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0);
     }
@@ -308,7 +312,8 @@ class TestCaseRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9978")
     @Test
-    @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and the aliases are one insert that skips a taken key with no read before it")
+    @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and the "
+            + "aliases are one insert that skips a taken key with no read before it")
     void aliasesAreRecordedOnce() {
         ThreeCases cases = threeCases();
         assertThat(ctx.tx(() -> catalog.insertAliases(project,

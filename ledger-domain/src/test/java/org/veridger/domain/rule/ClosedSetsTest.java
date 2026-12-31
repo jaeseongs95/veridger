@@ -123,7 +123,8 @@ class ClosedSetsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7769")
     @Test
-    @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or format "
+    @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or "
+            + "format "
             + "character makes an unknown value")
     void closedSetsFollowTheVisibleTextPolicy() {
         String filler = Character.toString(0x3164);

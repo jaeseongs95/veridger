@@ -27,14 +27,14 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.database.repository.SqlBuilder;
-import org.veridger.testing.Waits;
-import org.veridger.testing.database.TestDatabase;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.SqlBuilder;
+import org.veridger.testing.Waits;
+import org.veridger.testing.database.TestDatabase;
 
 /**
  * SQB-009 and SQB-010: {@link SqlBuilder} on the PostgreSQL of the test PC (the shared pool of the test database support, which is
@@ -121,7 +121,8 @@ class SqlBuilderConnectionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0108")
     @Test
-    @DisplayName("SQB-009 a thread that asks while another one reads the product waits for it and does not read it again; a later call does not ask the database")
+    @DisplayName("SQB-009 a thread that asks while another one reads the product waits for it and does not read it again; a later call "
+            + "does not ask the database")
     void aThreadThatWaitsForTheProductDoesNotReadItAgain() throws Exception {
         CountDownLatch reading = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);

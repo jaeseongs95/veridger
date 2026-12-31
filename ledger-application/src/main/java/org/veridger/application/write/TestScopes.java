@@ -34,7 +34,8 @@ import org.veridger.domain.rule.TestStanding;
 
 /**
  * Evaluates and maintains {@code test_scope_member} for issues and tasks against the active enabled test cases linked
- * to each milestone, and records the cases that open work or a milestone loses before they are met. Runs inside the caller's transaction under the project lock.
+ * to each milestone, and records the cases that open work or a milestone loses before they are met. Runs inside the caller's
+ * transaction under the project lock.
  */
 @Component
 @RequiredArgsConstructor

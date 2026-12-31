@@ -25,17 +25,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.veridger.database.schema.GrantTemplate;
-import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.repository.SchemaPlacementRepository;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
-import org.veridger.database.support.SchemaCopy;
-import org.veridger.testing.database.TestSchemaServices;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.SchemaPlacementRepository;
+import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
+import org.veridger.database.support.SchemaCopy;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * INS-007 to INS-010: the grant template of the application account read as text (GRANT statements and nothing else, every table
@@ -91,7 +91,8 @@ class GrantTemplateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0290")
     @Test
-    @DisplayName("INS-007 the template holds only GRANT statements of SELECT, INSERT, UPDATE, DELETE and MAINTAIN on tables to the placeholder account")
+    @DisplayName("INS-007 the template holds only GRANT statements of SELECT, INSERT, UPDATE, DELETE and MAINTAIN on tables to the "
+            + "placeholder account")
     void ins007_theTemplateHoldsOnlyPlainGrants() {
         assertThat(statements()).isNotEmpty().allSatisfy(
                 statement -> assertThat(STATEMENT.matcher(statement).matches()).as(statement).isTrue());
@@ -111,7 +112,8 @@ class GrantTemplateTest {
                     Set.of("attachment", "attachment_file", "attachment_location", "attachment_storage", "code_namespace",
                     "driver_audit_key", "history", "history_milestone", "issue_case", "owner_audit", "owner_passkey",
                     "owner_passkey_revocation", "owner_passkey_user", "project_rules_rev", "project_rules_rev_set",
-                    "review_guidelines", "test_case_alias", "test_completion_waiver", "test_waiver_milestone", "test_run_coverage", "test_run_shard", "verification", "verification_evidence",
+                    "review_guidelines", "test_case_alias", "test_completion_waiver", "test_waiver_milestone", "test_run_coverage",
+                            "test_run_shard", "verification", "verification_evidence",
                     "verification_item", "verification_retraction", "verification_target", "verification_waiver",
                     "work_rule_ack", "work_rule_rev", "work_rule_rev_item", "work_rule_ver", "work_rule_ver_phase",
                     "work_rule_waiver")),
@@ -142,7 +144,8 @@ class GrantTemplateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")
     @Test
-    @DisplayName("INS-008 every table in the current schema is granted by the template with the rights that it is designed for, it names no other table, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
+    @DisplayName("INS-008 every table in the current schema is granted by the template with the rights that it is designed for, it names "
+            + "no other table, and MAINTAIN is given only on the tables whose statistics a large sync refreshes")
     void ins008_everyTableIsConsciouslyGranted() {
         Map<String, Set<String>> rights = rights();
         assertThat(rights.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TABLES);
@@ -182,7 +185,8 @@ class GrantTemplateTest {
     @ParameterizedTest
     @ValueSource(strings = { "public", "PUBLIC", "Public", "current_user", "CURRENT_USER", "Session_User", "session_user",
             "current_role", "CURRENT_ROLE" })
-    @DisplayName("the words that name no account but a group of them (PUBLIC, CURRENT_USER, SESSION_USER, CURRENT_ROLE, in any case) are not account names: a GRANT ... TO public would give every role the DML rights; refused before any statement runs")
+    @DisplayName("the words that name no account but a group of them (PUBLIC, CURRENT_USER, SESSION_USER, CURRENT_ROLE, in any case) are "
+            + "not account names: a GRANT ... TO public would give every role the DML rights; refused before any statement runs")
     void aReservedGranteeIsNotAnAccountName(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         DataSource untouched = untouchedDataSource();

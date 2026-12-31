@@ -72,7 +72,8 @@ class PrivateCopyAtExitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1622")
     @Test
-    @DisplayName("loading and closing a driver leaves nothing for the end of the JVM: the copy is gone when the driver is closed, and a file that the program puts at the same path later outlives the JVM")
+    @DisplayName("loading and closing a driver leaves nothing for the end of the JVM: the copy is gone when the driver is closed, and a "
+            + "file that the program puts at the same path later outlives the JVM")
     void aClosedCopyIsNotDeletedAgainWhenTheJvmEnds() throws Exception {
         try (ChildProcesses children = new ChildProcesses()) {
             Process process = children.start(new ProcessBuilder(

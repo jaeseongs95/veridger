@@ -9,15 +9,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.stereotype.Component;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.error.AdminCode;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.stereotype.Component;
 
 /**
  * The login page: the sign-in the owner chose ({@code ledger.admin.sign-in}) and the one-time code of the owner's shell that
@@ -37,7 +37,8 @@ public final class LoginPage {
             "OIDC_FAILED", "login.error.oidcFailed",
             AdminCode.UNAUTHORIZED.token(), AdminCode.UNAUTHORIZED.messageKey(),
             AdminCode.AGENT_TOKEN_FORBIDDEN.token(), AdminCode.AGENT_TOKEN_FORBIDDEN.messageKey(),
-            AdminCode.TOO_MANY_AUTH_FAILURES.token(), AdminCode.TOO_MANY_AUTH_FAILURES.messageKey(), // shown only when an interrupted wait threw it
+            AdminCode.TOO_MANY_AUTH_FAILURES.token(), // shown only when an interrupted wait threw it
+            AdminCode.TOO_MANY_AUTH_FAILURES.messageKey(), // shown only when an interrupted wait threw it
             AdminCode.PASSKEY_CODE_INVALID.token(), AdminCode.PASSKEY_CODE_INVALID.messageKey());
 
     /** A configured OpenID Connect provider: the registration id (the path of its sign-in) and its display name. */

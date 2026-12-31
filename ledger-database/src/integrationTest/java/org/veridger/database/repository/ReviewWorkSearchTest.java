@@ -2,7 +2,6 @@
 
 package org.veridger.database.repository;
 
-import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
@@ -29,6 +28,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.ReviewWork;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.OperationKey;
 
 /** A search of the review work finds the same items for every kind and text, and reads the table of the kind it asks for only. */

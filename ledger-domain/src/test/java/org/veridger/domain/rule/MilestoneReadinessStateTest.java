@@ -35,7 +35,8 @@ class MilestoneReadinessStateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8069")
     @Test
-    @DisplayName("an unmet test case or an unchecked record blocks a milestone, also one that has no items, and one with nothing to do stays empty")
+    @DisplayName("an unmet test case or an unchecked record blocks a milestone, also one that has no items, and one with nothing to do "
+            + "stays empty")
     void anUnmetTestCaseBlocks() {
         assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 0, 0)).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
         assertThat(MilestoneReadinessState.classify(2, 0, 1, 0, 3, 0, 1, 0)).isEqualTo(MilestoneReadinessState.BLOCKED);

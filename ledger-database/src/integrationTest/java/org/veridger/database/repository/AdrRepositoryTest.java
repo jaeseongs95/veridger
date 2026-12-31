@@ -68,7 +68,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0063")
     @Test
-    @DisplayName("ADR-05: numbers start at 1 per project; an update writes only over the version it read and gives the next one; a stale version writes nothing")
+    @DisplayName("ADR-05: numbers start at 1 per project; an update writes only over the version it read and gives the next one; a stale "
+            + "version writes nothing")
     void numbersAndTheConditionalUpdate() {
         Project project = seed.project();
         Project other = seed.project();
@@ -93,7 +94,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0064")
     @Test
-    @DisplayName("ADR-06: a page lists the filter newest number first and stops at the number before; the statuses narrow it, none means all; the text matches the id or the title, ignores case and takes % and _ literally; count and countByStatus agree")
+    @DisplayName("ADR-06: a page lists the filter newest number first and stops at the number before; the statuses narrow it, none means "
+            + "all; the text matches the id or the title, ignores case and takes % and _ literally; count and countByStatus agree")
     void pagesFiltersAndCounts() {
         Project project = seed.project();
         Adr one = insert(project, "Use PostgreSQL", AdrStatus.ACCEPTED, null);
@@ -149,7 +151,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0065")
     @Test
-    @DisplayName("ADR-08: a link is added once and removed once; the links list the issue, specification and task with title, state and project, by kind and id")
+    @DisplayName("ADR-08: a link is added once and removed once; the links list the issue, specification and task with title, state and "
+            + "project, by kind and id")
     void linksAreAddedOnceAndListedWithTheirTargets() {
         Project project = seed.project();
         var issue = seed.issue(project, 1, "An issue", T0);
@@ -184,7 +187,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9837")
     @Test
-    @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers that it was there, without a duplicate key")
+    @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers "
+            + "that it was there, without a duplicate key")
     void theSameLinkAddedTwiceAtTheSameTimeIsAddedOnce() throws Exception {
         Project project = seed.project();
         var issue = seed.issue(project, 1, "An issue", T0);

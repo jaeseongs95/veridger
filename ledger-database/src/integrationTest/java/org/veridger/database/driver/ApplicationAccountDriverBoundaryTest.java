@@ -36,12 +36,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.veridger.database.schema.GrantTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.BaseFakeDriver;
 import org.veridger.database.fake.NoDefaultConstructorDriver;
 import org.veridger.database.schema.ApplicationAccountAccess;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -71,7 +71,8 @@ class ApplicationAccountDriverBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
-    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on failure")
+    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on "
+            + "failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
         Driver driver = mock(Driver.class);
         Connection lowerConn = mock(Connection.class);

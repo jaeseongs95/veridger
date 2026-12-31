@@ -25,12 +25,12 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
-import org.springframework.stereotype.Component;
 import org.veridger.files.PinnedDirectory;
 
 /**

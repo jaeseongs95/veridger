@@ -13,6 +13,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationContext;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DeliverableQueryRepository;
 import org.veridger.database.repository.DeliverableQueryRepository.CheckFilter;
@@ -38,9 +41,6 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
-import org.springframework.context.ApplicationContext;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * DLM-08: the list query of the deliverables of every project: the project and the title come from the target row, every filter

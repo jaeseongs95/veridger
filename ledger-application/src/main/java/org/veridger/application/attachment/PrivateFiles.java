@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
@@ -34,7 +35,6 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceRole;
-import org.springframework.stereotype.Component;
 
 /**
  * The one place that makes what only the service account may use, and reads it: the attachment directory, its sub folders and
@@ -42,7 +42,8 @@ import org.springframework.stereotype.Component;
  * name of the operating system: POSIX permissions {@code rwx------} (directory) and {@code rw-------} (file), or on a file system
  * with ACLs an ACL with the entry of the account of this process (everything) and the entry of the account that the services run
  * as ({@link ServiceAccountProperties}, read; the key files that the installing user made are read by the services,
- * {@link org.veridger.files.ServicePrincipalAcl}); a file system with neither view cannot hold a private file and is refused for a creation.
+ * {@link org.veridger.files.ServicePrincipalAcl}); a file system with neither view cannot hold a private file and is refused for
+ * a creation.
  *
  * <p><b>Reading and using what exists does not look at who may reach it.</b> The personal edition trusts the whole PC: broad
  * permissions (group and other bits, an ACL entry for Users or Authenticated Users, which a folder on a data volume or under the

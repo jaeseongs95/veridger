@@ -20,9 +20,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
@@ -366,7 +366,8 @@ class DetailAndReadServicesBoundaryTest {
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
         VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
-                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class), mock(RecordEvidence.class));
+                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class),
+                        mock(RecordEvidence.class));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

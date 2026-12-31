@@ -13,8 +13,8 @@ import java.util.function.UnaryOperator;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.mcp.reflection.SlotPath;
 import org.springframework.util.StringUtils;
+import org.veridger.mcp.reflection.SlotPath;
 
 /**
  * A JSON schema of a tool as the MCP SDK holds it (a nested map of keywords; the SDK's {@code Tool} offers no other
@@ -36,7 +36,8 @@ import org.springframework.util.StringUtils;
  * 2.1.1 ({@code javap}), and the spike report (SPIKE_REPORT.md, b and c).
  *
  * <p>Document (read): Spring AI reference "MCP Annotations - Server"
- * (<a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html">https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html</a>). It does not describe a
+ * (<a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html">
+ * https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html</a>). It does not describe a
  * customization of the input schema ({@code additionalProperties}, enumerations); the attributes of
  * {@code @McpToolParam} are only {@code description} and {@code required}: the documentation has no such feature.
  * Its section on dynamic schemas says "Tools can accept {@code CallToolRequest} for runtime schema handling", that is

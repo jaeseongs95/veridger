@@ -9,6 +9,7 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.write.WriteContext;
 import org.veridger.database.repository.Counter;
@@ -19,7 +20,6 @@ import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.Evidence;
-import org.springframework.stereotype.Component;
 
 /**
  * The only writer of history rows, and the only place that turns a replaced row into {@code before_data}. A row is

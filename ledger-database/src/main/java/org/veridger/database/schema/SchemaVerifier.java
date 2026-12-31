@@ -6,13 +6,13 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.stereotype.Component;
+import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 
 /**
  * What an application does about the schema at startup: it only looks, it never changes anything. The schema is

@@ -55,11 +55,11 @@ import org.springframework.web.servlet.function.ServerResponse;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
-import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.testing.Waits;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
@@ -114,7 +114,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6690")
     @Test
-    @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and of the static token receive it")
+    @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and "
+            + "of the static token receive it")
     void notificationReleasesTheStreamOfARevokedFamily() throws Exception {
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         fixture.liveFamilies(transport, family -> !"fam-revoked".equals(family));
@@ -249,7 +250,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6890")
     @Test
-    @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token service, the stream of the static token still receives")
+    @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token "
+            + "service, the stream of the static token still receives")
     void oauthOffReleasesEveryFamilyStream() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         when(tokens.isFamilyLive(anyString(), any())).thenReturn(true);
@@ -271,7 +273,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6694")
     @Test
-    @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the retention window")
+    @DisplayName("Shortening dynamic accessTokenTtl via OAuthEndpointPolicy keeps existing refresh-less SSE streams alive using the "
+            + "retention window")
     void dynamicAccessTokenTtlShorteningKeepsRefreshlessSseStreamAlive() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         Duration retentionWindow = Duration.ofHours(24);
@@ -293,7 +296,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8339")
     @Test
-    @DisplayName("one notification asks the token service once about the families of all listening streams, each family once, and releases exactly the streams of the families that are not live")
+    @DisplayName("one notification asks the token service once about the families of all listening streams, each family once, and "
+            + "releases exactly the streams of the families that are not live")
     void oneRoundAsksOnceForAllStreams() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         Set<String> families = Set.of("fam-a", "fam-b", "fam-c");
@@ -342,7 +346,8 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6695")
     @Test
-    @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
+    @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked "
+            + "is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         Set<String> ended = ConcurrentHashMap.newKeySet();

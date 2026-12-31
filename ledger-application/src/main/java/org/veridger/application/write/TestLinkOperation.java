@@ -66,7 +66,8 @@ import org.veridger.domain.workrule.WorkRuleId;
  * scope to another milestone. The links of a record that leaves its project are ended by {@link MovedRecordLinks}.
  *
  * <p>Locks, in this order: the row of the project, the grant {@code test_scope} of the project, and for an issue or a task the
- * summary row of the milestone, or of both milestones of a move in the order of their ids. One history row of entity {@code test_scope} on the record records the change.
+ * summary row of the milestone, or of both milestones of a move in the order of their ids. One history row of entity 
+ * {@code test_scope} on the record records the change.
  */
 @Component
 public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkResult> {

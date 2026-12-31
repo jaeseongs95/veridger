@@ -16,7 +16,6 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
@@ -35,6 +34,7 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -79,7 +79,9 @@ class MilestoneReadsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8871")
     @Test
-    @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and REQUIRED_WHEN_SET without a project")
+    @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown "
+            + "name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and "
+            + "REQUIRED_WHEN_SET without a project")
     void theReadsNarrowedToAMilestoneTakeItsIdAndRefuseAnUnknownOne(Scenario s) {
         s.ensureMilestone("r-1.0");
         String milestoneId = id(s, "r-1.0");
@@ -140,7 +142,9 @@ class MilestoneReadsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8872")
     @Test
-    @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the project does not have is an empty page, not an error")
+    @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as "
+            + "id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the "
+            + "project does not have is an empty page, not an error")
     void theListingsGiveTheOrderAndTheIds(Scenario s) {
         s.ensureMilestone("b-first");
         s.ensureMilestone("a-second");

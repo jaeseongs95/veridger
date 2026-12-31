@@ -77,7 +77,8 @@ class JvmZoneTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1396")
     @Test
-    @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM zone check passes")
+    @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM "
+            + "zone check passes")
     void theEntryPointPinsUtcWhateverTheHostZoneIs() throws Exception {
         Path zone = temp.resolve("zone.txt");
         Ran ran = runInHostZone(EntryPoint.class, zone.toString());

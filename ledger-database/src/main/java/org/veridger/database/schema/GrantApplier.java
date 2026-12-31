@@ -10,15 +10,15 @@ import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.database.repository.SchemaPlacementRepository;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.init.DatabasePopulatorUtils;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.database.repository.SchemaPlacementRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 
 /**
  * Applies the grant template {@code db-templates/dml-grants.sql} to the application account: the account of the MCP server,
@@ -32,7 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
  * no quoting is needed and no text of the operator can become SQL. The statements run through Spring's
  * {@link ResourceDatabasePopulator}, as the schema files do (see {@link SchemaFileApplier}), on the ledger data source, whose
  * connections already use the schema of {@link SchemaProperties#name()}. Reference:
- * <a href="https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html">https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html</a> (script execution).
+ * <a href="https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html">
+ * https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html</a> (script execution).
  *
  * <p>The grant step is one use case, so it is one transaction (principle 4.4): {@link #apply} is a {@code @Transactional}
  * method of a service, and the populator takes its connection from Spring's {@code DataSourceUtils}, so it joins that

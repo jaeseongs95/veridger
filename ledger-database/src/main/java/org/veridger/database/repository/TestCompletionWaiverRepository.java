@@ -13,14 +13,14 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CompletionStates;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.validation.HasVisibleText;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-import org.springframework.validation.annotation.Validated;
 
 /**
  * The waivers of the test gate: an issue resolved or a task completed with {@code tests_waived_reason} while cases of its scope

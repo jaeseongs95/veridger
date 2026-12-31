@@ -28,8 +28,6 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import org.veridger.application.ci.OidcKeySource;
-import org.jspecify.annotations.Nullable;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
@@ -39,11 +37,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OidcTrustRepository;
@@ -182,7 +182,8 @@ class HttpOidcKeySourceBoundaryTest {
     void enforcesSsrfAddressFiltering() throws UnknownHostException {
         // Public addresses allowed
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 8, 8, 8, 8 }))).isFalse();
-        assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 100, 63, (byte) 255, (byte) 255 }))).isFalse();
+        assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 100, 63, (byte) 255, (byte) 255 })))
+                .isFalse();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 100, (byte) 128, 0, 1 }))).isFalse();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { (byte) 169, (byte) 253, 1, 1 }))).isFalse();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { (byte) 172, 15, 0, 1 }))).isFalse();
@@ -198,7 +199,8 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 10, 0, 0, 1 }))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { 100, 64, 0, 1 }))).isTrue();
-        assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { (byte) 169, (byte) 254, (byte) 169, (byte) 254 }))).isTrue();
+        assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(
+                new byte[] { (byte) 169, (byte) 254, (byte) 169, (byte) 254 }))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { (byte) 172, 16, 0, 1 }))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { (byte) 192, (byte) 168, 1, 1 }))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByAddress(new byte[] { (byte) 192, 0, 0, 1 }))).isTrue();
@@ -329,7 +331,8 @@ class HttpOidcKeySourceBoundaryTest {
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""), publicDns())
+                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""),
+                        publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
         // the keys are good and only the discovery document is wrong: another, no or a blank issuer, another host, another port
         for (String wrong : List.of("{\"issuer\":\"https://other.example\",\"jwks_uri\":\"https://idp.example/jwks\"}",
@@ -497,7 +500,8 @@ class HttpOidcKeySourceBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1615")
     @Test
-    @DisplayName("defaultTransport never follows redirects, returns empty body on non-200, and enforces maxBytes cap; it does not read the rest of an answer that it refuses")
+    @DisplayName("defaultTransport never follows redirects, returns empty body on non-200, and enforces maxBytes cap; it does not read "
+            + "the rest of an answer that it refuses")
     void defaultTransportEnforcesNoRedirectAndResponseSizeCap() throws Exception {
         AtomicInteger redirectTargetHits = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -708,7 +712,8 @@ class HttpOidcKeySourceBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7637")
     @Test
-    @DisplayName("the time limit of defaultTransport is the time of the exchange with the issuer: a client that takes longer than the limit to build still reads the answer")
+    @DisplayName("the time limit of defaultTransport is the time of the exchange with the issuer: a client that takes longer than the "
+            + "limit to build still reads the answer")
     void theTimeLimitStartsOnceTheClientIsBuilt() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/keys", ex -> {

@@ -6,8 +6,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.attachment.ConditionalOnAttachments;
 
 /**
  * Proof that an author staged one file with {@code artifact_begin}. It is the only credential of

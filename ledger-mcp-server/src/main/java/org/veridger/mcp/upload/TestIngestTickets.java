@@ -5,8 +5,8 @@ package org.veridger.mcp.upload;
 import java.time.Instant;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.attachment.ConditionalOnAttachments;
 
 /**
  * Proof that an author staged a file of test results with {@code ledger_test_results}. It is the only credential of

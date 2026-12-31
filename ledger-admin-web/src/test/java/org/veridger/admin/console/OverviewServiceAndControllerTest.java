@@ -2,7 +2,6 @@
 
 package org.veridger.admin.console;
 
-import org.veridger.admin.console.http.McpHealthClient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -26,6 +25,7 @@ import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.web.servlet.ModelAndView;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.console.http.McpHealthClient;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -64,7 +64,8 @@ class OverviewServiceAndControllerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5993")
     @Test
-    @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at 1000")
+    @DisplayName("OverviewService derives spec/task attention counts from Stats, skips attention query when all counts are 0, and caps at "
+            + "1000")
     void overviewDerivesStatsAndSkipsEmptyAttention() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
@@ -174,7 +175,8 @@ class OverviewServiceAndControllerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5994")
     @Test
-    @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest by the order of the project (the highest sort order first, whatever the names), and the cap of six hides the oldest")
+    @DisplayName("AWM-07: the overview puts blocked milestones first, then the newest by the order of the project (the highest sort order "
+            + "first, whatever the names), and the cap of six hides the oldest")
     void awm07_overviewOrdersTheNewestFirstByTheOrderOfTheProject() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
@@ -200,7 +202,9 @@ class OverviewServiceAndControllerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5995")
     @Test
-    @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline attentionDrilldown")
+    @DisplayName("OverviewService defaults blank project to configured defaultProjectId, supports explicit all-projects sentinel without "
+            + "colliding with valid project IDs, filters attentionKind without wasted queries, and serves localized inline "
+            + "attentionDrilldown")
     void overviewDefaultProjectAllTokenAndInlineAttentionDrilldown() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);

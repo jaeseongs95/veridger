@@ -96,7 +96,8 @@ class ResultOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6648")
     @Test
-    @DisplayName("parse rejects invalid structured_only types, invalid fields container, count bounds, element types, syntax, length, and unknown paths")
+    @DisplayName("parse rejects invalid structured_only types, invalid fields container, count bounds, element types, syntax, length, and "
+            + "unknown paths")
     void parseValidationBoundaries() {
         SchemaDocument schema = sampleOutputSchema();
 
@@ -260,7 +261,8 @@ class ResultOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7970")
     @Test
-    @DisplayName("a selected chain of decisions keeps the mark that it was cut, also in a list of records; an answer without the chain does not get the mark")
+    @DisplayName("a selected chain of decisions keeps the mark that it was cut, also in a list of records; an answer without the chain "
+            + "does not get the mark")
     void aSelectedChainKeepsTheMarkThatItWasCut() {
         Map<String, Object> cut = Map.of("id", "D-1", "chain", List.of(Map.of("id", "D-2", "depth", 1)), "chain_truncated", true);
         Map<String, Object> narrowed = Map.of("chain", List.of(Map.of("id", "D-2")), "chain_truncated", true);

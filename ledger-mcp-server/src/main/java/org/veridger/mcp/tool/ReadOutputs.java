@@ -523,7 +523,8 @@ public final class ReadOutputs {
                 deliverables(s.deliverables(), runs), s.childSpecs(), s.tasks(), s.issues(),
                 changes(s.recentChanges()), milestoneRefs(s.milestones()),
                 s.testCases().stream().map(c -> new SpecCase(c.linkNo(), c.caseId(), c.kind(), c.title(), c.state(),
-                        c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(), c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
+                        c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(),
+                                c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
                                 .toList())).toList(), verification, droppedItems, itemsToReturn, reviewNotice);
     }
 

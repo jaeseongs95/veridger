@@ -3,7 +3,6 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import org.veridger.testing.TestOwners;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
@@ -18,6 +17,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.util.StringUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
@@ -28,13 +34,7 @@ import org.veridger.mcp.support.ProbeTools.Pong;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.context.ApplicationContext;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.util.StringUtils;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.TestOwners;
 import org.veridger.testing.Waits;
 import org.veridger.testplatform.database.TestSql;
 

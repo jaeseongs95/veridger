@@ -11,11 +11,14 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -24,9 +27,6 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OperationKey;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.veridger.database.validation.ViolationTranslator;
 
 /**
  * Executes author-channel write operations atomically in a single transaction with batch-level and

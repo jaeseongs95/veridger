@@ -151,7 +151,8 @@ public sealed interface WriteResult {
             implements WriteResult {
 
         /**
-         * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes are in, and whether it
+         * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes
+         * are in, and whether it
          * waits for them ({@code STAGED}), was read ({@code PARSED}) or was refused ({@code FAILED}); while it is staged, when it
          * is given up if it is not sent and read by then ({@code stagedUntil}, otherwise null).
          */

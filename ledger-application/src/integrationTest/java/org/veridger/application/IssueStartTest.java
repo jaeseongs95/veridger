@@ -55,7 +55,8 @@ class IssueStartTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10676")
     @Test
-    @DisplayName("an OPEN issue is started with its author and time in the history, counts as open for attention, and is resolved by the deliverable that reports it")
+    @DisplayName("an OPEN issue is started with its author and time in the history, counts as open for attention, and is resolved by the "
+            + "deliverable that reports it")
     void anIssueIsStartedAndResolved(Scenario s) {
         SaveResult issue = s.newIssue("started");
 
@@ -96,7 +97,8 @@ class IssueStartTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10678")
     @Test
-    @DisplayName("a reviewer returns resolved work to OPEN and not to ACTIVE; the started rework stays in the returned work and the return can no longer be undone")
+    @DisplayName("a reviewer returns resolved work to OPEN and not to ACTIVE; the started rework stays in the returned work and the "
+            + "return can no longer be undone")
     void aReturnGoesToOpen(Scenario s) {
         SaveResult issue = s.newIssue("returned");
         resolve(s, issue.id(), 'a');

@@ -7,9 +7,6 @@ import java.net.http.HttpTimeoutException;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.veridger.admin.app.LedgerAdminProperties;
-import org.veridger.admin.app.WebAddress;
-import org.veridger.admin.console.McpStatus;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.stereotype.Component;
@@ -18,6 +15,9 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.app.WebAddress;
+import org.veridger.admin.console.McpStatus;
 
 /**
  * Asks the MCP server whether it is up: one {@code GET} of exactly the configured health URL (never a URL from a

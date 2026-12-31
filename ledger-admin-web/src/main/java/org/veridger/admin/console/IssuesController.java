@@ -2,17 +2,10 @@
 
 package org.veridger.admin.console;
 
-import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.admin.DetailScreens;
-import org.veridger.application.admin.DetailScreens.StatusForm;
-import org.veridger.application.admin.DetailScreens.MoveForm;
-import org.veridger.application.admin.DetailScreens.WithdrawForm;
-import org.veridger.application.admin.ListScreens;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -21,6 +14,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.DetailScreens.MoveForm;
+import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.admin.DetailScreens.WithdrawForm;
+import org.veridger.application.admin.ListScreens;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.value.OwnerIdentity;
 
 /** The issues of a project (filtered, paged) and the detail of one with its deliverables, links, and recent history. */
 @Controller
@@ -28,8 +28,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class IssuesController {
 
     /** The filters and the paging position of the list, as the query string carries them. */
-    public record IssueFilter(@Nullable String project, @Nullable List<String> status, @Nullable List<String> severity, @Nullable List<String> category, @Nullable List<String> attention,
-            @Nullable List<String> owner, @Nullable String taskId, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
+    public record IssueFilter(@Nullable String project, @Nullable List<String> status, @Nullable List<String> severity,
+            @Nullable List<String> category, @Nullable List<String> attention,
+            @Nullable List<String> owner, @Nullable String taskId, @Nullable String milestone, @Nullable Integer limit,
+                    @Nullable String cursor, @Nullable String back,
             @Nullable String q) {
 
         /** The narrowing and the page the screen is asked for. */
