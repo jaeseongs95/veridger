@@ -217,21 +217,24 @@ class UpdateClientServiceQueueAndChecksumTest {
         byte[] payload = "downloaded-release-bytes".getBytes(StandardCharsets.UTF_8);
         StubHttpClient okClient = new StubHttpClient(_ -> StubHttpClient.Reply.ok(payload));
 
-        // API base URI without host covers null apiHost branch in constructor
+        // an API base without a host never reaches the client: the binding of the settings refuses it
         LedgerAdminProperties noHostProps = props(true, "http:", dir, "4.3.0", null);
-        GitHubReleaseClient noHostClient = UpdateTestBeans.releaseClient(beans, noHostProps, okClient);
+        assertThatThrownBy(() -> UpdateTestBeans.releaseClient(beans, noHostProps, okClient))
+                .hasStackTraceContaining("ledger.admin.update.api-base-url must be an http or https URL with a host");
+        GitHubReleaseClient plainClient = UpdateTestBeans.releaseClient(beans,
+                props(true, "http://127.0.0.1:8080", dir, "4.3.0", null), okClient);
 
         // a relative URI and a hostless absolute URI
-        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("/relative"), 128))
+        assertThatThrownBy(() -> plainClient.downloadBytes(URI.create("/relative"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("absolute");
-        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("http:/no-host"), 128))
+        assertThatThrownBy(() -> plainClient.downloadBytes(URI.create("http:/no-host"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("allowlist");
 
         // HTTP API base permits HTTPS downloads too and writes to file via downloadToFile
         Path downloadedFile = dir.resolve("downloaded.jar");
-        noHostClient.downloadToFile(URI.create("https://127.0.0.1/file.jar"), downloadedFile, 128);
+        plainClient.downloadToFile(URI.create("https://127.0.0.1/file.jar"), downloadedFile, 128);
         assertThat(downloadedFile).hasBinaryContent(payload);
 
         // HTTPS API base allows default port (-1) and explicit 443, and names a transport failure
