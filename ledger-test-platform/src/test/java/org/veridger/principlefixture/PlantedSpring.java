@@ -40,6 +40,21 @@ public final class PlantedSpring {
         }
     }
 
+    /** A bean with a part. */
+    @Component
+    public static class Whole {
+        public Whole(SampleBean part) {
+        }
+    }
+
+    /** A test that puts a bean together with its part by hand. */
+    public static class AssemblesBeans implements Supplier<Whole> {
+        @Override
+        public Whole get() {
+            return new Whole(new SampleBean());
+        }
+    }
+
     /** A static method that puts beans together where there is no container. */
     public static class StaticAssembly {
         public static SampleBean assemble() {

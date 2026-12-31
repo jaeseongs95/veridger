@@ -53,6 +53,35 @@ public final class CleanSpring {
         }
     }
 
+    /** What a bean asks for. */
+    public interface Port {
+    }
+
+    /** A bean that works with a port. */
+    @Component
+    public static class Whole {
+        public Whole(Port port) {
+        }
+    }
+
+    /** A test that makes the one bean it tests and gives it a fake of its own. */
+    public static class TestsOneBean implements Supplier<Whole> {
+        @Override
+        public Whole get() {
+            return new Whole(new Fake());
+        }
+
+        private static final class Fake implements Port {
+        }
+    }
+
+    /** A test that holds a client and hands it on, and calls nothing of it. */
+    public static class HandsAClientOn {
+        public Object hand(java.net.http.HttpClient client) {
+            return client;
+        }
+    }
+
     /** A configuration builds. */
     @Configuration
     public static class Assembly {
