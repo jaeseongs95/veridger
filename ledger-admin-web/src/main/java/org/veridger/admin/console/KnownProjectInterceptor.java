@@ -29,7 +29,8 @@ import org.veridger.domain.value.VisibleText;
 /**
  * Answers a screen asked for a project that is not in the list the same way on every screen that takes a project, instead of an
  * empty list here and another project there. A page that takes none ignores the parameter, as the authorization endpoint of
- * OAuth has to ignore one that it does not know. A blank value, and the value for every project, name no project. A page that is open without a sign-in
+ * OAuth has to ignore one that it does not know. A blank value, and the value for every project, name no project. A page that is
+ * open without a sign-in
  * is left as it is, so it does not tell which projects there are. It is part of the console: without a ledger database there
  * is no list of projects to check against. A list whose {@code project} only narrows it says so with {@link NarrowsByProject}.
  */
@@ -58,7 +59,8 @@ class KnownProjectInterceptor implements HandlerInterceptor, WebMvcConfigurer {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String project = request.getParameter(PROJECT);
-        if (HttpMethod.GET.matches(request.getMethod()) && request.getUserPrincipal() != null && handler instanceof HandlerMethod method && screen(method) && takesProject(method)
+        if (HttpMethod.GET.matches(request.getMethod()) && request.getUserPrincipal() != null && handler instanceof HandlerMethod method
+                && screen(method) && takesProject(method)
                 && !VisibleText.token(project).isEmpty() && !OverviewService.ALL_PROJECTS.equals(project)
                 && choices.orderedProjects().stream().noneMatch(known -> Objects.equals(known.id(), project))) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of(PROJECT, project));

@@ -14,10 +14,10 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.ConsolePages;
-import org.veridger.testing.browser.DevToolsBrowser;
-import org.veridger.testing.browser.DevToolsBrowser.Device;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.testing.browser.DevToolsBrowser;
+import org.veridger.testing.browser.DevToolsBrowser.Device;
 import org.veridger.testing.browser.TestBrowser;
 
 /**

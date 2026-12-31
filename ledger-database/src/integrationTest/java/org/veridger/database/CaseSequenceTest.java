@@ -11,6 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -21,10 +25,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.testing.Waits;
 import org.veridger.testing.database.LockWaits;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testplatform.database.TestSql;
 
 /**

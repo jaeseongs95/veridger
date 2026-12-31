@@ -44,7 +44,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.WebApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.update.ReleaseClients;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -53,6 +52,7 @@ import org.veridger.admin.support.TestHttpClient;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
 import org.veridger.admin.update.ReleaseClient;
+import org.veridger.admin.update.ReleaseClients;
 import org.veridger.admin.update.SchemaVersionSource;
 import org.veridger.admin.update.TestChecksums;
 import org.veridger.admin.update.UpdateQueue;
@@ -328,9 +328,11 @@ class UpdateFeatureTest {
         json.set("{\"tag_name\":\"v4.1.1\",\"html_url\":\"https://github.com/jaeseongs95/veridger/releases/tag/v4.1.1\","
                 + "\"body\":\"Schema-Version: V11\",\"draft\":false,\"prerelease\":false,\"assets\":["
                 + "{\"name\":\"ledger-cli.jar\",\"browser_download_url\":\"" + base + "/download/ledger-cli.jar\",\"size\":3},"
-                + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base + "/download/ledger-mcp-server.jar\",\"size\":3},"
+                + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base
+                        + "/download/ledger-mcp-server.jar\",\"size\":3},"
                 + "{\"name\":\"ledger-admin-web.jar\",\"browser_download_url\":\"" + base + "/download/ledger-admin-web.jar\",\"size\":5},"
-                + "{\"name\":\"ledger-server-tool.jar\",\"browser_download_url\":\"" + base + "/download/ledger-server-tool.jar\",\"size\":4},"
+                + "{\"name\":\"ledger-server-tool.jar\",\"browser_download_url\":\"" + base
+                        + "/download/ledger-server-tool.jar\",\"size\":4},"
                 + "{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS\",\"size\":260}"
                 + signatureAsset + "]}");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
@@ -344,7 +346,8 @@ class UpdateFeatureTest {
     @DisplayName("UPD-SIG-01: a release without the signature, with a signature that is missing, forged, of another key, "
             + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
     void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
-        String sums = "# veridger-release v4.1.1\n# veridger-required-schema V11\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.1\n# veridger-required-schema V11\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8))
+                + "  ledger-cli.jar\n"
                 + sha256Hex("mcp".getBytes(StandardCharsets.UTF_8)) + "  ledger-mcp-server.jar\n"
                 + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n"
                 + sha256Hex("tool".getBytes(StandardCharsets.UTF_8)) + "  ledger-server-tool.jar\n";
@@ -396,7 +399,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7911")
     @Test
-    @DisplayName("UPD-03: a major upgrade is refused at once; a release whose signed SHA256SUMS needs a newer schema is refused after the signature is verified, whatever the text of the release says")
+    @DisplayName("UPD-03: a major upgrade is refused at once; a release whose signed SHA256SUMS needs a newer schema is refused after the "
+            + "signature is verified, whatever the text of the release says")
     void upd03_schemaMigrationBlocksOneClickUpdate(@TempDir Path tempDir) throws Exception {
         AtomicReference<String> json = new AtomicReference<>("""
                 {
@@ -476,7 +480,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7913")
     @Test
-    @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, and malformed asset URLs; the text of the release is not read")
+    @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, and malformed asset URLs; the text of the "
+            + "release is not read")
     void upd04_ssrfDownloadHostRejected(@TempDir Path tempDir) throws Exception {
         LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0");
         GitHubReleaseClient client = ReleaseClients.client(p, TestHttpClient.shared(), mapper);
@@ -506,7 +511,8 @@ class UpdateFeatureTest {
         HttpServer http = startReleaseServer(overflowJson, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0");
-        UpdateService service = new UpdateService(localProps, schema(11), ReleaseClients.client(localProps, TestHttpClient.shared(), mapper),
+        UpdateService service = new UpdateService(localProps, schema(11),
+                ReleaseClients.client(localProps, TestHttpClient.shared(), mapper),
                 signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run);
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
 
@@ -521,7 +527,8 @@ class UpdateFeatureTest {
                   "assets": [{"name":"ledger-cli.jar","browser_download_url":"https://[::1","size":10}]
                 }
                 """);
-        UpdateService freshService = new UpdateService(localProps, schema(11), ReleaseClients.client(localProps, TestHttpClient.shared(), mapper),
+        UpdateService freshService = new UpdateService(localProps, schema(11),
+                ReleaseClients.client(localProps, TestHttpClient.shared(), mapper),
                 signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run);
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
@@ -643,7 +650,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7917")
     @Test
-    @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and /updates/status tells the snapshot")
+    @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and "
+            + "/updates/status tells the snapshot")
     void upd08_asyncStagingImmediateFeedbackAndStatusEndpoint(@TempDir Path tempDir) throws Exception {
         String base = serveRelease411();
 
@@ -845,7 +853,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7918")
     @Test
-    @DisplayName("startApplyLatest rejects up-to-date, schema-migration-required, and check-failed preconditions synchronously without polluting host status to FAILED")
+    @DisplayName("startApplyLatest rejects up-to-date, schema-migration-required, and check-failed preconditions synchronously without "
+            + "polluting host status to FAILED")
     void startApplyLatestRejectsPreconditionsSynchronouslyWithoutFailedPollution(@TempDir Path tempDir) throws Exception {
         AtomicReference<String> releaseJson = new AtomicReference<>("""
                 {

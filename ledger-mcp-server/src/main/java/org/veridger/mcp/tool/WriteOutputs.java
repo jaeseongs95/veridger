@@ -17,8 +17,8 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchResult;
-import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.TestJobProgress;
+import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 

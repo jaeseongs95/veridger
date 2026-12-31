@@ -98,7 +98,8 @@ class SessionListQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0148")
     @Test
-    @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
+    @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a "
+            + "deleted session is not listed")
     void keysetPageOfTheLatestGenerations() {
         String host = newHost();
         String first = host + ":a1";
@@ -140,7 +141,8 @@ class SessionListQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0147")
     @Test
-    @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
+    @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a "
+            + "scope, both in one grant, an empty list passes none")
     void narrowing() {
         Project p1 = seed.project();
         Project p2 = seed.project();

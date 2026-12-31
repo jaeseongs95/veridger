@@ -68,10 +68,12 @@ class GitHubReleaseAndQueueUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7952")
     @Test
-    @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size caps")
+    @DisplayName("UPD-GH-01 GitHubReleaseClient handles trailing slash, redirects, SSRF/URI guards, non-2xx, draft/prerelease, and size "
+            + "caps")
     void gitHubReleaseClientFailureAndRedirectBranches(@TempDir Path dir) throws IOException {
         AtomicInteger latestStatus = new AtomicInteger(200);
-        String[] latestBody = { "{\"tag_name\":\"v4.3.1\",\"html_url\":\"javascript:alert(1)\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}" };
+        String[] latestBody = { "{\"tag_name\":\"v4.3.1\",\"html_url\":\"javascript:alert(1)\",\"body\":\"\",\"draft\":false,"
+                + "\"prerelease\":false,\"assets\":[]}" };
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/repos/jaeseongs95/veridger/releases/latest", exchange -> {
             try (exchange) {
@@ -133,7 +135,8 @@ class GitHubReleaseAndQueueUnitTest {
         assertThat(info.htmlUrl()).isEmpty();
 
         // Malformed html_url; the text of the release is not read, whatever it says
-        latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: 99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
+        latestBody[0] = "{\"tag_name\":\"v4.3.1\",\"html_url\":\"not a uri\",\"body\":\"Schema-Version: "
+                + "99999999999999999\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
         ReleaseInfo malformedUrl = client.fetchLatest();
         assertThat(malformedUrl.htmlUrl()).isEmpty();
         assertThat(malformedUrl.version()).isEqualTo(new SemVer(4, 3, 1));

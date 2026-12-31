@@ -24,7 +24,6 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.AttentionService.BoundedCount;
@@ -44,6 +43,7 @@ import org.veridger.application.read.SearchService.SearchQuery;
 import org.veridger.application.read.StatsService.DayCount;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -272,7 +272,8 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK));
         // so is one that shows nothing, and a control character is refused as what it is
-        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of(Character.toString(0x3164)), null, null, null, null, null,
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of(Character.toString(0x3164)), null, null, null, null,
+                null,
                 null))).satisfies(refusal("keywords", ValidationReason.MUST_NOT_BE_BLANK));
         assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("\u000B"), null, null, null, null, null,
                 null))).satisfies(refusal("keywords", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000B"));
@@ -410,7 +411,8 @@ class ReadServicesBranchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1289")
     @Test
-    @DisplayName("CatalogService and HistoryService cover ProjectView default active, blank code group, missing version, and sort cursor checks")
+    @DisplayName("CatalogService and HistoryService cover ProjectView default active, blank code group, missing version, and sort cursor "
+            + "checks")
     void catalogAndHistoryServiceBranches() {
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);

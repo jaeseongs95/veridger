@@ -15,8 +15,9 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.MilestoneVerdicts;
-import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -35,14 +36,13 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** The projects and the common codes, in pages. Both lists are short; the page is cut from the ordered list. */
 @Service

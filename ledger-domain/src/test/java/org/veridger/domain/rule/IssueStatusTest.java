@@ -2,6 +2,8 @@
 
 package org.veridger.domain.rule;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.veridger.domain.rule.IssueStatus.ACTIVE;
 import static org.veridger.domain.rule.IssueStatus.DISPUTED;
 import static org.veridger.domain.rule.IssueStatus.MERGED;
@@ -9,8 +11,6 @@ import static org.veridger.domain.rule.IssueStatus.NOT_AN_ISSUE;
 import static org.veridger.domain.rule.IssueStatus.OPEN;
 import static org.veridger.domain.rule.IssueStatus.RESOLVED;
 import static org.veridger.domain.rule.IssueStatus.VERIFIED;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 
 import java.time.Instant;

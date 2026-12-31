@@ -219,7 +219,8 @@ class BoundedTransportSessionRecoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6702")
     @Test
-    @DisplayName("One OAuth client holds 17 sessions at once and none is reclaimed: the sessions of one principal have no limit of their own")
+    @DisplayName("One OAuth client holds 17 sessions at once and none is reclaimed: the sessions of one principal have no limit of their "
+            + "own")
     void oneClientHoldsMoreThanSixteenSessions() throws Exception {
         OAuthCallerAuthentication client = oauthAuth("oauth:greedy", "client-greedy", "fam-greedy");
 
@@ -418,7 +419,8 @@ class BoundedTransportSessionRecoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6707")
     @Test
-    @DisplayName("Session ID redaction, null secret ephemeral key, servlet getUserPrincipal fallback, OAuth init failure cleanup, and the family check with the existing-token lifetime of the OAuth policy, refused when OAuth is off")
+    @DisplayName("Session ID redaction, null secret ephemeral key, servlet getUserPrincipal fallback, OAuth init failure cleanup, and the "
+            + "family check with the existing-token lifetime of the OAuth policy, refused when OAuth is off")
     void constructorBoundsServletPrincipalFallbackAndOAuthTokenHook() throws Exception {
         assertThat(BoundedStreamableServerTransportProvider.redactSessionId(null)).isEqualTo("<empty>");
         assertThat(BoundedStreamableServerTransportProvider.redactSessionId("   ")).isEqualTo("<empty>");
@@ -851,7 +853,8 @@ class BoundedTransportSessionRecoveryTest {
     /** Creates a transport with the given signing secret. */
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8408")
     @Test
-    @DisplayName("with OAuth OFF the idle sweep still forgets the deleted sessions whose token family is dead, and keeps those whose family lives")
+    @DisplayName("with OAuth OFF the idle sweep still forgets the deleted sessions whose token family is dead, and keeps those whose "
+            + "family lives")
     void theSweepForgetsTheDeletedSessionsOfDeadFamiliesWithOAuthOff() {
         LedgerMcpProperties settings = TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5));
         McpSessions sessions = new McpSessions(settings, clock);

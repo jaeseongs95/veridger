@@ -8,6 +8,10 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -18,10 +22,6 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.Tokens;
-import org.springframework.context.MessageSource;
-import org.springframework.context.i18n.LocaleContextHolder;
-import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 /**
  * The localized names that the server writes into the model itself: the kinds of the attention list, the kinds of records

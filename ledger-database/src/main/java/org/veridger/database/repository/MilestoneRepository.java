@@ -561,7 +561,8 @@ public class MilestoneRepository {
         DoneStates states = doneStates(kind);
         boolean issue = kind == HistoryEntity.ISSUE;
         String state = "item." + stateColumn(kind);
-        StringBuilder query = new StringBuilder("SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, item.title, ")
+        StringBuilder query =
+                new StringBuilder("SELECT p.id, p.title, p.item_state, p.severity, p.total_n FROM (SELECT item.id, item.title, ")
                 .append(state).append(" AS item_state, ")
                 .append(severityColumn(issue)).append(" AS severity, ")
                 .append("COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY ").append(itemOrder(kind, states))

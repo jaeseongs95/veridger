@@ -27,7 +27,8 @@ class SignInChangeSweepUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0163")
     @Test
-    @DisplayName("FUP-12: in setup mode (no session service) the start revokes nothing and asks the sign-in for no digest; the sweep runs when the lifecycle starts, in a phase before the web server, and not when the beans are only made")
+    @DisplayName("FUP-12: in setup mode (no session service) the start revokes nothing and asks the sign-in for no digest; the sweep runs "
+            + "when the lifecycle starts, in a phase before the web server, and not when the beans are only made")
     void fup12_withoutASessionServiceNothingIsDone() {
         AtomicInteger saltAsked = new AtomicInteger();
         SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.TOKEN, null, null),

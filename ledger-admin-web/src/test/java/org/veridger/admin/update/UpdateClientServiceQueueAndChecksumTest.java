@@ -127,7 +127,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         // Invalid SemVer tag
         GitHubReleaseClient invalidTagClient = ReleaseClients.client(p,
                 releaseJson(
-                        "{\"tag_name\":\"nightly-build\",\"html_url\":\"\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}"),
+                        "{\"tag_name\":\"nightly-build\",\"html_url\":\"\",\"body\":\"\",\"draft\":false,"
+                                + "\"prerelease\":false,\"assets\":[]}"),
                 MAPPER);
         assertThatThrownBy(invalidTagClient::fetchLatest)
                 .isInstanceOf(IOException.class)
@@ -136,7 +137,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         // Null assets list, null html_url, and blank body
         GitHubReleaseClient nullAssetsClient = ReleaseClients.client(p,
                 releaseJson(
-                        "{\"tag_name\":\"v4.3.2\",\"html_url\":null,\"body\":\"   \",\"draft\":false,\"prerelease\":false,\"assets\":null}"),
+                        "{\"tag_name\":\"v4.3.2\",\"html_url\":null,\"body\":\"   "
+                                + "\",\"draft\":false,\"prerelease\":false,\"assets\":null}"),
                 MAPPER);
         ReleaseInfo nullAssetsInfo = nullAssetsClient.fetchLatest();
         assertThat(nullAssetsInfo.assets()).isEmpty();
@@ -170,7 +172,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         // A page address with userinfo is sanitized to an empty string
         GitHubReleaseClient userInfoHtmlUrlClient = ReleaseClients.client(p,
                 releaseJson(
-                        "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}"),
+                        "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,"
+                                + "\"prerelease\":false,\"assets\":[]}"),
                 MAPPER);
         assertThat(userInfoHtmlUrlClient.fetchLatest().htmlUrl()).isEmpty();
     }
@@ -519,7 +522,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7478")
     @Test
-    @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one with them")
+    @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one "
+            + "with them")
     void theSignedRequiredSchemaGatesTheUpdate(@TempDir Path dir) throws IOException {
         URI base = URI.create("https://api.github.com/dl/");
         String newer = sums440("# veridger-required-schema V13");
@@ -695,7 +699,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7483")
     @Test
-    @DisplayName("A failure of the background staging keeps the target version, and an unexpected error or a refused task is an internal error")
+    @DisplayName("A failure of the background staging keeps the target version, and an unexpected error or a refused task is an internal "
+            + "error")
     void backgroundFailuresKeepTheTargetAndTheirKey(@TempDir Path dir) {
         URI base = URI.create("https://api.github.com/dl/");
         LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);

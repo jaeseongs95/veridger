@@ -4,26 +4,6 @@ package org.veridger.admin.security;
 
 import jakarta.servlet.DispatcherType;
 import java.util.List;
-import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
-import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
-import org.veridger.admin.app.AdminMode;
-import org.veridger.admin.app.LedgerAdminProperties;
-import org.veridger.admin.app.SignInMethod;
-import org.veridger.admin.console.OAuthUiProperties;
-import org.veridger.admin.page.PageAssets;
-import org.veridger.admin.page.PageRenderer;
-import org.veridger.admin.passkey.EnrollmentTokenService;
-import org.veridger.admin.passkey.PasskeyEndpointGate;
-import org.veridger.admin.passkey.OwnerAccounts;
-import org.veridger.admin.passkey.PasskeyLoginGuard;
-import org.veridger.admin.passkey.PasskeyRelyingParty;
-import org.veridger.admin.reauth.OidcReauthSupport;
-import org.veridger.admin.session.AdminSessionContextRepository;
-import org.veridger.admin.session.AdminSessionFilter;
-import org.veridger.admin.session.AdminSessionLogoutHandler;
-import org.veridger.admin.web.BrowserNavigation;
-import org.veridger.domain.error.AdminCode;
-import org.veridger.domain.error.AdminException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
@@ -39,7 +19,8 @@ import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -61,17 +42,38 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.admin.app.AdminMode;
+import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.page.PageAssets;
+import org.veridger.admin.page.PageRenderer;
+import org.veridger.admin.passkey.EnrollmentTokenService;
+import org.veridger.admin.passkey.OwnerAccounts;
+import org.veridger.admin.passkey.PasskeyEndpointGate;
+import org.veridger.admin.passkey.PasskeyLoginGuard;
+import org.veridger.admin.passkey.PasskeyRelyingParty;
+import org.veridger.admin.reauth.OidcReauthSupport;
+import org.veridger.admin.session.AdminSessionContextRepository;
+import org.veridger.admin.session.AdminSessionFilter;
+import org.veridger.admin.session.AdminSessionLogoutHandler;
+import org.veridger.admin.web.BrowserNavigation;
+import org.veridger.domain.error.AdminCode;
+import org.veridger.domain.error.AdminException;
 
 /**
  * The security of the admin web, all of it Spring Security in one filter chain: the Host allow list (the firewall refuses
  * any other Host with 403, before anything else runs: the guard against DNS rebinding), the sign-in the owner chose
  * ({@code ledger.admin.sign-in}: the admin token with {@code formLogin} of the application's own page, OpenID Connect
- * {@code oauth2Login} for the one e-mail address of the owner, or a passkey with {@code webAuthn}), the one-time code of the owner's shell ({@code oneTimeTokenLogin}) that reaches the registration of a
+ * {@code oauth2Login} for the one e-mail address of the owner, or a passkey with {@code webAuthn}), the one-time code of the
+ * owner's shell ({@code oneTimeTokenLogin}) that reaches the registration of a
  * passkey, the admin token as the bearer of the JSON endpoints below {@code /api} (it reads, and it writes only when the owner
  * signs in with that token), the CSRF token with the session cookie of Spring
- * Boot ({@code SameSite=Strict}; a bearer request has no cookie to protect, so Spring Security asks it for no CSRF token), a new session id after the sign-in (fixation protection), the delay after many failed attempts and
+ * Boot ({@code SameSite=Strict}; a bearer request has no cookie to protect, so Spring Security asks it for no CSRF token), a new
+ * session id after the sign-in (fixation protection), the delay after many failed attempts and
  * the headers (CSP and the rest). Once signed in as the owner, console mutations are authorized by the authenticated session
  * and CSRF token without redundant per-write passkey re-approval.
  *
@@ -189,7 +191,8 @@ public class AdminSecurityConfiguration {
                     logout.addLogoutHandler(sessionLogoutHandler);
                 })
                 .securityContext(context -> context.securityContextRepository(sessionContextRepository))
-                .sessionManagement(session -> session.sessionFixation(SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId))
+                .sessionManagement(session -> session.sessionFixation(
+                        SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId))
                 // a request of nobody signed in makes no session: the page asked for before the sign-in is kept only in a
                 // session the browser already has, and a CSRF token gets a new session only for a page that shows a form
                 .requestCache(cache -> cache.requestCache(pagesAskedFor))

@@ -186,7 +186,8 @@ class CiOidcExchangeRateLimitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7625")
     @Test
-    @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live window is reset")
+    @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live "
+            + "window is reset")
     void manyPoliciesDoNotResetALiveWindow() {
         OidcTrustPolicy busy = policy("tp_busy");
         AtomicReference<OidcTrustPolicy> current = new AtomicReference<>(busy);

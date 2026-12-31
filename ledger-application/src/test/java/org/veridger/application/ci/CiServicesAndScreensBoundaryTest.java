@@ -213,7 +213,8 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", crossProjUpdate, "https://mcp.example", ACTOR,
                 VERIFIED, captureFailure)).satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_other"));
 
-        // setTrustPolicyState: unverified step-up, null policyId, cross-project policyId, blank/unknown state, explicit version, bad version
+        // setTrustPolicyState: unverified step-up, null policyId, cross-project policyId, blank/unknown state, explicit version,
+        // bad version
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "2", "https://mcp.example",
                 ACTOR, UNVERIFIED, captureFailure)).isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
@@ -461,7 +462,8 @@ class CiServicesAndScreensBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6015")
     @Test
-    @DisplayName("CiOidcExchangeService is non-transactional and enforces input validation, TTL clamping, replay, mid-flight policy changes, rate limit, and auth liveness")
+    @DisplayName("CiOidcExchangeService is non-transactional and enforces input validation, TTL clamping, replay, mid-flight policy "
+            + "changes, rate limit, and auth liveness")
     void ciOidcExchangeServiceBoundaries() {
         // CiOidcExchangeService MUST NOT carry @Transactional so remote JWKS HTTP I/O never holds a DB connection
         assertThat(CiOidcExchangeService.class.isAnnotationPresent(

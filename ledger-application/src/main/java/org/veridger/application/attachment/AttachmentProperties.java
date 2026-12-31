@@ -23,14 +23,17 @@ import org.veridger.domain.rule.TransferLimits;
  * constant {@link #CHUNK_BYTES}, the same for every client and every installation.
  *
  * @param directory             where the files of the bodies are kept (below the installation's data directory)
- * @param keyDirectory          where the key files are kept (the installation's own folder outside its settings and data folders, in no folder that a process imports as a configuration tree, which would make the key files properties of its {@code Environment}); outside {@code directory}
+ * @param keyDirectory          where the key files are kept (the installation's own folder outside its settings and data
+ * folders, in no folder that a process imports as a configuration tree, which would make the key files properties of its 
+ * {@code Environment}); outside {@code directory}
  * @param activeKeyId           the key that new uploads are written with; older keys stay while rows use them. It is null on a new
  *                              installation until {@code setup} has made the first key and written its id (the installer cannot know it
  *                              when it renders the settings, and {@code setup} itself has to start with it missing); a server that has
  *                              no active key does not start (the start check names the missing key)
  * @param maxFileBytes          the largest file
  * @param stagingBudgetBytes    what all uploads that are open may declare together
- * @param attachmentBudgetBytes what all kept attachments (and the open uploads) may hold together; a begin over it is refused and nothing is deleted
+ * @param attachmentBudgetBytes what all kept attachments (and the open uploads) may hold together; a begin over it is refused
+ * and nothing is deleted
  * @param diskMarginBytes       the space that has to stay free on the disk of {@code directory} after a file is written (default 64MB, the
  *                              same as {@code maxFileBytes}: one largest file is always left for the database and the logs); a begin or a
  *                              chunk with {@code usable - size < margin} is refused with ARTIFACT_STORAGE_FULL

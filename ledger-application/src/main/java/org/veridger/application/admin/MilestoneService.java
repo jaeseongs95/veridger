@@ -22,13 +22,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.Rows;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -85,7 +85,8 @@ public class MilestoneService {
      * make. The {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
      * any other project, whose tests keep no milestone from being closed. {@code uncheckedRecords} counts the records that are
-     * neither checked nor waived under the coverage gate; they are items already, so they are not part of {@link #total}. {@code version} is what a change of the milestone that
+     * neither checked nor waived under the coverage gate; they are items already, so they are not part of {@link #total}. 
+     * {@code version} is what a change of the milestone that
      * is decided on these values names. {@code openEarlier} counts the open items of the earlier milestones that neither this
      * milestone nor a later one holds. The screens and the overview read this, not the row of the repository.
      */

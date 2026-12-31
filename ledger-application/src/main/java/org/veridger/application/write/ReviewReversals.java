@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -24,7 +25,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LifecycleState;
 import org.veridger.domain.value.IssueId;
-import org.springframework.stereotype.Component;
 
 /**
  * Tells whether a reviewer's return of reported work still stands, so that a reviewer may undo it. A return

@@ -57,7 +57,8 @@ class SettingsFileLoaderTest {
     @ParameterizedTest
     @CsvSource(delimiter = ';', textBlock = """
             local.properties ; a=1\\nkey=Sup3rSecret\\uZZZZ\\n
-            local.xml        ; <?xml version="1.0"?><!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd"><properties><entry key="a">&Sup3rSecret;</entry></properties>
+            local.xml        ; <?xml version="1.0"?><!DOCTYPE properties SYSTEM \
+            "http://java.sun.com/dtd/properties.dtd"><properties><entry key="a">&Sup3rSecret;</entry></properties>
             """)
     @DisplayName("a .properties or XML file that cannot be read is named, and nothing of its text")
     void theRefusalOfAPropertiesFileShowsNothing(String name, String content) throws IOException {

@@ -20,7 +20,12 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -29,16 +34,11 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
-import org.veridger.domain.value.IdOrder;
-import org.veridger.domain.value.MaxRows;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-import org.springframework.validation.annotation.Validated;
-import org.veridger.domain.error.ValidationIssue;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.validation.Inconsistencies;
 import org.veridger.domain.validation.SelfConsistent;
+import org.veridger.domain.value.IdOrder;
+import org.veridger.domain.value.MaxRows;
 
 /**
  * The verification records of the issues, specifications and tasks: written once and never changed (the application account has
@@ -409,7 +409,8 @@ public class VerificationRepository {
 
     /** Those of {@code targetIds} whose work a reviewer ever returned, in one statement per chunk of ids. */
     public List<String> returnedAmong(DeliverableTarget entity, Collection<String> targetIds) {
-        return InLists.read(List.copyOf(targetIds), chunk -> returns("SELECT DISTINCT entity_id FROM history WHERE entity_id IN (:ids) AND ",
+        return InLists.read(List.copyOf(targetIds),
+                chunk -> returns("SELECT DISTINCT entity_id FROM history WHERE entity_id IN (:ids) AND ",
                 entity).param("ids", chunk).query(String.class).list());
     }
 

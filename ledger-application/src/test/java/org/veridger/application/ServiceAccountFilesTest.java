@@ -17,12 +17,12 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
 import org.veridger.application.oauth.OAuthKeyStore;
-import org.veridger.files.InstalledServices;
-import org.veridger.files.ServiceRole;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
+import org.veridger.files.InstalledServices;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.WindowsServiceAccount;
 
 /** Whom the private files of the servers are made for on a file system with ACLs: the account that the services run as. */

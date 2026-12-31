@@ -58,7 +58,8 @@ public class MilestoneWorkspaceScreens {
      * done), a text in their id or title, for test runs their state and source, where the page starts and its rows.
      */
     public record WorkspaceRequest(String project, String milestoneId, @Nullable String kind,
-            @Nullable String view, @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource, @Nullable String cursor,
+            @Nullable String view, @Nullable String q, @Nullable List<String> runState, @Nullable List<String> runSource,
+                    @Nullable String cursor,
             int limit) {
     }
 

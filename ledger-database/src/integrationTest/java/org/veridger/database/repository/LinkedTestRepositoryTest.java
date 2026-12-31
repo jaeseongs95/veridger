@@ -77,7 +77,8 @@ class LinkedTestRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9951")
     @Test
-    @DisplayName("a case that another suite gave another method is a conflict, before the sync and in it; the same method moves to the new suite")
+    @DisplayName("a case that another suite gave another method is a conflict, before the sync and in it; the same method moves to the "
+            + "new suite")
     void anotherMethodIsAConflict() {
         LinkedTest held = test(0, "unit", "pkg.A.one()");
         LinkedTest moved = test(1, "unit", "pkg.A.two()");
