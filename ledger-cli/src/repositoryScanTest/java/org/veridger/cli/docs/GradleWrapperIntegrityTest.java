@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Properties;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -121,10 +122,23 @@ class GradleWrapperIntegrityTest {
         }
         // the jobs: five of repository-checks (the build, Ubuntu, Windows, the licenses, SonarQube), one of release-candidate-verification
         // (SonarQube), one of release-publish (the build) and two of sdk-publish (the uploads)
-        assertThat(checked).isEqualTo(9);
+        assertThat(checked).isEqualTo(8);
     }
 
     private static int positive(int index) {
         return index < 0 ? Integer.MAX_VALUE : index;
     }
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE03")
+    @Test
+    @DisplayName("the dependencies are verified by their signatures and their digests, the keys come from the keyring of the repository alone, and no rule trusts or ignores a key for more than the one artifact that names it")
+    void theSignaturesOfTheDependenciesAreVerified() {
+        String metadata = Repository.read("gradle/verification-metadata.xml");
+
+        assertThat(metadata).contains("<verify-metadata>true</verify-metadata>", "<verify-signatures>true</verify-signatures>",
+                "<key-servers enabled=\"false\"/>").doesNotContain("<trusted-key", "<ignored-key");
+        assertThat(Repository.read("gradle/verification-keyring.keys")).contains("-----BEGIN PGP PUBLIC KEY BLOCK-----");
+        assertThat(Pattern.compile("(?s)<artifact name=\"[^\"]+\">.*?</artifact>").matcher(metadata).results()
+                .map(MatchResult::group)).isNotEmpty().allSatisfy(artifact -> assertThat(artifact).contains("<sha256 value=\""));
+    }
+
 }

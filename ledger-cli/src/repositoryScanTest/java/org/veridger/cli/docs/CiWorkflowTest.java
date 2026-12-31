@@ -10,6 +10,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -93,10 +94,9 @@ class CiWorkflowTest {
         assertThat(((Map<?, ?>) job(REPOSITORY_CHECKS, "build").get("outputs")).get("libraries-key"))
                 .as("the key that the other jobs take").isEqualTo(BUILD_KEY);
         assertThat(earlier.get("path")).as("where the libraries of the run before go").isEqualTo(libraries.get("path"));
-        assertThat(libraries.get("path")).as("what the script packs and opens").isEqualTo(SEALED_LIBRARIES);
-        assertThat(text(build.get(collect), "run")).contains("bash .github/scripts/hand-over-libraries.sh seal");
-        int opened = only(build, "run", OPEN_LIBRARIES);
-        assertThat(opened).isLessThan(compile).isGreaterThan(positionOfTheRestoring(build));
+        assertThat(libraries.get("path")).as("what the job collects").isEqualTo(LIBRARIES);
+        assertThat(text(build.get(collect), "run")).contains("cp -r \"$HOME/.gradle/caches/modules-2\" " + LIBRARIES + "/");
+        assertThat(positionOfTheRestoring(build)).isLessThan(compile);
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
             Map<?, ?> group = job(REPOSITORY_CHECKS, name);
@@ -119,7 +119,6 @@ class CiWorkflowTest {
             Map<?, ?> taken = handedOver(before, "actions/cache/restore@", NEEDED_KEY, setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
             assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
-            assertThat(only(before, "run", OPEN_LIBRARIES)).as(name).isGreaterThan(positionOfTheRestoring(before));
             assertThat(taken.get("fail-on-cache-miss")).as(name).isEqualTo(true);
             assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE")).as(name)
                     .isEqualTo("${{ github.workspace }}/.gradle/libraries");
@@ -132,103 +131,70 @@ class CiWorkflowTest {
     /** The folder in which Gradle keeps the configured build. */
     private static final String CONFIGURATION_CACHE = ".gradle/configuration-cache";
 
-    /** The file into which the script packs the libraries, whose metadata name the package mirror, encrypted. */
-    private static final String SEALED_LIBRARIES = ".gradle/libraries.sealed";
-    private static final String OPEN_LIBRARIES = "bash .github/scripts/hand-over-libraries.sh open";
-    /** The paths that hold the downloaded libraries as Gradle keeps them. */
-    private static final Pattern PLAIN_LIBRARIES = Pattern.compile(
-            "modules-2|_cacache|libraries/npm|\\.gradle/?\\s*$|\\.gradle/caches/?\\s*$|\\.gradle/libraries/?\\s*$", Pattern.MULTILINE);
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8054")
-    @Test
-    @DisplayName("no step of a workflow puts the downloaded libraries, which name the package mirror, into a cache or an artifact as they are, and whoever takes the packed ones opens them")
-    void thePlainLibrariesLeaveNoJob() {
-        List<String> handOvers = new ArrayList<>();
-        for (String name : workflowNames()) {
-            for (Map.Entry<String, List<Map<?, ?>>> job : stepsOfEveryJob(".github/workflows/" + name).entrySet()) {
-                List<Map<?, ?>> steps = job.getValue();
-                for (Map<?, ?> step : steps) {
-                    String uses = text(step, "uses");
-                    if (step.get("with") instanceof Map<?, ?> with
-                            && (uses.startsWith("actions/cache") || uses.startsWith("actions/upload-artifact@"))) {
-                        assertThat(PLAIN_LIBRARIES.matcher(String.valueOf(with.get("path"))).find())
-                                .as("the path %s of %s in %s", with.get("path"), job.getKey(), name).isFalse();
-                        if (uses.startsWith("actions/cache/restore@") && !CONFIGURATION_CACHE.equals(with.get("path"))) {
-                            handOvers.add(name + ":" + job.getKey());
-                            assertThat(with.get("path")).isEqualTo(SEALED_LIBRARIES);
-                            assertThat(text(steps.get(steps.indexOf(step) + 1), "run")).isEqualTo(OPEN_LIBRARIES);
-                        }
-                    }
-                }
-            }
-        }
-        assertThat(handOvers).as("the jobs that take libraries were found").contains("repository-checks.yml:ubuntu-group");
-    }
+    /** The folder of the downloaded libraries, which the cache holds from job to job and from run to run. */
+    private static final String LIBRARIES = ".gradle/libraries";
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8707")
     @Test
-    @DisplayName("the key of the downloaded libraries is what declares the dependencies and not the run, a run with the mirror and one without it have keys of their own, and a run whose key the cache holds neither collects nor saves them again")
+    @DisplayName("the key of the downloaded libraries is what declares the dependencies and not the run, and a run whose key the cache holds neither collects nor saves them again")
     void theLibrariesAreKeptUnderTheDependencies() {
         List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
         Map<?, ?> restore = (Map<?, ?>) build.get(positionOfTheRestoring(build)).get("with");
 
-        assertThat(String.valueOf(restore.get("key")))
-                .startsWith("${{ env.NEXUS_MIRROR_URL != '' && 'deps' || 'public-deps' }}-${{ hashFiles(")
+        assertThat(String.valueOf(restore.get("key"))).startsWith("deps-${{ hashFiles(")
                 .contains("'gradle/libs.versions.toml'", "'gradle/verification-metadata.xml'",
                         "'gradle/wrapper/gradle-wrapper.properties'", "'**/*.gradle.kts'", "'build-logic/src/main/java/**'",
                         "'**/package-lock.json'")
                 .doesNotContain("run_id", "github.sha", "'gradle.properties'");
-        assertThat(build).filteredOn(step -> text(step, "run").contains("hand-over-libraries.sh seal")
+        assertThat(build).filteredOn(step -> text(step, "run").contains("--dry-run")
                         || text(step, "uses").startsWith("actions/cache/save@")
-                        && SEALED_LIBRARIES.equals(((Map<?, ?>) step.get("with")).get("path")))
+                        && LIBRARIES.equals(((Map<?, ?>) step.get("with")).get("path")))
                 .hasSize(2).allSatisfy(step -> assertThat(step.get("if")).isEqualTo("steps.libraries.outputs.cache-hit != 'true'"));
-        assertThat(Repository.read(REPOSITORY_CHECKS) + Repository.read(".github/workflows/release-candidate-verification.yml"))
-                .doesNotContain("sealed-libraries-");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8708")
     @Test
-    @DisplayName("main takes the libraries of the very same dependencies alone, and a branch may also start from those of others")
-    void mainTakesTheExactKeyAlone() {
+    @DisplayName("a run without an entry of its dependencies starts from the newest entry of others that it may read, on main too, so only what changed is downloaded")
+    void aChangeOfTheDependenciesDownloadsTheChangeAlone() {
         List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
         Map<?, ?> restore = build.get(positionOfTheRestoring(build));
 
-        assertThat(restore.get("if")).as("main takes libraries too").isNull();
-        assertThat(((Map<?, ?>) restore.get("with")).get("restore-keys")).isEqualTo(
-                "${{ github.ref != 'refs/heads/main' && (env.NEXUS_MIRROR_URL != '' && 'deps-' || 'public-deps-') || '' }}");
+        assertThat(restore.get("if")).as("every run takes libraries").isNull();
+        assertThat(((Map<?, ?>) restore.get("with")).get("restore-keys")).isEqualTo("deps-");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8709")
     @Test
-    @DisplayName("every job that points npm to the mirror keeps what npm downloads in the file of the libraries, reads it without asking again, and opens that file before it installs packages; only Windows packages and those of Jest and Vitest are added by the build job")
+    @DisplayName("every job that installs npm packages keeps what npm downloads in the entry of the libraries, reads it without asking again, and takes that entry before it installs; when a lock file changes, the build job asks for the lists of versions again and keeps the packages")
     void theNpmPackagesGoWithTheLibraries() {
         List<String> jobs = new ArrayList<>();
         for (String name : List.of("repository-checks.yml", "release-candidate-verification.yml")) {
             String path = ".github/workflows/" + name;
             stepsOfEveryJob(path).forEach((job, steps) -> {
-                if (steps.stream().noneMatch(step -> text(step, "run").contains("configure-nexus-npm-mirror.sh"))) {
+                if (!(job(path, job).get("env") instanceof Map<?, ?> env && env.containsKey("npm_config_cache"))) {
                     return;
                 }
                 jobs.add(name + ":" + job);
-                Map<?, ?> env = (Map<?, ?>) job(path, job).get("env");
-                assertThat(env.get("npm_config_cache")).as(job)
-                        .isEqualTo("${{ github.workspace }}/.gradle/libraries/npm");
+                assertThat(env.get("npm_config_cache")).as(job).isEqualTo("${{ github.workspace }}/" + LIBRARIES + "/npm");
                 assertThat(env.get("npm_config_prefer_offline")).as(job).isEqualTo("true");
-                int opened = only(steps, "run", OPEN_LIBRARIES);
+                int taken = only(steps, "name", "Take the libraries of ");
+                assertThat(((Map<?, ?>) steps.get(taken).get("with")).get("path")).as(job).isEqualTo(LIBRARIES);
                 assertThat(IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "run").contains("test_frameworks.js")
                         || text(steps.get(i), "run").contains("npm ci") || text(steps.get(i), "run").contains("./gradlew")
                         || text(steps.get(i), "run").contains("gradlew.bat")))
-                        .as("the steps of %s that may install packages", job).allMatch(i -> i > opened);
+                        .as("the steps of %s that may install packages", job).allMatch(i -> i > taken);
             });
         }
         assertThat(jobs).containsExactlyInAnyOrder("repository-checks.yml:build", "repository-checks.yml:ubuntu-group",
                 "repository-checks.yml:windows-group", "repository-checks.yml:sonar",
                 "release-candidate-verification.yml:sonar");
 
-        String fill = steps(REPOSITORY_CHECKS, "build").stream().map(step -> text(step, "run"))
-                .filter(run -> run.contains("npm ci")).findFirst().orElseThrow();
-        assertThat(fill).contains("adapters/frameworks/*/package-lock.json", "npm ci --os=win32 --cpu=x64",
-                "cd ledger-admin-web/frontend && npm ci --os=win32", "rm -rf .gradle/libraries/npm\n");
+        List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
+        Map<?, ?> fill = build.get(only(build, "run", "npm ci"));
+        assertThat(text(fill, "run")).contains("adapters/frameworks/*/package-lock.json", "npm ci --os=win32 --cpu=x64",
+                "cd ledger-admin-web/frontend && npm ci --os=win32").doesNotContain("rm -rf");
+        assertThat((Map<?, ?>) fill.get("env")).extracting("npm_config_prefer_offline", "npm_config_prefer_online")
+                .containsExactly("false", "true");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8710")
@@ -500,6 +466,31 @@ class CiWorkflowTest {
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE01")
+    @Test
+    @DisplayName("the system group of Windows takes WinSW from an earlier run or from its release, checks it against the digests of the installer and names it to the tests, and the archive of PostgreSQL is downloaded only when no earlier run left it")
+    void theToolsOfTheWindowsGroupsAreKeptBetweenRuns() {
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
+        int kept = only(steps, "name", "Keep WinSW of an earlier run");
+        int got = only(steps, "run", "bash .github/scripts/fetch-winsw.sh \"$RUNNER_TEMP/winsw.exe\" deploy/install.cmd");
+        int checks = only(steps, "run", "--no-daemon");
+
+        assertThat(kept).isLessThan(got);
+        assertThat(got).isLessThan(checks);
+        assertThat((Map<?, ?>) steps.get(kept).get("with")).extracting("path", "key")
+                .containsExactly("${{ runner.temp }}\\winsw.exe", "winsw-${{ hashFiles('deploy/install.cmd') }}");
+        assertThat(List.of(steps.get(kept).get("if"), steps.get(got).get("if"))).containsOnly("matrix.group == 'system'");
+        assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_WINSW")).isEqualTo("${{ runner.temp }}\\winsw.exe");
+
+        int archive = only(steps, "name", "Keep the PostgreSQL archive of an earlier run");
+        assertThat(archive).isLessThan(only(steps, "run", "initdb.exe"));
+        assertThat(String.valueOf(((Map<?, ?>) steps.get(archive).get("with")).get("path")))
+                .isEqualTo("${{ runner.temp }}\\postgresql-18.7-2-windows-x64-binaries.zip");
+        assertThat(text(steps.get(only(steps, "run", "initdb.exe")), "run").lines().map(String::strip))
+                .containsSubsequence("if (-not (Test-Path -LiteralPath $archive)) {",
+                        "curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8330")
     @Test
     @DisplayName("the core group on Windows tests the build logic and checks its test cases, which no check of a module reaches")
@@ -550,59 +541,47 @@ class CiWorkflowTest {
     }
 
     private static final Pattern PIP = Pattern.compile("(?m)(?:^|[\\s\"&|;(])pip3?(?:\\.exe)?\\s+\\S");
-    private static final String PIP_MIRROR = "bash .github/scripts/configure-nexus-pip-mirror.sh";
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7998")
     @Test
-    @DisplayName("every job that sets up Python or calls pip has pip take its packages from the mirror first, under no other condition and with the three secrets, and no file of requirements goes around the index")
-    void everyJobWithPipTakesThePackagesFromTheMirror() {
+    @DisplayName("every job that installs with pip installs a file of requirements with digests and keeps what pip downloads for the next run under that file, and no file of requirements goes around the index")
+    void everyJobWithPipKeepsWhatItDownloads() {
+        Pattern install = Pattern.compile("pip --disable-pip-version-check install --require-hashes -r (\\S+)");
         List<String> withPip = new ArrayList<>();
         for (String name : workflowNames()) {
             String path = ".github/workflows/" + name;
             stepsOfEveryJob(path).forEach((job, steps) -> {
                 String place = name + ":" + job;
-                // the action that sets up Python updates pip by itself when it installs a version
-                List<Integer> users = IntStream.range(0, steps.size()).filter(i -> PIP.matcher(text(steps.get(i), "run")).find()
-                        || text(steps.get(i), "uses").startsWith("actions/setup-python@")).boxed().toList();
-                if (users.isEmpty()) {
+                List<Integer> users = IntStream.range(0, steps.size()).filter(i -> PIP.matcher(text(steps.get(i), "run")).find()).boxed()
+                        .toList();
+                if (users.isEmpty() || "release-publish.yml:build".equals(place)) {
                     return;
                 }
                 withPip.add(place);
-                int mirror = only(steps, "run", PIP_MIRROR);
-                assertThat(mirror).as("the mirror comes first in %s", place).isLessThan(users.getFirst());
-                Object condition = steps.get(mirror).get("if");
-                assertThat(users).as(place).allSatisfy(user -> assertThat(condition).isIn(null, steps.get(user).get("if")));
-                Map<String, Object> env = new TreeMap<>();
-                for (Map<?, ?> holder : List.of(job(path, job), steps.get(mirror))) {
-                    if (holder.get("env") instanceof Map<?, ?> values) {
-                        values.forEach((key, value) -> env.put(String.valueOf(key), value));
-                    }
-                }
-                assertThat(env).as(place).contains(Map.entry("NEXUS_MIRROR_URL", "${{ secrets.NEXUS_MIRROR_URL }}"),
-                        Map.entry("NEXUS_MIRROR_USER", "${{ secrets.NEXUS_MIRROR_USER }}"),
-                        Map.entry("NEXUS_MIRROR_PASSWORD", "${{ secrets.NEXUS_MIRROR_PASSWORD }}"));
+                int python = only(steps, "uses", "actions/setup-python@");
+                assertThat(python).as(place).isLessThan(users.getFirst());
+                Matcher requirements = install.matcher(text(steps.get(users.getFirst()), "run"));
+                assertThat(requirements.find()).as(place).isTrue();
+                assertThat((Map<?, ?>) steps.get(python).get("with")).as(place).extracting("cache", "cache-dependency-path")
+                        .containsExactly("pip", requirements.group(1));
             });
         }
-        assertThat(withPip).containsExactlyInAnyOrder("main-checks.yml:badges", "release-candidate-verification.yml:sonar",
-                "release-publish.yml:build",
-                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
+        assertThat(withPip).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar", "repository-checks.yml:sonar",
+                "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(Repository.files(".github/scripts", "-requirements.txt")).hasSize(2).allSatisfy(file -> assertThat(
                 Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8299")
     @Test
-    @DisplayName("the checks of both runners run the JavaScript reporters in real runs of Jest and Vitest, whose packages come from the mirror first and at the locked versions")
+    @DisplayName("the checks of both runners run the JavaScript reporters in real runs of Jest and Vitest, whose packages are at the locked versions")
     void theReportersRunInRealFrameworks() {
         for (String runner : List.of("ubuntu-group", "windows-group")) {
             List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
-            int mirror = only(steps, "run", "bash .github/scripts/configure-nexus-npm-mirror.sh");
             int run = only(steps, "run", "adapters/frameworks/test_frameworks.js");
             assertThat(text(steps.get(run), "run")).contains("node --test ",
                     "--test-reporter=./adapters/js/veridger-node-reporter.js");
-            assertThat(mirror).as(runner).isLessThan(run);
-            assertThat(only(steps, "run", OPEN_LIBRARIES)).as("%s: the packages of the build job are there", runner).isLessThan(run);
-            assertThat(steps.get(mirror).get("if")).as("every group builds the pages of the admin web").isNull();
+            assertThat(only(steps, "name", "Take the libraries of ")).as("%s: the packages of the build job are there", runner)
+                    .isLessThan(run);
             assertThat(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
         }
         List<String> locks = Repository.read("adapters/frameworks/test_frameworks.js").lines()
@@ -616,7 +595,7 @@ class CiWorkflowTest {
     void theCallsOfPipAreFound() {
         assertThat(List.of("python -m pip install x", "\"$python\" -m pip --version", "a && pip3 install x", "pip.exe download x"))
                 .allMatch(run -> PIP.matcher(run).find());
-        assertThat(List.of(PIP_MIRROR, "pipx-like run", "echo recipe", "./gradlew pipeline x")).noneMatch(run -> PIP.matcher(run).find());
+        assertThat(List.of("bash configure-pip-x.sh", "pipx-like run", "echo recipe", "./gradlew pipeline x")).noneMatch(run -> PIP.matcher(run).find());
     }
 
     /**
@@ -648,7 +627,7 @@ class CiWorkflowTest {
                         assertThat(with.get("cache-read-only")).as("cache-read-only of %s in %s", job.getKey(), name)
                                 .isEqualTo(CACHE_READ_ONLY);
                         assertThat(with.get("gradle-home-cache-excludes"))
-                                .as("the libraries, which name the package mirror, stay out of the entry of %s in %s", job.getKey(), name)
+                                .as("the libraries have an entry of their own and stay out of the one of %s in %s", job.getKey(), name)
                                 .isEqualTo("caches/modules-2");
                         assertThat(with.keySet().stream().map(String::valueOf).toList())
                                 .as("cache inputs of %s in %s", job.getKey(), name)

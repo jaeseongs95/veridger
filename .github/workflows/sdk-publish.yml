@@ -1,8 +1,8 @@
 name: SDK Publish
 
 # Uploads the test SDKs of a published release: the jar of the JUnit adapter, the npm package of the JavaScript adapter and the
-# wheel of the pytest plugin. They go to GitHub Packages (Maven and npm; it has no registry for Python packages) and to the
-# hosted repositories of the package mirror (Maven, npm and Python).
+# wheel of the pytest plugin. The jar and the npm package go to GitHub Packages (Maven and npm). It has no registry for Python
+# packages: the wheel is an asset of the release alone.
 #
 # It starts by itself when a release is published. Nothing is built here: release-publish.yml built the packages and signed their
 # digests with the release key, and every registry gets those very files.
@@ -10,11 +10,9 @@ name: SDK Publish
 #                    the tag pin alike, and requires the release line and the digest of each package. It hands on the commit of the
 #                    tag, which the other jobs check out: a tag that is moved later changes nothing of this run.
 #   github-packages: one job for each registry, with packages: write.
-#   package-mirror:  one job for each registry, with the login that may upload to the mirror and no right to write to GitHub.
-# The two jobs that upload run in the Environment sdk-publish, whose rules decide who may start them and which alone holds the
-# address and the login of the uploads to the mirror (NEXUS_PUBLISH_URL, NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD); the
-# other workflows read the mirror with secrets of their own. It is not the Environment release: a published release runs on its tag, which that Environment does not admit, and the
-# signing key of release stays out of reach of the uploads. No job has the signing key. A registry refuses a version that it holds, so when one upload failed, start the failed jobs again
+# The jobs that upload run in the Environment sdk-publish, whose rules decide who may start them. It is not the Environment
+# release: a published release runs on its tag, which that Environment does not admit, and the signing key of release stays out
+# of reach of the uploads. No job has the signing key. A registry refuses a version that it holds, so when one upload failed, start the failed jobs again
 # and not the whole run.
 #
 # By hand, for a release that is published already (18.2.0 or later; a job that uploads nothing fails):
@@ -168,64 +166,3 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bash .github/scripts/publish-test-sdk.sh github "$PACKAGE" "$RUNNER_TEMP/sdk-packages" "${TAG#v}"
-
-  package-mirror:
-    name: package mirror (${{ matrix.package }})
-    needs: take
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: sdk-publish
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [maven, npm, pypi]
-    steps:
-      - name: Checkout the commit of the tag that the first job verified
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.take.outputs.commit }}
-          persist-credentials: false
-
-      - name: Validate the Gradle wrapper
-        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-
-      - name: Set up JDK 25 (Temurin)
-        if: matrix.package == 'maven'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Set up Node.js
-        if: matrix.package == 'npm'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Take over the packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sdk-packages
-          path: ${{ runner.temp }}/sdk-packages
-
-      # the script starts ./gradlew for the jar, whose small build of its own needs no library
-      - name: Upload the package
-        env:
-          PACKAGE: ${{ matrix.package }}
-          NEXUS_PUBLISH_URL: ${{ secrets.NEXUS_PUBLISH_URL }}
-          # The script that uploads is the one of the tag. Those of 18.2.0 and 18.3.0 read the address as NEXUS_MIRROR_URL and
-          # end well without the secrets, so this step requires the secrets itself.
-          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_PUBLISH_URL }}
-          NEXUS_PUBLISH_USER: ${{ secrets.NEXUS_PUBLISH_USER }}
-          NEXUS_PUBLISH_PASSWORD: ${{ secrets.NEXUS_PUBLISH_PASSWORD }}
-        run: |
-          if [[ -z "$NEXUS_PUBLISH_URL" || -z "$NEXUS_PUBLISH_USER" || -z "$NEXUS_PUBLISH_PASSWORD" ]]; then
-            nothing="NOT uploaded: the $PACKAGE package ${TAG#v} did not go to the package mirror, because the secrets NEXUS_PUBLISH_URL, NEXUS_PUBLISH_USER and NEXUS_PUBLISH_PASSWORD are not all set."
-            echo "::error::$nothing"
-            echo "$nothing" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          bash .github/scripts/publish-test-sdk.sh mirror "$PACKAGE" "$RUNNER_TEMP/sdk-packages" "${TAG#v}"
