@@ -95,7 +95,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
         } catch (IOException failure) {
             // the services are stopped and the change did not end: nothing was made that names the new accounts
             try {
-                putBack(saved, principals.administrators(), home);
+                putBack(saved, principals.administrators());
             } catch (IOException notRestored) {
                 // only the message is shown to the operator
                 IOException both = new IOException(reason(failure) + "; " + reason(notRestored), failure);
@@ -105,7 +105,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
             throw failure;
         } catch (RuntimeException failure) {
             try {
-                putBack(saved, principals.administrators(), home);
+                putBack(saved, principals.administrators());
             } catch (IOException notRestored) {
                 failure.addSuppressed(notRestored);
             }
@@ -236,9 +236,6 @@ public final class WindowsServiceAccess implements ServiceAccess {
             }
             if (!Objects.equals(changed, before.acl())) {
                 AclAccess.set(path, changed);
-                if (Objects.equals(path, lib.getParent())) {
-                    tools.keepOutInherited(path);
-                }
             }
             if (ours && Objects.equals(path, grants.signingKeys())) {
                 // after the ACL, which the administrators may change as the owner they just became
@@ -331,7 +328,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
             failures.add(notRestored);
         }
         try {
-            putBack(saved, administrators, host.apply(layout.lib()).getParent());
+            putBack(saved, administrators);
         } catch (IOException notRestored) {
             failures.add(notRestored);
         }
@@ -377,7 +374,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
     }
 
     /** Puts every saved path back, a path before its folder. */
-    private void putBack(List<Saved> saved, UserPrincipal administrators, Path home) throws IOException {
+    private void putBack(List<Saved> saved, UserPrincipal administrators) throws IOException {
         List<IOException> failures = new ArrayList<>();
         for (Saved before : saved.reversed()) {
             try {
@@ -391,9 +388,6 @@ public final class WindowsServiceAccess implements ServiceAccess {
                     // a service that ran as the new account closed it to the administrators
                     setOwner(before.path(), administrators, administrators);
                     AclAccess.restore(before.path(), before.acl());
-                }
-                if (Objects.equals(before.path(), home)) {
-                    tools.keepOutInherited(home);
                 }
                 restoreOwner(before, administrators);
             } catch (IOException notRestored) {

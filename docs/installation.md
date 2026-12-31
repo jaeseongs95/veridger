@@ -429,7 +429,7 @@ Everything lives in `C:\ProgramData\<name>`. Each service runs as its own virtua
 and `NT SERVICE\<name>-admin` for the admin web (an installation made with another account keeps it, and
 `--service-account=<account>` can name one built-in account for both), restarts after a failure (the WinSW configuration), and
 writes its logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and Administrators and gives
-the services their access in the same step (Java, with ACLs; `icacls` only stops the inheritance of the installation folder):
+the services their access in the same step (Java, with ACLs):
 
 | Folder | MCP server | Admin web |
 |---|---|---|
@@ -444,8 +444,9 @@ the services their access in the same step (Java, with ACLs; `icacls` only stops
 | `etc\secrets\admin` | none | read |
 
 The services also list the installation folder itself, an entry that no file or folder below inherits: Java resolves the path
-of a program by listing every folder above it. The installation folder takes no permission from the folders above it; an
-installation made before 18.4.0 gets this when the installer runs on it again.
+of a program by listing every folder above it. A folder whose permissions Veridger writes takes none from the folders above
+it, so a change of permissions that you make higher up (with `icacls`, for example) does not reach into it; an installation
+made before 18.4.0 gets this when the installer runs on it again.
 
 The folder of the OAuth signing keys is the MCP server's alone. With one account for both services, that account has the wider
 right of each row. A virtual account exists only while its service is registered, so the installer registers both services

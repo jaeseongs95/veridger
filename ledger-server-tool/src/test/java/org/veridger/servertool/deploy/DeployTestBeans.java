@@ -6,10 +6,8 @@ import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.springframework.mock.env.MockEnvironment;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
@@ -28,13 +26,8 @@ final class DeployTestBeans {
         HostFiles host = new HostFiles(files);
         HostAccounts accounts = new SystemHostAccounts();
         return new ServicePlatforms(List.of(new LinuxPlatform(accounts, host, files),
-                new WindowsPlatform(accounts, _ -> () -> "tester", new WindowsAccess(), tools(), host, files, new RecordingOutput(),
+                new WindowsPlatform(accounts, _ -> () -> "tester", new WindowsAccess(), host, files, new RecordingOutput(),
                         CliMessages.of(List.of("server-messages")))));
-    }
-
-    static WindowsTools tools() {
-        return new WindowsTools(new SystemHostCommands(new HostCommandThreads().hostCommandExecutor()),
-                new MockEnvironment().withProperty("SystemRoot", Objects.requireNonNullElse(System.getenv("SystemRoot"), "")));
     }
 
     /** The defaults of an installation from the seed bundle that the build made (the class path of the tests has it). */

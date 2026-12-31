@@ -8,6 +8,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.List;
 import java.util.Objects;
@@ -24,10 +25,14 @@ import org.jspecify.annotations.NullUnmarked;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AclAccess {
 
-    /** Replaces the whole ACL of {@code path} with {@code acl}, refusing symbolic links and reparse points. */
+    /**
+     * Replaces the whole ACL of {@code path} with {@code acl}, refusing symbolic links and reparse points. A folder whose ACL
+     * was written takes nothing from the folders above: a later change of an ACL by any tool would hand their entries down to
+     * it otherwise.
+     */
     public static void set(Path path, List<AclEntry> acl) throws IOException {
-        PathGuards.requireNotLink(path);
-        requireView(path).setAcl(acl);
+        BasicFileAttributes attributes = PathGuards.requireNotLink(path);
+        write(requireView(path), path, attributes, acl);
     }
 
     /**
@@ -42,10 +47,10 @@ public final class AclAccess {
 
     /** Puts the ACL of {@code path} back as {@link #read} found it; a path whose ACL is as it was is not touched. */
     public static void restore(Path path, List<AclEntry> saved) throws IOException {
-        PathGuards.requireNotLink(path);
+        BasicFileAttributes attributes = PathGuards.requireNotLink(path);
         AclFileAttributeView view = requireView(path);
         if (!Objects.equals(saved, view.getAcl())) {
-            view.setAcl(saved);
+            write(view, path, attributes, saved);
         }
     }
 
@@ -62,6 +67,14 @@ public final class AclAccess {
     public static void setOwner(Path path, UserPrincipal owner) throws IOException {
         PathGuards.requireNotLink(path);
         requireView(path).setOwner(owner);
+    }
+
+    private static void write(AclFileAttributeView view, Path path, BasicFileAttributes attributes, List<AclEntry> acl)
+            throws IOException {
+        view.setAcl(acl);
+        if (attributes.isDirectory()) {
+            PinnedDirectory.keepOutInherited(path);
+        }
     }
 
     private static AclFileAttributeView requireView(Path path) throws IOException {

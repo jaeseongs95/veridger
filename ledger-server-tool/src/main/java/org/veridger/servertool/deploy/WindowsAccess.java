@@ -21,6 +21,7 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.veridger.files.AclAccess;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.commandline.SystemProcessUser;
@@ -123,6 +124,11 @@ public final class WindowsAccess {
     /** Replaces the ACL of the path. The owner is never changed. */
     void set(Path path, List<AclEntry> acl) throws IOException {
         AclAccess.set(path, acl);
+    }
+
+    /** Keeps the entries of the folders above out of a folder that the run does not write ({@link AclAccess#set} does). */
+    void keepOutInherited(Path folder) throws IOException {
+        PinnedDirectory.keepOutInherited(folder);
     }
 
     /** What a path had before a run changed it: put back by {@link #restore} when the run fails. */
