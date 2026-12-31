@@ -8,7 +8,7 @@
 ![중복 줄](docs/badges/duplicated-lines.svg)
 ![코드 줄 수](docs/badges/lines-of-code.svg)
 
-[English](README.md)
+[홈페이지](https://veridger.jaeseong.dev/) · [English](README.md)
 
 Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다. 에이전트는 MCP로 이슈, 명세, 작업, 산출물, 아키텍처 결정, 작업을 검증한 방법을 기록합니다. 운영자는 관리자 화면에서 프로젝트와 세션 권한을 관리하고 변경 이력을 확인합니다.
 
