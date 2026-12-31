@@ -29,6 +29,9 @@ public final class SideBySide {
 
     /** Runs the steps and returns when all ended; the failure of the first one that failed is thrown, the others with it. */
     public static void run(List<Step> steps) throws IOException, InterruptedException {
+        if (steps.isEmpty()) {
+            return;
+        }
         List<Future<Void>> ended;
         try (ExecutorService workers = Executors.newFixedThreadPool(steps.size())) {
             ended = workers.invokeAll(steps.stream().<Callable<Void>>map(step -> () -> {

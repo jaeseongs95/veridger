@@ -102,6 +102,7 @@ class InstallWorkflowTest {
                 "writeSchemaUpdatesMarker",
                 "registerAndStartServices",
                 "verifyHealth",
+                "endHold",
                 "buildAotCaches",
                 "removeUnusedAotCaches");
         assertThat(output.info()).contains("ADMIN-TOKEN-ONCE")
@@ -150,6 +151,7 @@ class InstallWorkflowTest {
                 "writeUpdaterMetadata:17.0.2",
                 "registerAndStartServices",
                 "verifyHealth",
+                "endHold",
                 "buildAotCaches",
                 "removeUnusedAotCaches");
     }
@@ -556,7 +558,7 @@ class InstallWorkflowTest {
         workflow.execute(plan);
 
         assertThat(Thread.interrupted()).isTrue();
-        assertThat(events).endsWith("verifyHealth", "buildAotCaches");
+        assertThat(events).endsWith("verifyHealth", "endHold", "buildAotCaches");
         assertThat(output.info()).contains("install: done.");
     }
 
@@ -976,6 +978,11 @@ class InstallWorkflowTest {
         @Override
         public void releaseServices(InstallPlan plan) throws IOException {
             events.add("releaseServices");
+        }
+
+        @Override
+        public void endHold(InstallPlan plan) {
+            events.add("endHold");
         }
 
         @Override

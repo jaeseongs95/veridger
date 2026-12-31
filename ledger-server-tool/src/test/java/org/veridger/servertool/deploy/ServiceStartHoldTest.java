@@ -114,4 +114,25 @@ class ServiceStartHoldTest {
         assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START  (DELAYED)"), Map.entry("b", "3   DEMAND_START"));
         assertThat(lib).isEmptyDirectory();
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8852")
+    @Test
+    @DisplayName("a run that registered the services anew leaves no record: a service that the operator disables later stays disabled")
+    void anEndedHoldLeavesNoRecord() throws Exception {
+        services.put("a", "2   AUTO_START");
+        ServiceStartHold installation = new ServiceStartHold();
+        installation.hold(this::sc, "a", lib);
+        // the registration gives the service its start type
+        services.put("a", "2   AUTO_START");
+        installation.end();
+        assertThat(lib).isEmptyDirectory();
+        services.put("a", "4   DISABLED");
+
+        ServiceStartHold next = new ServiceStartHold();
+        next.hold(this::sc, "a", lib);
+        next.release(this::sc);
+
+        assertThat(next.keptOff("a")).isTrue();
+        assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"));
+    }
 }
