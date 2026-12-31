@@ -5,6 +5,7 @@ package org.veridger.servertool.install;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -79,7 +80,7 @@ final class InstallWorkflow {
             platform.verifyToolsAvailable(plan);
             // before the services stop: a file that is missing or of another version costs no downtime
             verifyStagedInputs(plan);
-            steps.renderDeployCheck(plan);
+            timed("checked the files and the settings", () -> steps.renderDeployCheck(plan));
             previouslyRunning = platform.queryRunningServices(plan);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -97,32 +98,40 @@ final class InstallWorkflow {
         boolean installed = false;
         try {
             // before the stop: a restart that is due would start a service again while its files change
-            platform.holdServices(plan);
-            platform.stopServices(plan);
+            timed("stopped the services", () -> {
+                platform.holdServices(plan);
+                platform.stopServices(plan);
+            });
             steps.requireFreePorts(plan);
+            long saving = System.nanoTime();
             backup = backupFactory.capture(plan);
             // asked while the previous JARs are still in place
             boolean addsMigrations = UpdateMigrationCatalog.addsMigrations(plan.lib(), plan.jars());
+            took("saved the installed files", saving);
             // before the settings name the new folder of the keys; a failed run moves them back with the old settings
             keys = relocateKeys(plan);
+            long preparing = System.nanoTime();
             accounts = platform.ensureServiceUser(plan);
             String warned = steps.prepareHost(plan);
             if (!warned.isBlank()) {
                 output.warn(warned.stripTrailing());
             }
+            took("copied the programs and set who may read and change them", preparing);
 
-            steps.secretSetJdbcPassword(plan);
-            emitIfPresent(steps.tokenGenerateAdmin(plan));
-            emitIfPresent(steps.tokenGenerateMcp(plan));
-            emitIfPresent(steps.driverRegister(plan));
+            timed("stored the database password", () -> steps.secretSetJdbcPassword(plan));
+            timed("made the access tokens", () -> {
+                emitIfPresent(steps.tokenGenerateAdmin(plan));
+                emitIfPresent(steps.tokenGenerateMcp(plan));
+            });
+            timed("registered the JDBC driver", () -> emitIfPresent(steps.driverRegister(plan)));
             if (platform.initializesAttachmentKeyAsInstaller()) {
-                steps.initAttachmentKey(plan);
+                timed("made the key of the attachments", () -> steps.initAttachmentKey(plan));
             }
             if (plan.automaticSchemaUpdates()) {
-                steps.hostUpdateProvision(plan);
+                timed("prepared the automatic schema updates", () -> steps.hostUpdateProvision(plan));
             }
             schemaChanging = addsMigrations;
-            steps.setup(plan, plan.automaticSchemaUpdates());
+            timed("set up the database", () -> steps.setup(plan, plan.automaticSchemaUpdates()));
 
             Path updaterSource = plan.updaterSource();
             if (updaterSource != null) {
@@ -138,11 +147,13 @@ final class InstallWorkflow {
             }
 
             servicesStarted = true;
-            platform.registerAndStartServices(plan);
-            requireHealthy(plan);
+            timed("started the services", () -> platform.registerAndStartServices(plan));
+            timed("waited for both servers to answer", () -> requireHealthy(plan));
             // the registration has given the services their start type
             installed = true;
+            long caching = System.nanoTime();
             makeAotCaches(plan);
+            took("made the caches for a faster start", caching);
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -167,6 +178,23 @@ final class InstallWorkflow {
                 }
             }
         }
+    }
+
+    /** A step of an installation. */
+    @FunctionalInterface
+    private interface Step {
+        void run() throws IOException, InterruptedException;
+    }
+
+    private void timed(String done, Step step) throws IOException, InterruptedException {
+        long started = System.nanoTime();
+        step.run();
+        took(done, started);
+    }
+
+    /** Says what is done and how long it took, so that a slow host shows where its time goes. */
+    private void took(String done, long started) {
+        output.info(String.format(Locale.ROOT, "install: %s (%.1f s)", done, (System.nanoTime() - started) / 1e9));
     }
 
     private void releaseServices(InstallPlan plan) {
