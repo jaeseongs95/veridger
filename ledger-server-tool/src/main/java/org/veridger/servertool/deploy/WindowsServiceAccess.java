@@ -270,16 +270,12 @@ public final class WindowsServiceAccess implements ServiceAccess {
         if (name == null || folder == null) {
             return false;
         }
-        try (PinnedDirectory pinned = PinnedDirectory.open(folder)) {
+        try (PinnedDirectory pinned = PinnedDirectory.open(folder.toRealPath())) {
             pinned.isRegularFile(name.toString());
             return false;
-        } catch (AccessDeniedException closed) {
-            return false;
         } catch (FileSystemException refused) {
-            if (String.valueOf(refused.getReason()).startsWith("hard link")) {
-                return true;
-            }
-            throw refused;
+            // also a folder or file that is closed to this account: the change takes those over as before
+            return String.valueOf(refused.getReason()).startsWith("hard link");
         }
     }
 

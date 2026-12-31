@@ -3,6 +3,7 @@
 package org.veridger.servertool.install;
 
 import java.io.IOException;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -39,6 +40,11 @@ interface InstallStepRunner {
     void setup(InstallPlan plan, boolean useProvisionedOwnerPassword) throws IOException, InterruptedException;
 
     void verifyHealth(InstallPlan plan) throws IOException, InterruptedException;
+
+    /** As {@link #verifyHealth(InstallPlan)}, without the servers of the services in {@code keptOff}. */
+    default void verifyHealth(InstallPlan plan, Set<String> keptOff) throws IOException, InterruptedException {
+        verifyHealth(plan);
+    }
 
     /** Makes the AOT caches of the installed programs; the answer names those that have no complete one. */
     List<String> buildAotCaches(InstallPlan plan) throws InterruptedException;

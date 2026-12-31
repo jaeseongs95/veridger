@@ -214,6 +214,13 @@ final class SystemInstallPlatform implements InstallPlatform {
     }
 
     @Override
+    public Set<String> keptOffServices(InstallPlan plan) {
+        return Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .filter(startHold::keptOff)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    @Override
     public void releaseServices(InstallPlan plan) throws IOException {
         startHold.release(serviceControl(plan));
     }
@@ -450,7 +457,12 @@ final class SystemInstallPlatform implements InstallPlatform {
         for (ServiceRole role : ServiceRole.values()) {
             registerWindowsService(plan, role, plan.layout().services());
         }
+        Set<String> keptOff = keptOffServices(plan);
+        for (String service : keptOff) {
+            startHold.keepOff(serviceControl(plan), service);
+        }
         SideBySide.run(Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .filter(service -> !keptOff.contains(service))
                 .<SideBySide.Step>map(service -> () -> requireSuccess(runTool(plan,
                         List.of(plan.lib().resolve(service + ".exe").toString(), "start")), service + ".exe start"))
                 .toList());

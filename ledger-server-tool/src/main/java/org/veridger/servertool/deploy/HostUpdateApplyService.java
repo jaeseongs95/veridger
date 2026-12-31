@@ -624,6 +624,9 @@ public final class HostUpdateApplyService {
 
     private void waitForHealth(HealthPolling polling, String serviceName, int port, String label, Duration ceiling)
             throws IOException, InterruptedException {
+        if (serviceControl.keptOff(serviceName)) {
+            return;
+        }
         long restartsAtStart = queryStateOrUnknown(serviceName).restartCount();
         polling.await(() -> {
             if (healthProbe.probe(port).up()) {

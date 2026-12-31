@@ -27,7 +27,7 @@ class ServiceStartHoldTest {
     private final List<String> refused = new ArrayList<>();
 
     @TempDir
-    private Path lib;
+    Path lib;
 
     private CommandResult sc(List<String> arguments) {
         String service = arguments.get(1);
@@ -68,15 +68,16 @@ class ServiceStartHoldTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8807")
     @Test
-    @DisplayName("a service that a run left disabled is released to start automatically")
-    void aServiceThatWasLeftDisabledStartsAgain() throws Exception {
+    @DisplayName("a service that the operator had disabled stays disabled and is said to be kept off, also after the release")
+    void aServiceThatTheOperatorDisabledStaysDisabled() throws Exception {
         services.put("a", "4   DISABLED");
         ServiceStartHold hold = new ServiceStartHold();
 
         hold.hold(this::sc, "a", lib);
         hold.release(this::sc);
 
-        assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START"));
+        assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"));
+        assertThat(hold.keptOff("a")).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8808")

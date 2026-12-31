@@ -68,7 +68,7 @@ public final class AclAccess {
         BasicFileAttributes attributes = PathGuards.requireNotLink(path);
         AclFileAttributeView view = requireView(path);
         boolean keepOut = attributes.isDirectory() && keptOut;
-        if (!Objects.equals(saved, view.getAcl()) || keepOut != keepsOutInherited(path) && attributes.isDirectory()) {
+        if (!Objects.equals(saved, view.getAcl()) || !keepOut && keepsOutInherited(path)) {
             write(view, path, keepOut, saved);
         }
     }

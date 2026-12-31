@@ -261,10 +261,11 @@ public final class AotStart {
             // beside the running services, which have their pools open: the start needs next to none
             train.add("--ledger.jdbc.pool-size=2");
             train.add("--spring.config.import=" + configImport(program, lib, etc));
+            TrainingDriver trusted = Objects.requireNonNull(driver, "driver");
             // above every file: the driver that the caller trusts, never the one that the admin web registered
-            train.add("--ledger.jdbc.driver.jar=" + slashed(driver.jar()));
-            train.add("--ledger.jdbc.driver.sha256=" + driver.sha256());
-            train.add("--ledger.jdbc.driver.class-name=" + driver.className());
+            train.add("--ledger.jdbc.driver.jar=" + slashed(trusted.jar()));
+            train.add("--ledger.jdbc.driver.sha256=" + trusted.sha256());
+            train.add("--ledger.jdbc.driver.class-name=" + trusted.className());
             if (program == Program.ADMIN) {
                 train.add("--ledger.admin.driver-file=" + slashed(etc.resolve(DRIVER_SETTINGS)));
             }

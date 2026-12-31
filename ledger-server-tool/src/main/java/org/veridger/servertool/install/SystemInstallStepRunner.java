@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -246,10 +247,19 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public void verifyHealth(InstallPlan plan) throws IOException, InterruptedException {
+        verifyHealth(plan, Set.of());
+    }
+
+    @Override
+    public void verifyHealth(InstallPlan plan, Set<String> keptOff) throws IOException, InterruptedException {
         HealthPolling polling = new HealthPolling(healthWaits, clock, healthTimeout);
         try (HostUpdateHealthProbe probe = healthProbes.get()) {
-            waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
-            waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            if (!keptOff.contains(plan.mcpServiceName())) {
+                waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
+            }
+            if (!keptOff.contains(plan.adminServiceName())) {
+                waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            }
         }
     }
 

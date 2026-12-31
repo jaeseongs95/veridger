@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -50,6 +51,7 @@ public final class ServiceStartHold {
     private static final Set<String> RESTORABLE = Set.of("auto", "delayed-auto", "demand");
 
     private final Map<String, String> former = new LinkedHashMap<>();
+    private final Set<String> keptOff = new LinkedHashSet<>();
     private @Nullable Path record;
 
     /**
@@ -68,13 +70,25 @@ public final class ServiceStartHold {
                 // a run that was ended before it could release leaves this; an installed service starts with the host
                 String recorded = recorded(record).get(service);
                 if (recorded == null) {
-                    LOG.warn("the service {} was disabled; it is set to start automatically", service);
+                    // no run of ours disabled it: the operator did, and it stays so
+                    LOG.warn("the service {} is disabled; it stays disabled and is not started", service);
+                    keptOff.add(service);
                 }
-                before = recorded == null ? "auto" : recorded;
+                before = recorded == null ? DISABLED : recorded;
             }
             former.put(service, before);
             write(record, former);
         }
+        configure(sc, service, DISABLED);
+    }
+
+    /** Whether {@code service} was disabled before it was held, so that it is neither started nor waited for. */
+    public boolean keptOff(String service) {
+        return keptOff.contains(service);
+    }
+
+    /** Disables a service that was kept off again, after a new registration gave it a start type. */
+    public void keepOff(ServiceControl sc, String service) throws IOException, InterruptedException {
         configure(sc, service, DISABLED);
     }
 
