@@ -156,7 +156,7 @@ class TestResultRowsTest {
     }
 
     private static WriteContext ctx() {
-        return new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), Reason.of("results of the parity test"),
+        return WriteContext.of(GateSession.of(AUTHOR, Channel.AUTHOR), Reason.of("results of the parity test"),
                 OperationKey.parse(UUID.randomUUID().toString()));
     }
 
@@ -175,7 +175,7 @@ class TestResultRowsTest {
     }
 
     private static TestResultsCommand command(List<ResultInput> results, @Nullable String environment) {
-        return new TestResultsCommand("op", "P1", "M1", null, null, environment, results, "results of the parity test");
+        return TestResultsCommand.of("op", "P1", "M1", null, null, environment, results, "results of the parity test");
     }
 
     /** The lines of a file holding {@code given}: the header is line 1, so the results start at line 2. */
@@ -377,7 +377,7 @@ class TestResultRowsTest {
         when(runs.runByKey("P1", "rk")).thenReturn(Optional.of(new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk",
                 earlier, "ci", TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, NOW, 1L)));
-        assertThatThrownBy(() -> inline.prepare(new TestResultsCommand("op", "P1", "M1", null, "rk", "ci",
+        assertThatThrownBy(() -> inline.prepare(TestResultsCommand.of("op", "P1", "M1", null, "rk", "ci",
                 List.of(input(PASS_A)), "results of the parity test")).execute().apply(ctx()))
                 .satisfies(refusal("run_key", ValidationReason.TEST_RUN_KEY_REUSED, "ACME-TR-0001"));
         verify(runs, never()).insertRun(any());
@@ -389,9 +389,9 @@ class TestResultRowsTest {
     @DisplayName("a run key, a milestone, a case number or a variant of a control character is refused for that character, not taken for one that was left out")
     void aControlCharacterIsNoMissingField() {
         List<ResultInput> one = List.of(input(PASS_A));
-        assertThatThrownBy(() -> inline.prepare(new TestResultsCommand("op", "P1", "M1", null, "\t", null, one, "r")))
+        assertThatThrownBy(() -> inline.prepare(TestResultsCommand.of("op", "P1", "M1", null, "\t", null, one, "r")))
                 .satisfies(refusal("run_key", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
-        assertThatThrownBy(() -> inline.prepare(new TestResultsCommand("op", "P1", "M1", "a\uD800", null, null, one, "r")))
+        assertThatThrownBy(() -> inline.prepare(TestResultsCommand.of("op", "P1", "M1", "a\uD800", null, null, one, "r")))
                 .satisfies(refusal("milestone", ValidationReason.CONTAINS_CONTROL_CHAR, "U+D800"));
         refusedInline(new ResultInput("\t", "PASS", null, null, null, null, null), "results[1].case_id",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");

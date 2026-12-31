@@ -30,8 +30,8 @@ class BatchLockPlannerTest {
     private static List<BatchOpInput> round(String issue, String spec, String task) {
         return List.of(
                 new BatchOpInput.RecordCase(issue, "seen", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Transition("spec", spec, 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.RecordDeliverable("task", task, "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e",
+                BatchOpInput.Transition.of("spec", spec, 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                BatchOpInput.RecordDeliverable.of("task", task, "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e",
                         "summary", null, null, null, null, null),
                 new BatchOpInput.Link("issue_spec", issue, spec, Scenario.REASON, null));
     }

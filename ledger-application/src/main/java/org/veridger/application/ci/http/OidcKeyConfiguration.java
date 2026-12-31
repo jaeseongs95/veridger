@@ -4,6 +4,7 @@ package org.veridger.application.ci.http;
 
 import java.net.InetAddress;
 import java.time.Clock;
+import org.apache.hc.core5.ssl.SSLContexts;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.veridger.application.json.LedgerJson;
@@ -14,7 +15,18 @@ import org.veridger.database.repository.OidcTrustRepository;
 public class OidcKeyConfiguration {
 
     @Bean
-    HttpOidcKeySource httpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
-        return new HttpOidcKeySource(trusts, json, clock, HttpOidcKeySource.defaultTransport(), InetAddress::getAllByName);
+    OidcHttpTransport oidcHttpTransport() {
+        return new PinnedOidcTransport(System::nanoTime, new PinnedHttpClients(SSLContexts::createDefault));
+    }
+
+    @Bean
+    OidcHttpTransport.HostResolver oidcHostResolver() {
+        return InetAddress::getAllByName;
+    }
+
+    @Bean
+    HttpOidcKeySource httpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock,
+            OidcHttpTransport transport, OidcHttpTransport.HostResolver hostResolver) {
+        return new HttpOidcKeySource(trusts, json, clock, transport, hostResolver);
     }
 }

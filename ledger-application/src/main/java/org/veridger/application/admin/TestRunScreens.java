@@ -210,7 +210,7 @@ public class TestRunScreens {
         model.put("shards", shards);
         model.put("coverage", coverages.ofRuns(List.of(runId)).get(runId));
         model.put("outcomes", List.of(TestOutcome.values()));
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor)
+        model.put("resultsPage", Page.of(resultViews, truncated, nextCursor)
                 .withMatchingCount(runs.resultCount(runId, req.unmetOnly(), outcomes, q)));
         return PageModel.of(model);
     }

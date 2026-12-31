@@ -41,7 +41,7 @@ class AttestationGateTest {
     }
 
     private static List<BatchOpInput> oneSave(Scenario s) {
-        return List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("order")), Scenario.REASON, null, null));
+        return List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("order")), Scenario.REASON, null, null));
     }
 
     private static long writtenBy(Scenario s, String author) {
@@ -67,8 +67,8 @@ class AttestationGateTest {
 
         String batchId = newOperationKey();
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
         assertThat(s.bean(BatchService.class).batch(author, batchId, ops).results()).hasSize(2);
         OperationKey batchKey = OperationKey.parse(batchId);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);

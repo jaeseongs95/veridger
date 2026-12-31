@@ -70,7 +70,7 @@ class TestScopeReviewTest {
     }
 
     private static String taskIn(Scenario s) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -91,7 +91,7 @@ class TestScopeReviewTest {
         List<ResultInput> results = new ArrayList<>();
         passing.forEach(title -> results.add(TestRuns.result(s, title, "PASS")));
         failing.forEach(title -> results.add(TestRuns.result(s, title, "FAIL")));
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
     }
 
@@ -158,8 +158,8 @@ class TestScopeReviewTest {
 
         s.ensureMilestone("15.2.0");
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "15.2.0", Scenario.REASON, null, null, taskItem(task), null),
-                new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, null, null, null, taskItem(task))));
+                BatchOpInput.Milestone.of(s.projectId(), "15.2.0", Scenario.REASON, null, null, taskItem(task), null),
+                BatchOpInput.Milestone.of(s.projectId(), MILESTONE, Scenario.REASON, null, null, null, taskItem(task))));
         assertThatThrownBy(() -> scope(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, "15.2.0", null, null,
                 null, null, 1, Scenario.REASON)))
                 .satisfies(refusal("ops[0].milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "15.2.0"));
@@ -467,7 +467,7 @@ class TestScopeReviewTest {
 
     /** A task in the milestone whose id names no project, so that it can move. */
     private static String movableTask(Scenario s) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task",
                 s.code() + ":MOVED", 0L, Fields.of(s.taskFields("moved work")), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -482,7 +482,7 @@ class TestScopeReviewTest {
     private static void move(Scenario s, String task, String target, boolean batched) {
         long version = s.task(task).version();
         if (batched) {
-            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Save("task",
+            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(BatchOpInput.Save.of("task",
                     Fields.of("project_id", target), Scenario.REASON, task, version)));
         } else {
             s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task, version, Map.of("project_id", target)));
@@ -518,7 +518,7 @@ class TestScopeReviewTest {
         enable(s);
         gate(s);
         sync(s, "n::one", "n::two");
-        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null,
+        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null,
                 0L, Fields.of(s.issueFields("scoped issue")), Scenario.REASON, MILESTONE)).id();
         scope(s, TestRuns.rule(s, "issue", issue, null, "TAG", "n"));
         pass(s, "n::one");

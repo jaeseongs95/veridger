@@ -2,6 +2,8 @@
 
 package org.veridger.application.read;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -96,7 +98,8 @@ class TestReadServiceBoundaryTest {
         CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
                 mock(EntityLookupRepository.class), mock(RecordEvidence.class));
         LinkReads linkReads = new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
-                mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class));
+                mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class),
+                        new RecordItems(new LedgerApplicationConfiguration().recordItemParser()));
         Cursors cursors = new Cursors();
         TestReadService service = new TestReadService(projects, cursors,
                 new TestCaseReads(milestones, cases, caseRows, tags, standings, cursors),

@@ -208,7 +208,7 @@ public class ConsoleTestCaseOperation {
         }
         if (!toAdd.isEmpty()) {
             caseMilestones.linkAll(held, toAdd);
-            WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
+            WriteContext ctx = WriteContext.of(GateSession.of(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(REASON_BULK_LINK), operationKey);
             Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);
             ChangeSet changes = ChangeSet.empty()

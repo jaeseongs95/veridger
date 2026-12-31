@@ -63,7 +63,7 @@ class TestCaseCoreTest {
     }
 
     private static TestResultsResult run(Scenario s, @Nullable String runKey, ResultInput... results) {
-        return tests(s).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), null,
+        return tests(s).results(Scenario.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), s.projectId(), null,
                 MILESTONE, runKey, "linux", List.of(results), Scenario.REASON));
     }
 
@@ -271,17 +271,17 @@ class TestCaseCoreTest {
         enable(s);
         List<TestInput> tests = TestRuns.tests(s, "a::one", "b::two");
         sync(s, tests);
-        String taskId = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null,
+        String taskId = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null,
                 0L, Fields.of(s.taskFields("scoped")), Scenario.REASON, MILESTONE)).id();
         String legacyActor = s.actorWith("issue", "spec", "task", "deliverable");
 
-        var syncDenied = Expect.failure(() -> tests(s).sync(legacyActor, new TestSyncCommand(
+        var syncDenied = Expect.failure(() -> tests(s).sync(legacyActor, TestSyncCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, "backend", tests,
                 "commit legacy", Scenario.REASON)),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(syncDenied.details()).containsEntry("scope", List.of("test_sync"));
 
-        var uploadDenied = Expect.failure(() -> tests(s).results(legacyActor, new TestResultsCommand(
+        var uploadDenied = Expect.failure(() -> tests(s).results(legacyActor, TestResultsCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "legacy-run", "linux",
                 List.of(pass(s, "a::one")), Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(uploadDenied.details()).containsEntry("scope", List.of("test_upload"));

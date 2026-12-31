@@ -110,7 +110,7 @@ public class WriteGate {
             }
             throw refusal.orElseThrow();
         }
-        return new GateSession(author, channel);
+        return GateSession.of(author, channel);
     }
 
     /** Why the author may not do what needs {@code targets}; none when every grant is live. */
@@ -186,7 +186,7 @@ public class WriteGate {
     public GateSession openWithAnyGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveGrant(author);
-        return new GateSession(author, channel);
+        return GateSession.of(author, channel);
     }
 
     /**
@@ -197,7 +197,7 @@ public class WriteGate {
     public GateSession openWithAnyWriteGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveWriteGrant(author);
-        return new GateSession(author, channel);
+        return GateSession.of(author, channel);
     }
 
     /** Distinct project IDs on which {@code author} currently holds a live {@link Scope#READ} grant. */

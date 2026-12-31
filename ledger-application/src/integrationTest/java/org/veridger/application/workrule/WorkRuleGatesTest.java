@@ -115,7 +115,7 @@ class WorkRuleGatesTest {
         setEnforce(s, "ACK");
         String preKey = Scenario.uuid();
         SaveResult prePub = saves.save(Scenario.AUTHOR,
-                new SaveCommand(preKey, "task", null, null, Fields.of(s.taskFields("Pre-publish task")), Scenario.REASON));
+                SaveCommand.of(preKey, "task", null, null, Fields.of(s.taskFields("Pre-publish task")), Scenario.REASON));
         assertThat(notices.forWrite(prePub, List.of())).isEmpty();
 
         // Publish rule 1 -> rev 1
@@ -125,7 +125,7 @@ class WorkRuleGatesTest {
 
         // New write by AUTHOR is blocked with RULES_NOT_ACKNOWLEDGED and names the oldest hook that can acknowledge
         assertThatThrownBy(() -> saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Blocked task")), Scenario.REASON)))
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Blocked task")), Scenario.REASON)))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.RULES_NOT_ACKNOWLEDGED);
                     assertThat(e.details().get("current_rev")).containsExactly("1");
@@ -135,7 +135,7 @@ class WorkRuleGatesTest {
 
         // Replaying pre-publish operationKey succeeds WITHOUT re-checking ACK, and rules_notice is computed fresh!
         SaveResult replayed = saves.save(Scenario.AUTHOR,
-                new SaveCommand(preKey, "task", null, null, Fields.of(s.taskFields("Pre-publish task")), Scenario.REASON));
+                SaveCommand.of(preKey, "task", null, null, Fields.of(s.taskFields("Pre-publish task")), Scenario.REASON));
         assertThat(replayed.id()).isEqualTo(prePub.id());
         List<RuleNotice> freshNotice = notices.forWrite(replayed, List.of());
         assertThat(freshNotice).singleElement().satisfies(n -> {
@@ -166,7 +166,7 @@ class WorkRuleGatesTest {
 
         // After ack, write succeeds and rules_notice is empty
         SaveResult afterAck = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("After ack task")), Scenario.REASON));
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("After ack task")), Scenario.REASON));
         assertThat(notices.forWrite(afterAck, List.of())).isEmpty();
     }
 
@@ -202,7 +202,7 @@ class WorkRuleGatesTest {
 
         // Create a task and move to ACTIVE
         SaveResult task = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Checked task")), Scenario.REASON));
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Checked task")), Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task.id(),
                 1L, "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
 
@@ -252,7 +252,7 @@ class WorkRuleGatesTest {
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task_update"), null,
                 null), TestOwners.OWNER);
         SaveResult task2 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Same-batch task")), Scenario.REASON));
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Same-batch task")), Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task2.id(),
                 1L, "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
 
@@ -261,18 +261,18 @@ class WorkRuleGatesTest {
                         List.of(new TargetInput("task", task2.id())), "batch ver",
                         List.of(new ItemInput("rule v2", "ran", "ok", "ok", "PASS", mustRule.ruleId())),
                         "PASS", Scenario.REASON, null, null, List.of()),
-                new BatchOpInput.Transition("task", task2.id(), 2L, "COMPLETED", Scenario.REASON,
+                BatchOpInput.Transition.of("task", task2.id(), 2L, "COMPLETED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER))));
         assertThat(sameBatch.results()).hasSize(2);
 
         // A deliverable that finishes its issue goes through the same gate
         SaveResult issue = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Delivered issue")), Scenario.REASON));
+                SaveCommand.of(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Delivered issue")), Scenario.REASON));
         verifications.recordVerification(Scenario.REVIEWER, new RecordVerificationCommand(Scenario.uuid(), s.projectId(),
                 List.of(new TargetInput("issue", issue.id())), "general ver",
                 List.of(new ItemInput("general", "ran", "ok", "ok", "PASS", null)),
                 "PASS", Scenario.REASON, null, null, List.of()));
-        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
+        assertThatThrownBy(() -> deliverables.recordDeliverable(Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(),
                 "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON, "repo", "summary",
                 null, null, null, true, s.archivedAttachment(Scenario.AUTHOR)))))
                 .isInstanceOfSatisfying(TransitionException.class,
@@ -289,15 +289,15 @@ class WorkRuleGatesTest {
 
         // Closed RULES_ENFORCEMENT group and reserved RELATION_KIND/issue_rule rejected
         CommonCodeService codes = s.bean(CommonCodeService.class);
-        assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
+        assertThatThrownBy(() -> codes.set(CommonCodeService.CodeCommand.of(CodeGroup.RULES_ENFORCEMENT.name(),
                 "STRICT", "엄격", "Strict", null, null, 40, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
                 .satisfies(refusal("code", ValidationReason.CLOSED_CODE_GROUP, CodeGroup.RULES_ENFORCEMENT.name()));
-        assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RULES_ENFORCEMENT.name(),
+        assertThatThrownBy(() -> codes.set(CommonCodeService.CodeCommand.of(CodeGroup.RULES_ENFORCEMENT.name(),
                 "NONE", "끄기", "None", null, null, 10, CodeState.INACTIVE.name()),
                 TestOwners.OWNER))
                 .satisfies(refusal("state", ValidationReason.CLOSED_CODE_GROUP, CodeGroup.RULES_ENFORCEMENT.name()));
-        assertThatThrownBy(() -> codes.set(new CommonCodeService.CodeCommand(CodeGroup.RELATION_KIND.name(),
+        assertThatThrownBy(() -> codes.set(CommonCodeService.CodeCommand.of(CodeGroup.RELATION_KIND.name(),
                 "issue_rule", "규칙", "Rule", null, null, 99, CodeState.ACTIVE.name()),
                 TestOwners.OWNER))
                 .satisfies(refusal("code", ValidationReason.RESERVED_LINK_TOKEN, "issue_rule"));

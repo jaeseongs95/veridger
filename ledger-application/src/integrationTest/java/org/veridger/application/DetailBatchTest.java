@@ -83,12 +83,12 @@ class DetailBatchTest {
     }
 
     private static void observe(Scenario s, String issue, String observation, @Nullable String observedAt) {
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), issue,
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), issue,
                 observation, Scenario.REASON, null, null, observedAt));
     }
 
     private static void milestone(Scenario s, String actor, String name, BatchOpInput.MilestoneItems items) {
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(
                 s.projectId(), name, Scenario.REASON, true, null, items, null)));
     }
 
@@ -376,7 +376,7 @@ class DetailBatchTest {
         s.grant(actor, other, MILESTONE_ACTOR_SCOPES, "issue_update", "spec_update");
         milestone(s, actor, "1.0.0", new BatchOpInput.MilestoneItems(List.of(here.id()), List.of(hereSpec.id()), null));
         milestone(s, actor, "0.9.0", new BatchOpInput.MilestoneItems(List.of(here.id()), null, null));
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other,
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(other,
                 "9.0.0", Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(there.id()), null, null), null)));
 

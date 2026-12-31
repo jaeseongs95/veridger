@@ -39,7 +39,7 @@ import org.veridger.testing.database.LockWaits;
 class RelationDirectionRaceTest {
 
     private static CodeCommand relationKind(String kind, @Nullable String direction) {
-        return new CodeCommand("RELATION_KIND", kind, "경쟁", "Race", null, null, 64, null, direction);
+        return CodeCommand.of("RELATION_KIND", kind, "경쟁", "Race", null, null, 64, null, direction);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8666")

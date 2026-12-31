@@ -58,7 +58,7 @@ class MilestoneSummaryLockOrderTest {
 
     /** A task in the milestone. */
     private static String task(Scenario s, MilestoneRepository.Stored milestone) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("work of " + milestone.name())), Scenario.REASON, milestone.name())).id();
     }
 
@@ -75,7 +75,7 @@ class MilestoneSummaryLockOrderTest {
     }
 
     private static BatchOpInput completion(Scenario s, String actor, String task) {
-        return new BatchOpInput.Transition("task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
+        return BatchOpInput.Transition.of("task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null, s.archivedAttachment(actor));
     }
 

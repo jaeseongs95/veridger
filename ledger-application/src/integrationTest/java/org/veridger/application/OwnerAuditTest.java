@@ -92,11 +92,11 @@ class OwnerAuditTest {
         CommonCodeService codes = s.bean(CommonCodeService.class);
         String name = "AUD_" + s.code();
         String subject = "RELATION_KIND/" + name;
-        CodeCommand added = new CodeCommand("RELATION_KIND", name, "감사", "Audit", null, null, 70, "ACTIVE");
+        CodeCommand added = CodeCommand.of("RELATION_KIND", name, "감사", "Audit", null, null, 70, "ACTIVE");
         codes.set(added, OWNER);
         codes.set(added, OWNER);
-        codes.set(new CodeCommand("RELATION_KIND", name, "감사", "Audit", null, null, 70, "INACTIVE"), OWNER);
-        codes.set(new CodeCommand("RELATION_KIND", name, "감사", "Audit", null, null, 70, "ACTIVE"), OTHER_OWNER);
+        codes.set(CodeCommand.of("RELATION_KIND", name, "감사", "Audit", null, null, 70, "INACTIVE"), OWNER);
+        codes.set(CodeCommand.of("RELATION_KIND", name, "감사", "Audit", null, null, 70, "ACTIVE"), OTHER_OWNER);
 
         assertThat(audit(s, subject)).containsExactly("CODE_SET token:owner added state=ACTIVE",
                 "CODE_SET token:owner changed state=INACTIVE", "CODE_SET oidc:https://issuer.example#sub-1 changed state=ACTIVE");
@@ -127,10 +127,10 @@ class OwnerAuditTest {
         String id = "audited-" + suffix;
         String code = "AUD" + suffix.toUpperCase(Locale.ROOT);
 
-        projects.add(new ProjectCommand(id, code, "Audited"), OWNER);
+        projects.add(ProjectCommand.of(id, code, "Audited"), OWNER);
 
         assertThat(audit(s, id)).containsExactly("PROJECT_ADDED token:owner code=" + code);
-        Expect.fails(() -> projects.add(new ProjectCommand(id, "OTHER" + code, "Audited"), OWNER), ConflictCode.DUPLICATE_KEY);
+        Expect.fails(() -> projects.add(ProjectCommand.of(id, "OTHER" + code, "Audited"), OWNER), ConflictCode.DUPLICATE_KEY);
         assertThat(audit(s, id)).hasSize(1);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM project WHERE id = ?").param(id).query(Long.class).single()).isEqualTo(1);
     }

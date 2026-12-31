@@ -181,7 +181,7 @@ class TestCaseSpecLinkTest {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec");
 
-        s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec", specId, 1L,
+        s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "spec", specId, 1L,
                 Fields.of("project_id", other), Scenario.REASON));
 
         assertThat(specsOf(s, one)).containsExactly(kept);

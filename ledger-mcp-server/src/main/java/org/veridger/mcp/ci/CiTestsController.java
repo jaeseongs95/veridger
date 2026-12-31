@@ -198,7 +198,7 @@ public class CiTestsController {
         return switch (kind) {
             case MANIFEST -> {
                 // a manifest file is synced like the inline tests of /sync: to the union of the four milestone keys
-                TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
+                TestSyncCommand cmd = TestSyncCommand.of(opKey, projectId, req.milestoneId(), req.milestone(),
                         req.milestoneIds(), req.milestones(), null, null, upload, null, null, reason);
                 WriteResult.TestSyncResult staged = syncService.syncAsCi(caller, cmd);
                 String msId = staged.milestoneIds().isEmpty() ? null : staged.milestoneIds().getFirst();
@@ -278,7 +278,7 @@ public class CiTestsController {
         String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
         String ingestId = VisibleText.text("ingest_id", req.ingestId(), false, true);
-        TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
+        TestSyncCommand cmd = TestSyncCommand.of(opKey, projectId, req.milestoneId(), req.milestone(),
                 req.milestoneIds(), req.milestones(), req.suite(), mapTests(req.tests()), null, ingestId,
                 req.sourceRef(), reason);
         WriteResult.TestSyncResult res;

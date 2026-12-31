@@ -78,7 +78,7 @@ public class Cursors {
             T last = page.rows().getLast();
             next = encode(kind, filter, sortKey.apply(last), id.apply(last));
         }
-        return new Page<>(items, page.truncated(), next);
+        return Page.of(items, page.truncated(), next);
     }
 
     private static String digest(Object filter) {
