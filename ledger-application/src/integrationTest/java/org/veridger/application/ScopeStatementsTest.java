@@ -34,7 +34,7 @@ class ScopeStatementsTest {
 
     private static final String MILESTONE = "18.4.0";
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA302")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10768")
     @Test
     @DisplayName("a sync that links a case computes every scope of the milestone again with as many statements for eight tasks as "
             + "for two, and each scope takes the case")
@@ -53,7 +53,7 @@ class ScopeStatementsTest {
         assertThat(tasks).allSatisfy(task -> assertThat(members(s, task)).containsExactlyInAnyOrderElementsOf(cases));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA303")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10769")
     @Test
     @DisplayName("a sync that disables a case records who lost it with as many statements for sixteen tasks as for eight, and every "
             + "task that held it shows it as dropped")
@@ -72,7 +72,7 @@ class ScopeStatementsTest {
         assertThat(tasks).allSatisfy(task -> assertThat(TestRuns.dropped(s, "TASK", task)).contains(second));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA304")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10770")
     @Test
     @DisplayName("the gaps of a milestone come page by page in the order of the numbers, kind by kind and past 9999, with the tally of "
             + "all its cases, and a page takes as many statements for many cases as for few")

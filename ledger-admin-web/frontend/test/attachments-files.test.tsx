@@ -106,7 +106,7 @@ async function listed() {
   return { page, viewed };
 }
 
-test("the text of a file of a list is read when it is opened, and a late answer of a file closed before is not shown", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA402", async () => {
+test("the text of a file of a list is read when it is opened, and a late answer of a file closed before is not shown", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8819", async () => {
   const { page, viewed } = await listed();
   let answerFirst: (answer: Response) => void = () => {};
   const fetched = vi.spyOn(globalThis, "fetch");
@@ -127,7 +127,7 @@ test("the text of a file of a list is read when it is opened, and a late answer 
   expect(second.textContent).not.toContain("the first text");
 }));
 
-test("a text that could not be read is asked for again, with the focus left in the popup", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA403", async () => {
+test("a text that could not be read is asked for again, with the focus left in the popup", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8820", async () => {
   const { page, viewed } = await listed();
   const fetched = vi.spyOn(globalThis, "fetch");
   fetched.mockResolvedValueOnce(new Response("", { status: 500 }));

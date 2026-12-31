@@ -238,7 +238,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.members(task)).containsExactly(ids.get(0), ids.get(1));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA305")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10771")
     @Test
     @DisplayName("the links that match one case are read by their pattern, those of another milestone or case left, and no other link "
             + "of the milestone is read; a holder is one whose links read the milestone")

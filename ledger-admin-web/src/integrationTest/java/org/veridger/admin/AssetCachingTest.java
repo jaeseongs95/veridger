@@ -25,7 +25,7 @@ class AssetCachingTest {
 
     private final MockMvc mvc;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA404")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10767")
     @Test
     @DisplayName("a file named after its content is kept for a year without asking again, and one of a fixed name for an hour")
     void cacheOfStaticFiles() throws Exception {

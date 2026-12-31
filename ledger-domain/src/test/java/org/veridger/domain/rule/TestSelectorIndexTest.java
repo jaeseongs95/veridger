@@ -22,7 +22,7 @@ class TestSelectorIndexTest {
     private static final List<String> TAGS = List.of("API", "api", "UI", "DB");
     private static final List<String> KINDS = List.of("UNIT", "INT", "E2E");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA301")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8821")
     @Test
     @DisplayName("the index picks the cases that the selectors pick one by one, for random cases and selectors of every mode and kind")
     void theIndexPicksWhatTheSelectorsPick() {

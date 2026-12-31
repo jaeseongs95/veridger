@@ -106,7 +106,7 @@ class ReviewWorkSearchTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWX21")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10762")
     @Test
     @DisplayName("an item reported again after a return waits once, with its newest report")
     void newestReportOfAnItemReportedAgain() {

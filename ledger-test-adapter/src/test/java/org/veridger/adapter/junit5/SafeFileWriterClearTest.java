@@ -99,7 +99,7 @@ class SafeFileWriterClearTest {
         assertThat(tmp.resolve("missing.ndjson")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWX20")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8814")
     @Test
     @DisplayName("A folder that takes the place of the output folder after the checks keeps its file")
     void aFolderSwappedInKeepsItsFile() throws IOException {
@@ -120,7 +120,7 @@ class SafeFileWriterClearTest {
         assertThat(ours.resolve("results.ndjson")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWX23")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8815")
     @Test
     @DisplayName("A stale output that cannot be read is removed only where the removal stays in its folder")
     void anUnreadableFileIsRemovedOnlyWithinItsFolder() throws IOException {

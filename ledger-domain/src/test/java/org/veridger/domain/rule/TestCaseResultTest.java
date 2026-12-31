@@ -67,7 +67,7 @@ class TestCaseResultTest {
         assertThat(result.parts()).containsExactly(new TestResultPart(null, null, merged, mergedFlaky, 30L, "a"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA702")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8817")
     @Test
     @DisplayName("many results merged at once keep what each part and the case are by their definition")
     void manyResultsAreMergedAsTheirDefinitionSays() {

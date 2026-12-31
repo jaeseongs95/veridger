@@ -38,7 +38,7 @@ class PageQueryCountTest {
 
     private final DataSource dataSource;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA401")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10766")
     @Test
     @DisplayName("five screens send as many statements as before when there are more projects and codes")
     void statementsOfScreens() throws Exception {

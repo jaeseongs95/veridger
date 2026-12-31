@@ -2867,7 +2867,7 @@ test('a project of ES modules runs its tests with the copied folder', veridgerCa
     'a discovery from the root of the project lists its tests alone');
 }));
 
-test('a run is found by its titles, the first of two equal ones, before the rows of a title with placeholders', veridgerCase('PG_LEDGER_MCP-TC-UNIT-990471', () => {
+test('a run is found by its titles, the first of two equal ones, before the rows of a title with placeholders', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8818', () => {
   const file = path.join(tmpRoot, 'by-titles.test.js');
   fs.writeFileSync(file, [
     "veridgerKind('UNIT');",

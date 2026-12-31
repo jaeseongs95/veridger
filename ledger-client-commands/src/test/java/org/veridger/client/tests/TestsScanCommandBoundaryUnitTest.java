@@ -127,7 +127,7 @@ class TestsScanCommandBoundaryUnitTest {
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA701")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8816")
     @Test
     @DisplayName("files that are read side by side keep their order, and of the files that cannot be read the first is told")
     void filesReadSideBySideKeepTheirOrder() throws IOException {
