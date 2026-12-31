@@ -183,6 +183,29 @@ class TestSourcesPurposeTest {
         assertThat(message(results, unloaded)).contains("no_module_of_the_stock");
     }
 
+    @VeridgerCase("NEWQ501")
+    @Test
+    @DisplayName("when the installed command cannot read the declarations of JavaScript and Python sources, its failure says what "
+            + "the parser of each language found, and writes no manifest")
+    void aRefusedScanSaysWhatEachDiscovererFound(@TempDir Path folder) throws IOException {
+        Path root = Files.createDirectories(folder.toRealPath().resolve("project"));
+        Files.writeString(root.resolve("cart.test.js"), """
+                const { test } = require('node:test');
+                const { veridgerKind, veridgerCase } = require('./veridger-sdk.js');
+                veridgerKind('UNIT');
+                test('has no callback', veridgerCase('SOURCES-TC-UNIT-0001'));
+                """, StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("test_cart.py"), "def test_broken(:\n    pass\n", StandardCharsets.UTF_8);
+        Path manifest = folder.resolve("manifest.ndjson");
+
+        InstalledProduct.Ended scan = ledger.product().cliEnded("tests-scan", root.toString(), "--root=" + root,
+                "--suite=repo", "--out=" + manifest);
+
+        assertThat(scan.exit()).as(scan.log()).isNotZero();
+        assertThat(scan.log()).contains("veridgerCase takes two arguments", "test_cart.py:1: Python cannot parse it");
+        assertThat(manifest).doesNotExist();
+    }
+
     private FileSteps files() {
         return new FileSteps(ledger.product(), agent, SHOP);
     }
