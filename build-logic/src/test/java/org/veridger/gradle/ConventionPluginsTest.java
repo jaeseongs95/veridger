@@ -37,13 +37,16 @@ class ConventionPluginsTest {
     void aProjectWithVerificationMetadata() throws IOException {
         Files.writeString(Files.createDirectory(folder.resolve("gradle")).resolve("verification-metadata.xml"),
                 "<verification-metadata/>");
-        // the script of the test adapter is applied from the repository, which this folder is not: a stand-in with its settings
+        // the script of the test adapter is applied from the repository, which this folder is not: a stand-in with its settings and its service
         Files.writeString(Files.createDirectories(folder.resolve("adapters/gradle")).resolve("veridger-tests.gradle"), """
                 class Settings {
                     Object adapterFiles
                     String suite
                 }
+                abstract class VeridgerRun implements org.gradle.api.services.BuildService<org.gradle.api.services.BuildServiceParameters.None> {
+                }
                 extensions.create('veridgerTests', Settings)
+                gradle.sharedServices.registerIfAbsent('veridgerRun', VeridgerRun) {}
                 """);
         project = ProjectBuilder.builder().withName("sample").withProjectDir(folder.toFile()).build();
     }
