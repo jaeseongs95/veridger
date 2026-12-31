@@ -329,13 +329,12 @@ function next() {
   b.classList.toggle('up', !to);
 }
 $('onward').onclick = () => (leaves[now + 1] || leaves[0]).scrollIntoView({ block: 'start' });
-// Cut the page anew when the phone is turned or shares its window, and stay at the same leaf. On its side there are no leaves, so what is in the middle there is kept as the page scrolls:
+// Cut the page anew when the phone is turned or shares its window, and stay at the same leaf. On its side there are no leaves, so what is at the top there is kept as the reader scrolls on:
 // once the phone is turned, the page has already taken its other shape.
 let aside = null;
-const middle = list => { const e = [...list].findLast(e => e.getBoundingClientRect().top < innerHeight / 2); return e?.querySelector('.path') || e; };
-addEventListener('scroll', () => { if (aside && innerWidth === aside.width) aside.at = middle(document.querySelectorAll('.top, #problem .cases > li, #rule-list > li, #screens, #all, #design .choices > li, #design > :last-child, #making .path, #making .proof, #start')); }, { passive: true });
+addEventListener('scroll', () => { if (aside && innerWidth === aside.width && Math.abs(scrollY - aside.y) > 8) aside.at = [...document.querySelectorAll('.top, #problem .cases > li, #rule-list > li, #screens, #all, #design .choices > li, #design > :last-child, #making .path, #making .proof, #start')].findLast(e => e.getBoundingClientRect().top < bar.offsetHeight + 40); }, { passive: true });
 function lay() {
-  const was = cut, y = scrollY, spot = aside?.at || middle(leaves), home = spot?.closest('section');
+  const was = cut, y = scrollY, spot = aside?.at || leaves[now]?.querySelector('.path > *') || leaves[now], home = spot?.closest('section');
   leafOut();
   gallery();
   cut = shape();
@@ -343,7 +342,7 @@ function lay() {
   $('onward').hidden = !cut;
   aside = cut || !was && template() !== 'phone' ? null : { at: spot, width: innerWidth };
   const stay = () => { const to = spot?.isConnected ? spot.closest('.leaf') || spot : home; if (to && y && (was || cut)) to.scrollIntoView({ block: 'start', behavior: 'instant' }); };
-  if (!cut) return stay();
+  if (!cut) { stay(); if (aside) aside.y = scrollY; return; }
   root.style.setProperty('--tabs', document.querySelector('.tabs').offsetHeight + 'px');
   root.style.setProperty('--bar', bar.offsetHeight + 'px');
   leafUp(); next(); stay();

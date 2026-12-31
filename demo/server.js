@@ -209,6 +209,17 @@
   window.addEventListener('auxclick', left, true);
   window.addEventListener('submit', e => { if (!e.defaultPrevented) { e.preventDefault(); say('write'); } });
 
+  // The page around the demo names no version, so that it stays right after the next release. The app shows its own in three places:
+  // under the menu of the desktop, in the menu of the phone and the tablet, and on the page of updates. They are hidden as they are drawn.
+  function hideVersion(version) {
+    new MutationObserver(changes => {
+      for (const { addedNodes } of changes) for (const n of addedNodes) for (const e of n.querySelectorAll?.('span, code') ?? []) {
+        if (e.childElementCount || !e.textContent.includes(version)) continue;
+        const row = e.closest('dl > div');
+        if (row) row.style.display = 'none'; else e.style.visibility = 'hidden';
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
   window.startDemo = async () => {
     const data = await (await net('data-' + lang + '.json')).json();
     server = new Recorded(data, given.s || told.get('s') || 'before', device, !!given.d);
@@ -218,6 +229,7 @@
     first.type = 'application/json'; first.dataset.page = 'app'; first.textContent = JSON.stringify(page);
     document.body.prepend(first);
     if (given.t) document.documentElement.dataset.theme = given.t;
+    hideVersion(data.app.version);
     await import('./app/assets/main-O_mm9Yww.js');
     tell(page.url);
   };
