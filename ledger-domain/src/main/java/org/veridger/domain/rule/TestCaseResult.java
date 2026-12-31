@@ -65,16 +65,52 @@ public record TestCaseResult(TestOutcome outcome, boolean flaky, int attempts, @
      * one of them does not list counts twice, as nothing tells that it is the same.
      */
     public TestCaseResult mergedWith(TestCaseResult other) {
-        Map<String, TestResultPart> merged = new LinkedHashMap<>();
-        parts.forEach(part -> merged.put(part.key(), part));
-        other.parts.forEach(part -> merged.merge(part.key(), part, TestResultPart::mergedWith));
-        int inBoth = parts.size() + other.parts.size() - merged.size();
-        ResultGrade grade = ResultGrade.of(outcome, flaky);
-        ResultGrade otherGrade = ResultGrade.of(other.outcome, other.flaky);
-        TestCaseResult graver = grade.compareTo(otherGrade) >= 0 ? this : other;
-        return new TestCaseResult(graver.outcome, graver.flaky, (int) Math.min(Integer.MAX_VALUE, (long) attempts + other.attempts),
-                sum(durationMs, other.durationMs), ResultGrade.message(grade, message, otherGrade, other.message),
-                Math.clamp((long) partCount + other.partCount - inBoth, 1, Integer.MAX_VALUE), List.copyOf(merged.values()));
+        return merged(List.of(this, other));
+    }
+
+    /**
+     * {@code results} merged as {@link #mergedWith} merges them one after the other, and built once, so that the time grows with
+     * the number of parts and not with its square.
+     *
+     * @throws IllegalArgumentException when there is no result
+     */
+    public static TestCaseResult merged(List<TestCaseResult> results) {
+        if (results.isEmpty()) {
+            throw new IllegalArgumentException("there is no result to merge");
+        }
+        TestCaseResult first = results.getFirst();
+        if (results.size() == 1) {
+            return first;
+        }
+        Map<PartName, TestResultPart> parts = new LinkedHashMap<>();
+        TestCaseResult graver = first;
+        ResultGrade grade = ResultGrade.of(first.outcome, first.flaky);
+        String message = first.message;
+        long attempts = 0;
+        @Nullable Long durationMs = null;
+        long partCount = 0;
+        for (TestCaseResult result : results) {
+            ResultGrade own = ResultGrade.of(result.outcome, result.flaky);
+            message = ResultGrade.message(grade, message, own, result.message);
+            if (own.compareTo(grade) > 0) {
+                graver = result;
+                grade = own;
+            }
+            attempts = Math.min(Integer.MAX_VALUE, attempts + result.attempts);
+            durationMs = sum(durationMs, result.durationMs);
+            partCount += result.partCount;
+            for (TestResultPart part : result.parts) {
+                if (parts.merge(new PartName(part.variant(), part.name()), part, TestResultPart::mergedWith) != part) {
+                    partCount--;
+                }
+            }
+        }
+        return new TestCaseResult(graver.outcome, graver.flaky, (int) attempts, durationMs, message,
+                Math.clamp(partCount, 1, Integer.MAX_VALUE), List.copyOf(parts.values()));
+    }
+
+    /** What tells a part from the other parts of its case. */
+    private record PartName(@Nullable String variant, @Nullable String name) {
     }
 
     /** The sum of two times, at most {@link Long#MAX_VALUE}; the other one when one is not told. */

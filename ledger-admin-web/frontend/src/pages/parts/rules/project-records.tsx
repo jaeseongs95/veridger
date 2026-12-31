@@ -10,7 +10,7 @@ import { PageRows, PART_ROWS } from "@/ui/more";
 import { Status } from "@/ui/status";
 import { Code, TextLink, Time, useLinkLook } from "@/ui/text";
 import { useNarrow } from "./narrow";
-import { PhoneTitle, RuleContent } from "./text";
+import { RuleContent } from "./text";
 import type { Rule } from "./types";
 
 export interface Ack {
@@ -143,7 +143,7 @@ export function Violations({ violations, issues = {}, rules }: { violations: Vio
           { key: "issues", header: t("nav.issues"), wideOnly: true, cell: named },
         ]}
         item={(violation) => ({
-          title: <PhoneTitle>{violation.title}</PhoneTitle>,
+          title: violation.title,
           subtitle: violation.ruleId,
           facts: [`${t("rules.violations.count")}: ${violation.issueIds.length}`],
         })}

@@ -10,19 +10,22 @@ import static org.mockito.Mockito.when;
 
 import jakarta.servlet.FilterChain;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -39,6 +42,31 @@ import org.veridger.web.BoundedBodyFilter;
 @VeridgerKind("UNIT")
 class RequestSizeFilterUnknownLengthTest {
 
+    private final List<AnnotationConfigApplicationContext> opened = new ArrayList<>();
+
+    @AfterEach
+    void close() {
+        opened.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /** The filter as a container puts it together; without a policy the attachments are not configured. */
+    private RequestSizeFilter filter(LedgerMcpProperties properties, HandlerExceptionResolver errors,
+            @Nullable AttachmentUploadPolicy policy) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        opened.add(context);
+        context.registerBean(LedgerMcpProperties.class, () -> properties);
+        context.registerBean("handlerExceptionResolver", HandlerExceptionResolver.class, () -> errors);
+        if (policy != null) {
+            // a registration reads the condition of its class at once: the attachments are on before it
+            context.getEnvironment().getPropertySources()
+                    .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
+            context.registerBean(AttachmentUploadPolicy.class, () -> policy);
+        }
+        context.register(RequestSizeFilter.class);
+        context.refresh();
+        return context.getBean(RequestSizeFilter.class);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6760")
     @Test
     @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
@@ -53,7 +81,7 @@ class RequestSizeFilterUnknownLengthTest {
         };
         AttachmentUploadPolicy policy = mock(AttachmentUploadPolicy.class);
         when(policy.manifestLimitKiB()).thenReturn(10_240);
-        RequestSizeFilter filter = new RequestSizeFilter(props, resolver, providerOf(policy));
+        RequestSizeFilter filter = filter(props, resolver, policy);
 
         MockHttpServletRequest oversized = unknownLengthRequest(new byte[32]);
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -81,7 +109,7 @@ class RequestSizeFilterUnknownLengthTest {
         };
         AttachmentUploadPolicy policy = mock(AttachmentUploadPolicy.class);
         when(policy.manifestLimitKiB()).thenReturn(10_240);
-        RequestSizeFilter filter = new RequestSizeFilter(props, resolver, providerOf(policy));
+        RequestSizeFilter filter = filter(props, resolver, policy);
 
         int twoMiB = 2 * 1024 * 1024;
         AtomicBoolean passed = new AtomicBoolean();
@@ -111,14 +139,13 @@ class RequestSizeFilterUnknownLengthTest {
     @DisplayName("RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a request without a length")
     void refusesALimitItCannotEnforce() {
         HandlerExceptionResolver resolver = (_, _, _, _) -> null;
-        ObjectProvider<AttachmentUploadPolicy> noAttachments =
-                new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
         for (DataSize tooLarge : List.of(DataSize.ofGigabytes(2), DataSize.ofGigabytes(3), DataSize.ofBytes(Integer.MAX_VALUE))) {
             LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(), tooLarge,
                     Duration.ofSeconds(5));
 
-            assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, noAttachments))
-                    .as("%s", tooLarge).isInstanceOf(IllegalArgumentException.class);
+            // the container reports the refusal of the constructor as the cause of its own failure
+            assertThatThrownBy(() -> filter(props, resolver, null))
+                    .as("%s", tooLarge).hasRootCauseInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -138,7 +165,7 @@ class RequestSizeFilterUnknownLengthTest {
         FilterRegistrationBean<PublicRequestSizeFilter> open = configuration
                 .publicRequestSizeFilterRegistration(new PublicRequestSizeFilter(props, resolver));
         FilterRegistrationBean<RequestSizeFilter> mcp = configuration.requestSizeFilterRegistration(
-                new RequestSizeFilter(props, resolver, providerOf(policy)), new McpServerStreamableHttpProperties());
+                filter(props, resolver, policy), new McpServerStreamableHttpProperties());
 
         assertThat(open.getUrlPatterns()).containsExactlyInAnyOrder("/oauth/*", "/api/ci/*");
         assertThat(mcp.getUrlPatterns()).containsExactly("/mcp");
@@ -155,7 +182,7 @@ class RequestSizeFilterUnknownLengthTest {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5));
         AttachmentUploadPolicy policy = mock(AttachmentUploadPolicy.class);
-        RequestSizeFilter filter = new RequestSizeFilter(props, (_, _, _, _) -> null, providerOf(policy));
+        RequestSizeFilter filter = filter(props, (_, _, _, _) -> null, policy);
         AtomicInteger passed = new AtomicInteger();
 
         for (int bytes : new int[] {0, 1024 * 1024}) {
@@ -186,11 +213,5 @@ class RequestSizeFilterUnknownLengthTest {
         };
         req.setContent(body);
         return req;
-    }
-
-    private static ObjectProvider<AttachmentUploadPolicy> providerOf(AttachmentUploadPolicy policy) {
-        StaticListableBeanFactory factory = new StaticListableBeanFactory();
-        factory.addBean("attachmentUploadPolicy", policy);
-        return factory.getBeanProvider(AttachmentUploadPolicy.class);
     }
 }

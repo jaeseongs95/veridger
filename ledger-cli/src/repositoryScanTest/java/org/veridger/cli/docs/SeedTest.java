@@ -15,6 +15,7 @@ import java.util.Properties;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.StreamUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -129,7 +130,10 @@ class SeedTest {
         assertThat(defaults).isEqualTo(repositorySeed().installDefaults());
         assertThat(defaults).containsExactly(Map.entry("admin-port", "8865"), Map.entry("instance-name", "veridger"),
                 Map.entry("mcp-port", "8765"));
-        InstallDefaults typed = new InstallDefaults(new PackagedSeed());
+        InstallDefaults typed;
+        try (var context = new AnnotationConfigApplicationContext(InstallDefaults.class, PackagedSeed.class)) {
+            typed = context.getBean(InstallDefaults.class);
+        }
         assertThat(typed.instanceName()).isEqualTo("veridger");
         assertThat(typed.mcpPort()).isEqualTo(8765);
         assertThat(typed.adminPort()).isEqualTo(8865);

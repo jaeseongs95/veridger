@@ -156,7 +156,7 @@ class OAuthAdminAndDcrHardeningTest {
             resetSettings(settings);
             String remoteCallback = "https://remote-app.example.test/oauth/cb";
             DcrOutcome blockedRegister = admin.registerDynamicClient(
-                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
+                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), Integer.MAX_VALUE);
             assertThat(blockedRegister).isEqualTo(new DcrOutcome.Rejected(OAuthProtocolError.INVALID_REDIRECT_URI));
 
             // Manual client is NOT restricted by DCR redirect host allowlist
@@ -169,7 +169,7 @@ class OAuthAdminAndDcrHardeningTest {
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d",
                     List.of("remote-app.example.test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
             DcrOutcome allowedRegister = admin.registerDynamicClient(
-                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
+                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), Integer.MAX_VALUE);
             assertThat(allowedRegister).isInstanceOf(DcrOutcome.Registered.class);
             String dcrId = ((DcrOutcome.Registered) allowedRegister).client().client().clientId();
             assertThat(consent.validateAuthorizeRequest(OAuthFlows.query(dcrId, remoteCallback, null))
@@ -273,48 +273,53 @@ class OAuthAdminAndDcrHardeningTest {
         TokenOutcome.Issued tokenFromKey1 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
         assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
 
-        // Request rotation; duplicate pending request refused with OAUTH_KEY_ROTATE_LIMIT
-        OAuthKeyRequest req = keyAdmin.requestRotation("scheduled rotation", OWNER);
-        assertThat(req.isPending()).isTrue();
-        assertThat(bootstrap.hasPendingRotationRequest()).isTrue();
-        assertThatThrownBy(() -> keyAdmin.requestRotation("duplicate", OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
+        try {
+            // Request rotation; duplicate pending request refused with OAUTH_KEY_ROTATE_LIMIT
+            OAuthKeyRequest req = keyAdmin.requestRotation("scheduled rotation", OWNER);
+            assertThat(req.isPending()).isTrue();
+            assertThat(bootstrap.hasPendingRotationRequest()).isTrue();
+            assertThatThrownBy(() -> keyAdmin.requestRotation("duplicate", OWNER))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
 
-        // Simulated MCP server restart fulfills the rotation request
-        PreparedKeys prepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(),
-                bootstrap.hasPendingRotationRequest());
-        assertThat(prepared.newlyGeneratedKeyId()).isNotNull().isNotEqualTo(key1.keyId());
-        OAuthSigningKey key2 = bootstrap.reconcileDatabase(prepared.keys(), prepared.newlyGeneratedKeyId());
-        keyStore.selectActiveKey(key2.keyId());
+            // Simulated MCP server restart fulfills the rotation request
+            PreparedKeys prepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(),
+                    bootstrap.hasPendingRotationRequest());
+            assertThat(prepared.newlyGeneratedKeyId()).isNotNull().isNotEqualTo(key1.keyId());
+            OAuthSigningKey key2 = bootstrap.reconcileDatabase(prepared.keys(), prepared.newlyGeneratedKeyId());
+            keyStore.selectActiveKey(key2.keyId());
 
-        assertThat(key2.keyId()).isEqualTo(prepared.newlyGeneratedKeyId());
-        assertThat(bootstrap.hasPendingRotationRequest()).isFalse();
-        assertThat(keyAdmin.listAllKeys())
-                .anySatisfy(k -> {
-                    assertThat(k.keyId()).isEqualTo(key1.keyId());
-                    assertThat(k.state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
-                })
-                .anySatisfy(k -> {
-                    assertThat(k.keyId()).isEqualTo(key2.keyId());
-                    assertThat(k.state()).isEqualTo(OAuthKeyState.ACTIVE);
-                });
-        // Token minted by key1 still verifies, and new tokens mint with key2
-        assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
-        TokenOutcome.Issued tokenFromKey2 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
-        assertThat(tokens.authenticateAccessToken(tokenFromKey2.accessToken(), OAuthFlows.POLICY)).isPresent();
+            assertThat(key2.keyId()).isEqualTo(prepared.newlyGeneratedKeyId());
+            assertThat(bootstrap.hasPendingRotationRequest()).isFalse();
+            assertThat(keyAdmin.listAllKeys())
+                    .anySatisfy(k -> {
+                        assertThat(k.keyId()).isEqualTo(key1.keyId());
+                        assertThat(k.state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
+                    })
+                    .anySatisfy(k -> {
+                        assertThat(k.keyId()).isEqualTo(key2.keyId());
+                        assertThat(k.state()).isEqualTo(OAuthKeyState.ACTIVE);
+                    });
+            // Token minted by key1 still verifies, and new tokens mint with key2
+            assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
+            TokenOutcome.Issued tokenFromKey2 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
+            assertThat(tokens.authenticateAccessToken(tokenFromKey2.accessToken(), OAuthFlows.POLICY)).isPresent();
 
-        // Cooldown prevents immediate second rotation even after fulfillment
-        assertThatThrownBy(() -> keyAdmin.requestRotation("too soon", OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
-        clock.set(clock.instant().plus(OAuthKeyAdminService.ROTATION_COOLDOWN).plusSeconds(1));
-        OAuthKeyRequest req2 = keyAdmin.requestRotation("after cooldown", OWNER);
-        assertThat(req2.isPending()).isTrue();
-        // Clean up pending request by fulfilling so subsequent tests in shared context don't see pending rotation
-        PreparedKeys cleanupPrepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(), true);
-        OAuthSigningKey key3 = bootstrap.reconcileDatabase(cleanupPrepared.keys(), cleanupPrepared.newlyGeneratedKeyId());
-        keyStore.selectActiveKey(key3.keyId());
+            // Cooldown prevents immediate second rotation even after fulfillment
+            assertThatThrownBy(() -> keyAdmin.requestRotation("too soon", OWNER))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_KEY_ROTATE_LIMIT));
+            clock.set(clock.instant().plus(OAuthKeyAdminService.ROTATION_COOLDOWN).plusSeconds(1));
+            OAuthKeyRequest req2 = keyAdmin.requestRotation("after cooldown", OWNER);
+            assertThat(req2.isPending()).isTrue();
+        } finally {
+            // a request left pending would be seen by the other tests of the shared context
+            if (bootstrap.hasPendingRotationRequest()) {
+                PreparedKeys cleanupPrepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(), true);
+                OAuthSigningKey key3 = bootstrap.reconcileDatabase(cleanupPrepared.keys(), cleanupPrepared.newlyGeneratedKeyId());
+                keyStore.selectActiveKey(key3.keyId());
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")

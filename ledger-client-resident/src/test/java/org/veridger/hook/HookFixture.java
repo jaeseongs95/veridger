@@ -14,6 +14,7 @@ import java.time.ZoneOffset;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
 
@@ -54,7 +55,18 @@ final class HookFixture {
         // a new store and a new command for every run: like a new process, nothing is kept between two runs. The codec and the
         // dialects are the stateless beans of the shared context; the store and the clock are this test's own.
         HostKeyStore store = TestStores.open(keyDirectory);
-        int exit = new HookCli(codec, new LedgerHook(dialects, codec, clock, store), store).run(args, stdin, out, err);
+        Clock now = clock;
+        HookCli cli;
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(JsonCodec.class, () -> codec);
+            context.registerBean(HostDialects.class, () -> dialects);
+            context.registerBean(Clock.class, () -> now);
+            context.registerBean(HostKeyStore.class, () -> store);
+            context.register(LedgerHook.class, HookCli.class);
+            context.refresh();
+            cli = context.getBean(HookCli.class);
+        }
+        int exit = cli.run(args, stdin, out, err);
         return new Run(exit, out.toByteArray(), err.toByteArray());
     }
 

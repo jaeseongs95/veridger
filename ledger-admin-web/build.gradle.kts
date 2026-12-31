@@ -1,3 +1,4 @@
+import org.veridger.gradle.ConcurrentClasses
 import org.veridger.gradle.VerifyTestCases
 
 plugins {
@@ -18,6 +19,9 @@ dependencies {
     implementation(project(":ledger-files"))
     // Spring MVC; the pages are React components (frontend/) that get the model of a handler as JSON.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // The cache of the release check: Spring's Cache abstraction over Caffeine, which expires by a clock (Boot BOM).
+    implementation("org.springframework:spring-context-support")
+    implementation("com.github.ben-manes.caffeine:caffeine")
     // Login, session, CSRF, Host allow list (firewall) and the security headers in one Spring Security chain.
     implementation("org.springframework.boot:spring-boot-starter-security")
     // The bearer token filter of Spring Security (BearerTokenAuthenticationFilter and its token resolver) reads the admin token of API clients; no JWT is used.
@@ -102,20 +106,55 @@ tasks.named<Test>("integrationTest") {
 
 // The tests that open every part of every page in the browser, one for each device and tagged with it, take most of the time of
 // the suite, so the CI runs each on a runner of its own: -Pledger.test.openedParts=phone, tablet or desktop runs that one alone,
-// none runs all other tests. Without the property all tests run.
+// none runs all other tests. Without the property all tests run. -Pledger.test.openedPartsShard=2/3 with it walks the second
+// of three shards of the pages; all shards of a device together walk all of them.
 val openedParts = providers.gradleProperty("ledger.test.openedParts").orNull
 val openedDevices = listOf("phone", "tablet", "desktop")
 require(openedParts == null || openedParts == "none" || openedParts in openedDevices) {
     "ledger.test.openedParts must be one of $openedDevices or none, but is '$openedParts'"
 }
+val openedPartsShard = providers.gradleProperty("ledger.test.openedPartsShard").orNull
+require(openedPartsShard == null || openedParts in openedDevices &&
+        Regex("[1-9][0-9]?/[1-9][0-9]?").matches(openedPartsShard) &&
+        openedPartsShard.substringBefore('/').toInt() <= openedPartsShard.substringAfter('/').toInt()) {
+    "ledger.test.openedPartsShard must be number/count with ledger.test.openedParts of a device, but is '$openedPartsShard'"
+}
+// The other tests of that class run one after the other and take longer than all other classes of the suite, so on Ubuntu the CI
+// gives them two runners: -Pledger.test.browserPages=korean runs the walk of the Korean pages, rest all others of the class, and none
+// the suite without the class. It goes with ledger.test.openedParts=none.
+val browserPages = providers.gradleProperty("ledger.test.browserPages").orNull
+require(browserPages == null || openedParts == "none" && browserPages in listOf("none", "rest", "korean")) {
+    "ledger.test.browserPages must be none, rest or korean with ledger.test.openedParts=none, but is '$browserPages'"
+}
 tasks.named<Test>("integrationTest") {
+    val pagesTest = "org.veridger.admin.PagesInTheBrowserTest"
+    val koreanWalk = "$pagesTest.koreanPagesFitEveryWindow"
+    if (browserPages == "none") {
+        filter.excludeTestsMatching(pagesTest)
+    } else if (browserPages != null) {
+        filter.includeTestsMatching(if (browserPages == "korean") koreanWalk else pagesTest)
+        if (browserPages == "rest") {
+            filter.excludeTestsMatching(koreanWalk)
+        }
+        extensions.configure<JacocoTaskExtension> {
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-browser-$browserPages.exec").get().asFile
+        }
+    }
+    if (openedPartsShard != null) {
+        systemProperty("ledger.test.opened-parts-shard", openedPartsShard)
+    }
     if (openedParts == "none") {
         useJUnitPlatform { excludeTags(*openedDevices.map { "opened-parts-$it" }.toTypedArray()) }
     } else if (openedParts != null) {
         useJUnitPlatform { includeTags("opened-parts-$openedParts") }
         // the CI puts the coverage files of all its runners into one folder, so this one has a name of its own
         extensions.configure<JacocoTaskExtension> {
-            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts.exec").get().asFile
+            val shardName = openedPartsShard?.let { "-" + it.replace("/", "of") }.orEmpty()
+            destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts$shardName.exec").get().asFile
+        }
+        // the two walks of a desktop, in English and in Korean, run at the same time
+        if (openedParts == "desktop") {
+            ConcurrentClasses.fixed(this, 2)
         }
     }
 }
@@ -197,6 +236,14 @@ val frontendLint = tasks.register<Exec>("frontendLint") {
 tasks.check { dependsOn(frontendLint) }
 // a test of the pages without the number of a test case fails the build as a Java test without one does
 tasks.named<VerifyTestCases>("verifyTestCases") {
+    manifests.from(frontendManifest)
+    dependsOn(frontendTest)
+}
+
+// the same check for a job of the CI that runs the tests of the pages alone, without the Java tests of this module
+tasks.register<VerifyTestCases>("verifyFrontendTestCases") {
+    group = "verification"
+    description = "Runs the tests of the React pages and fails when one names no test case of the ledger."
     manifests.from(frontendManifest)
     dependsOn(frontendTest)
 }

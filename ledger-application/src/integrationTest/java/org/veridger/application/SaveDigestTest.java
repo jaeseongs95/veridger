@@ -104,14 +104,14 @@ class SaveDigestTest {
 
     private static SaveCommand save(String operationKey, String entity, String id, Long version,
             Map<String, @Nullable String> fields) {
-        return new SaveCommand(operationKey, entity, id, version, Fields.of(fields), Scenario.REASON);
+        return SaveCommand.of(operationKey, entity, id, version, Fields.of(fields), Scenario.REASON);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8682")
     @Test
     @DisplayName("SVC-DIG-01: the receipt digest of a save matches its canonical specification across all entities")
     void theDigestOfASaveIsPinned(Scenario s) {
-        s.bean(ProjectService.class).add(new ProjectCommand(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
+        s.bean(ProjectService.class).add(ProjectCommand.of(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
         s.bean(MilestoneService.class).add(PROJECT, "r1", null);
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, PROJECT,
                 GrantSets.tokens("issue", "spec", "task"), null, null), TestOwners.OWNER);
@@ -139,7 +139,7 @@ class SaveDigestTest {
                 fields("project_id", PROJECT, "purpose", "edited purpose")));
         saves.save(Scenario.AUTHOR, save(CLEAR_ORIGIN, "task", CODE + "-T-0001", 2L, fields("origin_ref", null)));
         s.bean(BatchService.class).batch(Scenario.AUTHOR, BATCH_KEY,
-                List.of(new BatchOpInput.Save("issue", Fields.of(fields("project_id", PROJECT, "title", "batch issue",
+                List.of(BatchOpInput.Save.of("issue", Fields.of(fields("project_id", PROJECT, "title", "batch issue",
                         "category", "ARC", "severity", "P2", "symptom", "b", "root_cause", "c")), Scenario.REASON,
                         CODE + "-I-0002", 0L)));
 

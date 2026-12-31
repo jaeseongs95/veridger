@@ -88,7 +88,7 @@ export function Policies({ add }: { add: () => void }) {
   // on a narrow screen a long name takes two lines
   const name = (policy: Policy) => (
     <button type="button" aria-haspopup="dialog" onClick={() => setDetails(policy)} className={cx("text-left underline-offset-3 hover:underline", touch ? "min-h-11" : "min-h-6")}>
-      <span className={cx(touch && "line-clamp-2 break-all")}>{policy.label}</span>
+      <span className={cx(touch && "line-clamp-2")}>{policy.label}</span>
     </button>
   );
   return (

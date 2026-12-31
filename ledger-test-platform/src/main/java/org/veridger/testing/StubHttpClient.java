@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.update;
+package org.veridger.testing;
 
 import java.io.IOException;
 import java.net.Authenticator;
@@ -31,18 +31,18 @@ import lombok.RequiredArgsConstructor;
 
 /** An {@link HttpClient} without a network: it answers every request with what {@code responder} has for its address. */
 @RequiredArgsConstructor
-final class StubHttpClient extends HttpClient {
+public final class StubHttpClient extends HttpClient {
 
     /** What the server answers to one address. */
     @FunctionalInterface
-    interface Responder {
+    public interface Responder {
         Reply answer(URI uri) throws IOException;
     }
 
     /** One answer of the server, always with the status 200. */
-    record Reply(Map<String, List<String>> headers, byte[] body) {
+    public record Reply(Map<String, List<String>> headers, byte[] body) {
 
-        static Reply ok(byte[] body) {
+        public static Reply ok(byte[] body) {
             return new Reply(Map.of(), body);
         }
     }

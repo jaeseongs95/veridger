@@ -201,7 +201,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         Instant now = now();
         AuthorId author = ctx.author();
         Evidence evidence = Evidence.of(checkRef, null);
-        Supplier<Known> afterTheTarget = () -> readKnown(target, targetId, kind, deliverableRef, location, checkRef,
+        Supplier<Known> afterTheTarget = () -> readKnown(ctx, target, targetId, kind, deliverableRef, location, checkRef,
                 checkResult, checkedAt);
 
         TargetUpdate targetUpdate = switch (target) {
@@ -279,13 +279,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
      * Reads the deliverable of the request. Called by the update of the target once it has the row of the target and
      * not before (see the class comment); refuses a kind that is not a code when the deliverable is new.
      */
-    private Known readKnown(DeliverableTarget target, String targetId, CodeValue kind, String deliverableRef,
+    private Known readKnown(WriteContext ctx, DeliverableTarget target, String targetId, CodeValue kind, String deliverableRef,
             @Nullable String location, @Nullable String checkRef, @Nullable CheckResult checkResult,
             @Nullable Instant checkedAt) {
         return findDeliverable(target, targetId, kind, deliverableRef, location)
                 .<Known>map(row -> amendment(row, checkRef, checkResult, checkedAt))
                 .orElseGet(() -> {
-                    codeRules.checkDeliverableKind(kind);
+                    codeRules.checkDeliverableKind(ctx, kind);
                     return new Known.New();
                 });
     }

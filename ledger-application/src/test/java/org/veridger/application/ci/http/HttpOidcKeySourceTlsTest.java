@@ -31,14 +31,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLHandshakeException;
-import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcKeySource;
-import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.OidcTrustRepository;
+import org.veridger.testing.TestTls;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,6 +49,13 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class HttpOidcKeySourceTlsTest {
 
+    /** The loader of the keys with the clock and the network of the test. */
+    private static HttpOidcKeySource source(OidcTrustRepository trusts, Clock clock, OidcHttpTransport transport,
+            OidcHttpTransport.HostResolver resolver) {
+        return TestBeans.assemble(HttpOidcKeySource.class, List.of(trusts, JsonMapper.builder().build(), clock, transport,
+                resolver));
+    }
+
     /** Reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached. */
     private static final String HOST = "issuer.invalid";
     private static final Duration LIMIT = Waits.STUCK;
@@ -56,7 +63,7 @@ class HttpOidcKeySourceTlsTest {
     /** A nanosecond clock that does not advance: the load of the machine cannot reach the deadline of an exchange. */
     private static final LongSupplier FROZEN_NANOS = () -> 0L;
     /** The limit of a connection where the test is not about it: a busy machine answers a handshake within it. */
-    private static final Timeout BUSY_MACHINE = Timeout.ofMinutes(1);
+    private static final Duration BUSY_MACHINE = Duration.ofMinutes(1);
 
     /** An issuer at the loopback address that writes down the Host and the path of the requests it gets. */
     private static final class Issuer implements AutoCloseable {
@@ -96,8 +103,8 @@ class HttpOidcKeySourceTlsTest {
     private static OidcHttpTransport transportTrusting(SelfSignedIdentity identity)
             throws IOException, GeneralSecurityException {
         var tls = identity.trustingClient();
-        return HttpOidcKeySource.defaultTransport(FROZEN_NANOS,
-                (uri, addresses, _) -> HttpOidcKeySource.client(uri, addresses, BUSY_MACHINE, tls));
+        OidcHttpTransport real = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(() -> tls));
+        return (uri, addresses, _, maxBytes) -> real.get(uri, addresses, BUSY_MACHINE, maxBytes);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7641")
@@ -121,8 +128,7 @@ class HttpOidcKeySourceTlsTest {
         SelfSignedIdentity identity = SelfSignedIdentity.forHost(HOST);
 
         try (Issuer issuer = new Issuer(identity, keys)) {
-            HttpOidcKeySource source = new HttpOidcKeySource(trusts, new LedgerJson(JsonMapper.builder().build()),
-                    Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), ZoneOffset.UTC), transportTrusting(identity), changing);
+            HttpOidcKeySource source = source(trusts,                     Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), ZoneOffset.UTC), transportTrusting(identity), changing);
 
             List<OidcKeySource.VerificationKey> resolved = source.resolveKeys(issuer.uri(), "k1", true);
 
@@ -158,7 +164,7 @@ class HttpOidcKeySourceTlsTest {
             + "handshake, although it names the host")
     void aSelfSignedCertificateIsRefusedByDefault() throws Exception {
         try (Issuer issuer = new Issuer(SelfSignedIdentity.forHost(HOST), "{}")) {
-            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport(FROZEN_NANOS);
+            OidcHttpTransport transport = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(TestTls::jvmDefault));
 
             assertThatThrownBy(() -> transport.get(URI.create(issuer.uri() + "/jwks"), LOOPBACK, LIMIT, 1024))
                     .isInstanceOf(SSLHandshakeException.class)

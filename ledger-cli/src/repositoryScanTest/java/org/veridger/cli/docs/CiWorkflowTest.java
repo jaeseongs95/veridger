@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -74,12 +75,14 @@ class CiWorkflowTest {
     @Test
     @DisplayName("the groups of both systems start only after the modules compiled, and take from that job only what it compiled in this run and the libraries: its build cache starts empty and it runs no test")
     void theGroupsTestWhatTheBuildJobCompiled() {
-        String cache = "/.gradle/caches/build-cache-1";
+        String cache = "/caches/build-cache-1";
+        // the home that the set-up of Gradle names, which on Windows is not the one of the account
+        String emptying = "rm -rf \"$GRADLE_USER_HOME" + cache + "\"";
         List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
-        int compile = only(build, "run", "rm -rf \"$HOME" + cache + "\"");
+        int compile = only(build, "run", emptying);
         String script = text(build.get(compile), "run");
         String gradle = script.substring(script.indexOf("./gradlew"));
-        assertThat(script.substring(0, script.indexOf(gradle))).contains("rm -rf \"$HOME" + cache + "\"");
+        assertThat(script.substring(0, script.indexOf(gradle))).contains(emptying);
         int collect = only(build, "run", "--dry-run");
         assertThat(IntStream.range(0, build.size()).filter(i -> text(build.get(i), "run").contains("./gradlew")).boxed())
                 .as("the other start of Gradle is a dry run: what may fail beside the compilation is another job's")
@@ -92,14 +95,14 @@ class CiWorkflowTest {
                 .as("what the lifecycle tasks above do not compile, and every group would compile again")
                 .contains("startClasses", "aotClasses", "aotTestClasses", ":build-logic:testClasses");
         Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
-        assertThat(uploaded.get("path")).isEqualTo("~" + cache);
+        assertThat(uploaded.get("path")).isEqualTo("${{ env.GRADLE_USER_HOME }}" + cache);
         Map<?, ?> libraries = handedOver(build, "actions/cache/save@", BUILD_KEY, collect);
         Map<?, ?> earlier = (Map<?, ?>) build.get(positionOfTheRestoring(build)).get("with");
         assertThat(((Map<?, ?>) job(REPOSITORY_CHECKS, "build").get("outputs")).get("libraries-key"))
                 .as("the key that the other jobs take").isEqualTo(BUILD_KEY);
         assertThat(earlier.get("path")).as("where the libraries of the run before go").isEqualTo(libraries.get("path"));
         assertThat(libraries.get("path")).as("what the job collects").isEqualTo(LIBRARIES);
-        assertThat(text(build.get(collect), "run")).contains("cp -r \"$HOME/.gradle/caches/modules-2\" " + LIBRARIES + "/");
+        assertThat(text(build.get(collect), "run")).contains("cp -r \"$GRADLE_USER_HOME/caches/modules-2\" " + LIBRARIES + "/");
         assertThat(positionOfTheRestoring(build)).isLessThan(compile);
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
@@ -115,11 +118,11 @@ class CiWorkflowTest {
                     .contains(" --continue ");
             List<Map<?, ?>> before = steps.subList(0, checks);
             // what the set-up restores holds the test results of an earlier run, which would stand for the tests of this one
-            int emptied = only(steps, "run", "rm -rf \"$HOME" + cache + "\"");
+            int emptied = only(steps, "run", emptying);
             assertThat(emptied).as(name).isGreaterThan(setUp);
             assertThat(steps.get(emptied).get("if")).as(name).isNull();
             assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", emptied).get("path"))
-                    .as(name).isEqualTo("~" + cache);
+                    .as(name).isEqualTo("${{ env.GRADLE_USER_HOME }}" + cache);
             Map<?, ?> taken = handedOver(before, "actions/cache/restore@", NEEDED_KEY, setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
             assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
@@ -134,6 +137,8 @@ class CiWorkflowTest {
     private static final String NEEDED_KEY = "${{ needs.build.outputs.libraries-key }}";
     /** The folder in which Gradle keeps the configured build. */
     private static final String CONFIGURATION_CACHE = ".gradle/configuration-cache";
+    /** What an entry of the configured build holds: the build and the classes of the version catalog that it refers to. */
+    private static final String CONFIGURED_BUILD = CONFIGURATION_CACHE + "\n${{ env.GRADLE_USER_HOME }}/caches/*/dependencies-accessors\n";
 
     /** The folder of the downloaded libraries, which the cache holds from job to job and from run to run. */
     private static final String LIBRARIES = ".gradle/libraries";
@@ -241,9 +246,9 @@ class CiWorkflowTest {
             int restored = only(steps, "name", "Take the configuration cache of this job");
             int saved = only(steps, "name", "Keep the configuration cache of this job");
             Map<?, ?> with = (Map<?, ?>) steps.get(restored).get("with");
-            assertThat(with.get("path")).as(job).isEqualTo(CONFIGURATION_CACHE);
+            assertThat(with.get("path")).as(job).isEqualTo(CONFIGURED_BUILD);
             assertThat(String.valueOf(with.get("key"))).as(job)
-                    .startsWith("cc-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-")
+                    .startsWith("cc2-${{ runner.os }}-${{ github.job }}-${{ matrix.group }}-")
                     .contains("build".equals(job) ? BUILD_KEY : NEEDED_KEY);
             assertThat(steps.get(restored).get("if")).as(job).isEqualTo("env.CONFIGURATION_CACHE_KEPT == 'true'");
             assertThat(steps.get(saved).get("if")).as(job)
@@ -258,6 +263,18 @@ class CiWorkflowTest {
                                 .isEqualTo("${{ secrets.GRADLE_ENCRYPTION_KEY }}");
                     });
         }
+    }
+
+    /** The tests of the installed services are shared between two runners of Windows, and a third one runs the other system tests. */
+    private static void everyTestOfTheInstalledServicesRuns() {
+        Map<?, ?> matrix = (Map<?, ?>) ((Map<?, ?>) job(REPOSITORY_CHECKS, "windows-group").get("strategy")).get("matrix");
+        assertThat(((List<?>) matrix.get("include")).stream().map(group -> ((Map<?, ?>) group).get("service-accounts"))
+                .filter(Objects::nonNull).map(String::valueOf)).containsExactlyInAnyOrder("none", "1/2", "2/2");
+        String tests = Repository.read("ledger-system-test/src/systemTest/java/org/veridger/system/ServiceAccountSystemTest.java");
+        List<String> methods = Pattern.compile("@Test\\b[\\s\\S]*?\\bvoid (\\w+)\\(").matcher(tests).results()
+                .map(found -> found.group(1)).toList();
+        String build = Repository.read("ledger-system-test/build.gradle.kts");
+        assertThat(methods).isNotEmpty().allSatisfy(method -> assertThat(build).containsOnlyOnce("\"" + method + "\""));
     }
 
     /** The position of the first step that takes files out of the cache. */
@@ -501,7 +518,8 @@ class CiWorkflowTest {
         assertThat(got).isLessThan(checks);
         assertThat((Map<?, ?>) steps.get(kept).get("with")).extracting("path", "key")
                 .containsExactly("${{ runner.temp }}\\winsw.exe", "winsw-${{ hashFiles('deploy/install.cmd') }}");
-        assertThat(List.of(steps.get(kept).get("if"), steps.get(got).get("if"))).containsOnly("matrix.group == 'system'");
+        assertThat(List.of(steps.get(kept).get("if"), steps.get(got).get("if"))).containsOnly("startsWith(matrix.group, 'system')");
+        everyTestOfTheInstalledServicesRuns();
         assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_WINSW")).isEqualTo("${{ runner.temp }}\\winsw.exe");
         // without it the tests of the installed services are skipped, and the group still passes
         assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_DISPOSABLE_HOST")).isEqualTo("true");
@@ -857,7 +875,7 @@ class CiWorkflowTest {
             assertThat(database).as(name).isLessThan(checks);
             assertThat(steps.get(checks).get("if")).as(name)
                     .isEqualTo("${{ !cancelled() && steps.database.outcome == 'success' }}");
-            List<String> beside = new ArrayList<>(List.of("test_frameworks.js", "node adapters/js/test_adapters.js"));
+            List<String> beside = new ArrayList<>(List.of("test_frameworks.js"));
             if ("ubuntu-group".equals(name)) {
                 beside.add("commit_hygiene.py");
             }

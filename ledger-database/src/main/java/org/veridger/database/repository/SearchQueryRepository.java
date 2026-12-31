@@ -41,9 +41,9 @@ public class SearchQueryRepository {
             Set<String> excludeStatuses, @Nullable Instant createdFrom, @Nullable Instant createdTo,
             @Nullable Set<ProjectId> allowedProjects) {
 
-        public Filter(@Nullable ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
+        public static Filter of(@Nullable ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
                 Set<String> excludeStatuses, @Nullable Instant createdFrom, @Nullable Instant createdTo) {
-            this(project, kinds, keywords, match, excludeStatuses, createdFrom, createdTo, null);
+            return new Filter(project, kinds, keywords, match, excludeStatuses, createdFrom, createdTo, null);
         }
 
         public Filter {

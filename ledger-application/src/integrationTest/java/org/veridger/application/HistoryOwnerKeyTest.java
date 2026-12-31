@@ -69,7 +69,7 @@ class HistoryOwnerKeyTest {
 
     private static long recordCase(Scenario s, String issue) {
         return s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
+                RecordCaseCommand.of(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
     }
 
     private static long deliver(Scenario s, String target, String id, String ref) {
@@ -80,7 +80,7 @@ class HistoryOwnerKeyTest {
     /** The second call of the same deliverable with check facts: an EDIT row of the same key. */
     private static long amend(Scenario s, String target, String id, String ref) {
         return s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                s.justRead(new RecordDeliverableCommand(Scenario.uuid(), target, id, "code_change", ref, Scenario.REASON,
+                s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), target, id, "code_change", ref, Scenario.REASON,
                         "repo/e2e", "Deliverable for " + id, "ci/1", "passed", null, Boolean.FALSE)))).historyId();
     }
 
@@ -152,7 +152,7 @@ class HistoryOwnerKeyTest {
 
         for (long row : List.of(recordCase(s, issue), link(s, "spec_task", spec, task), deliver(s, "spec", spec, "abc"))) {
             long correction = corrections.correct(Scenario.AUTHOR,
-                    new CorrectCommand(Scenario.uuid(), row, Scenario.REASON)).historyId();
+                    CorrectCommand.of(Scenario.uuid(), row, Scenario.REASON)).historyId();
             assertThat(ownerOf(s, row)).isNotNull();
             assertThat(ownerOf(s, correction)).isEqualTo(ownerOf(s, row));
             assertThat(s.historyRow(correction).entity()).isEqualTo(s.historyRow(row).entity());
@@ -216,11 +216,11 @@ class HistoryOwnerKeyTest {
         String issueB = save(s, "issue", null, s.issueFields("b"), other);
 
         BatchService batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), VERSION_OF_A,
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(), VERSION_OF_A,
                 Scenario.REASON, true, null,
                 items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask)),
                 null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, VERSION_OF_B, Scenario.REASON,
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(other, VERSION_OF_B, Scenario.REASON,
                 true, null,
                 items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask)),
                 null)));
@@ -270,9 +270,9 @@ class HistoryOwnerKeyTest {
         String longRef = "x".repeat(140);
 
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, true, null,
+                BatchOpInput.Milestone.of(s.projectId(), "8.0.0", Scenario.REASON, true, null,
                         items(List.of(issue1), List.of(spec), List.of(task)), null),
-                new BatchOpInput.Milestone(other, "9.0.0", Scenario.REASON, true, null,
+                BatchOpInput.Milestone.of(other, "9.0.0", Scenario.REASON, true, null,
                         items(null, List.of(specOther), null), null)));
 
         List<Long> createdBefore = List.of(Objects.requireNonNull(s.history(HistoryEntity.ISSUE, issue1).getFirst().id()),
@@ -359,7 +359,7 @@ class HistoryOwnerKeyTest {
         // Batch: deferred RecordCase + Milestone link/unlink
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
                 new BatchOpInput.RecordCase(issue, "batched case", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Milestone(s.projectId(), "10.0.0", Scenario.REASON, true, null,
+                BatchOpInput.Milestone.of(s.projectId(), "10.0.0", Scenario.REASON, true, null,
                         items(List.of(issue), null, null), null)));
         assertThat(s.ctx().jdbc().sql("SELECT project_id FROM history WHERE entity = 'ISSUE_CASE' AND entity_id LIKE :key")
                 .param("key", issue + "|%").query(String.class).list()).containsOnly(s.projectId());
@@ -367,12 +367,12 @@ class HistoryOwnerKeyTest {
 
         // CorrectOperation on keyed row preserves projectId, and on legacy null projectId row resolves primary project
         long keyedCorrect = s.bean(CorrectService.class).correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), delivId, Scenario.REASON)).historyId();
+                CorrectCommand.of(Scenario.uuid(), delivId, Scenario.REASON)).historyId();
         assertThat(s.historyRow(keyedCorrect).projectId()).isEqualTo(s.projectId());
 
         s.ctx().jdbc().sql("UPDATE history SET project_id = NULL WHERE id = ?").param(specTaskLink).update();
         long legacyCorrect = s.bean(CorrectService.class).correct(actor,
-                new CorrectCommand(Scenario.uuid(), specTaskLink, Scenario.REASON)).historyId();
+                CorrectCommand.of(Scenario.uuid(), specTaskLink, Scenario.REASON)).historyId();
         assertThat(s.historyRow(legacyCorrect).projectId()).isEqualTo(other);
     }
 }

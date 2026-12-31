@@ -23,7 +23,7 @@ import org.veridger.hook.keys.HostKeyException.Reason;
  * personal edition trusts the whole PC (see {@link Protection}). Only a path that is not a regular file, a file that is
  * empty and a file that is too large are refused.
  */
-final class KeyFileReader {
+public final class KeyFileReader {
 
     private static final int MAX_FILE_BYTES = 16 * 1024;
 
@@ -38,10 +38,10 @@ final class KeyFileReader {
             // the attributes of the file that was just opened (see the class comment), before a byte is read
             BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
             if (!attributes.isRegularFile()) {
-                throw new HostKeyException(Reason.NOT_A_REGULAR_FILE);
+                throw new HostKeyException(Reason.NOT_A_REGULAR_FILE, null);
             }
             if (attributes.size() == 0 || attributes.size() > MAX_FILE_BYTES) {
-                throw new HostKeyException(Reason.CORRUPT);
+                throw new HostKeyException(Reason.CORRUPT, null);
             }
             return readAll(channel, (int) attributes.size());
         }

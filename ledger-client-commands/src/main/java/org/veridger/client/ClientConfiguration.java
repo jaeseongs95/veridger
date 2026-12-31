@@ -2,6 +2,9 @@
 
 package org.veridger.client;
 
+import org.veridger.testformat.XmlCaseMerger;
+import org.springframework.context.annotation.Bean;
+import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
 import org.springframework.context.annotation.ComponentScan;
@@ -21,4 +24,10 @@ import org.veridger.commandline.OwnCallConfiguration;
                 classes = { OwnCallConfiguration.class, TransferClientConfiguration.class }))
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 class ClientConfiguration {
+
+    /** A new merger for each upload or file: it accumulates what it reads. */
+    @Bean
+    Supplier<XmlCaseMerger> xmlCaseMergers() {
+        return XmlCaseMerger::new;
+    }
 }

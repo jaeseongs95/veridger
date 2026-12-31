@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService.Change;
 import org.veridger.application.admin.MilestoneService.Outcome;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.ReopenedMilestones;
@@ -46,10 +48,9 @@ class MilestoneSummaryRowTest {
     void setUp() {
         milestones = mock(MilestoneRepository.class);
         testRuns = mock(TestRunRepository.class);
-        service = new MilestoneService(mock(ProjectPinner.class), milestones, mock(EntityLookupRepository.class),
-                mock(SaveService.class), mock(OwnerAuditWriter.class), mock(ConsoleMilestoneHistory.class), testRuns,
-                mock(ReopenedMilestones.class),
-                new MilestoneCloseGuard(milestones, mock(MilestoneVerdicts.class)), mock(MilestoneVerdicts.class));
+        service = TestBeans.assemble(MilestoneService.class, List.of(mock(ProjectPinner.class), milestones,
+                mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
+                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), mock(MilestoneVerdicts.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7605")

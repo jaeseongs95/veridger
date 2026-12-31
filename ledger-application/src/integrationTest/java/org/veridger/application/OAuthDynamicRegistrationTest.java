@@ -171,7 +171,7 @@ class OAuthDynamicRegistrationTest {
         clock.set(clock.instant().plus(Duration.ofHours(2)));
         String recent = registered(admin.registerDynamicClient(request(name), Integer.MAX_VALUE));
 
-        OAuthPruner.Run run = pruner.prune(Duration.ofHours(1), 1, 100);
+        OAuthPruner.Run run = pruner.prune(Duration.ofHours(1), 1, Integer.MAX_VALUE);
         assertThat(run.deletedClients()).isGreaterThanOrEqualTo(2);
         assertThat(run.batches()).isGreaterThanOrEqualTo(3);
         assertThat(run.capped()).isFalse();

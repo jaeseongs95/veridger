@@ -237,7 +237,7 @@ class WriteConstraintsTest {
     }
 
     private static TestIngestRepository.Ingest ingest(@Nullable String milestone, long size, @Nullable Long errorLine) {
-        return new TestIngestRepository.Ingest("i", "p", milestone, null, SHA, size, TestIngestFormat.JUNIT_XML, "1",
+        return TestIngestRepository.Ingest.of("i", "p", milestone, null, SHA, size, TestIngestFormat.JUNIT_XML, "1",
                 TestIngestState.STAGED, errorLine, null, "user:owner", T, T.plusSeconds(60));
     }
 

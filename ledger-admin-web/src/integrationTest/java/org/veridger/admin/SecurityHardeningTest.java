@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,10 +34,8 @@ import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.Paging;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.TestHttpClient;
 import org.veridger.admin.update.GitHubReleaseClient;
-import org.veridger.admin.update.ReleaseClients;
-import tools.jackson.databind.json.JsonMapper;
+import org.veridger.admin.update.UpdateTestBeans;
 
 /**
  * Regression tests for v4.3.1 Admin Web security fixes: invalid request charsets (AW-02), malformed Accept headers
@@ -49,8 +48,8 @@ import tools.jackson.databind.json.JsonMapper;
 class SecurityHardeningTest {
 
     private final MockMvc mvc;
-
-    private final JsonMapper mapper;
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7871")
     @Test
@@ -108,7 +107,7 @@ class SecurityHardeningTest {
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com", "objects.githubusercontent.com"), tempDir, Duration.ofSeconds(5),
                         "4.3.1", null));
-        GitHubReleaseClient client = ReleaseClients.client(p, TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, p);
 
         assertThatThrownBy(() -> client.downloadBytes(URI.create("https://github.com:8443/a/b"), 1024))
                 .isInstanceOf(IOException.class)

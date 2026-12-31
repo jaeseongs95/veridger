@@ -4,7 +4,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
 import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { stateLabel, label } from "@/lib/labels";
@@ -42,7 +42,6 @@ interface Target {
 
 /** The records that were found last in this browser. */
 const RECENT = "veridger.found";
-const RECENT_COUNT = 5;
 
 function recent(): Hit[] {
   try {
@@ -58,7 +57,7 @@ function recent(): Hit[] {
 
 function remember(hit: Hit): void {
   try {
-    localStorage.setItem(RECENT, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)].slice(0, RECENT_COUNT)));
+    localStorage.setItem(RECENT, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)]));
   } catch (failure) {
     console.error("the found record could not be kept", failure); // it is only not shown the next time
   }
@@ -117,7 +116,8 @@ function Results({ onClose }: { onClose: () => void }) {
   const { touch } = useKit();
   const { groups, project } = useNav();
   const [typed, setTyped] = useState("");
-  const text = useDeferredValue(typed.trim());
+  // the list follows the words at once: the first answer is chosen for Enter only where no older list stood under the new words
+  const text = typed.trim();
   const [found, retry] = useRecords(text, project);
   const input = useRef<HTMLInputElement>(null);
   const pages: Target[] = groups

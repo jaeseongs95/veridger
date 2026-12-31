@@ -54,8 +54,10 @@ class SourceLedgerIdsTest {
             Pattern.compile("\"(?:FREE-)?R\\d{1,2}-?[A-Z]{1,2}\\d-", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\"FREE-R\\d", Pattern.CASE_INSENSITIVE));
 
-    /** The declaration of the test case of a test: the annotation with the number of a test case and nothing else. */
-    private static final Pattern CASE_DECLARATION = Pattern.compile("@VeridgerCase\\(\"[A-Z][A-Z0-9_]*-TC-[A-Z0-9_]+-\\d{4,}\"\\)");
+    /** The declaration of the test case of a test: the annotation with the number of a test case, or a list of them, and nothing else. */
+    private static final String CASE_NUMBER = "\"[A-Z][A-Z0-9_]*-TC-[A-Z0-9_]+-\\d{4,}\"";
+    private static final Pattern CASE_DECLARATION = Pattern.compile("@VeridgerCase\\((?:" + CASE_NUMBER
+            + "|\\{" + CASE_NUMBER + "(?:, " + CASE_NUMBER + ")*\\})\\)");
 
     static List<String> sources() {
         Path root = Repository.resolve("");
@@ -137,7 +139,8 @@ class SourceLedgerIdsTest {
                 "\"r2-b1-issue\"", "// see S-0999", "// see ADR-0067", "@DisplayName(\"ADR-0067: the floor\")",
                 "// the test of TC-UNIT-0001", "\"I0217-01\"", "\"R9-D0065\"", "PG_LEDGER_MCP",
                 "// @VeridgerCase of PG_LEDGER_MCP-TC-UNIT-0001", "@VeridgerCase(\"PG_LEDGER_MCP-T-0001\")",
-                "@VeridgerCase(\"PG_LEDGER_MCP-TC-UNIT-0001\") // see S-0999");
+                "@VeridgerCase(\"PG_LEDGER_MCP-TC-UNIT-0001\") // see S-0999",
+                "@VeridgerCase({\"PG_LEDGER_MCP-TC-UNIT-0001\", \"PG_LEDGER_MCP-T-0001\"})");
         for (String text : found) {
             assertThat(disclosures(text)).as(text).isNotEmpty();
         }
@@ -145,7 +148,8 @@ class SourceLedgerIdsTest {
                 "void rem001_linkWaitsAndRechecks(Scenario s) {", "void issuesAndCases() {", "@DisplayName(\"REM-001: a link\")",
                 "\"FREE-LINK-\" + id", "\"batch-i-\" + idx", "\"<CODE>-T-0005\"", "\"STUDIO-T-0012\"",
                 "\"STUDIO-ADR-0012\"", "\"ADR-0001\"", "\"SHA-256\"",
-                "\"UTF-8\"", "@VeridgerCase(\"PG_LEDGER_MCP-TC-UNIT-0001\")", "V28", "\"r1\"", "\"round-1\"");
+                "\"UTF-8\"", "@VeridgerCase(\"PG_LEDGER_MCP-TC-UNIT-0001\")",
+                "@VeridgerCase({\"PG_LEDGER_MCP-TC-UNIT-0001\", \"PG_LEDGER_MCP-TC-UNIT-0002\"})", "V28", "\"r1\"", "\"round-1\"");
         for (String text : kept) {
             assertThat(disclosures(text)).as(text).isEmpty();
         }

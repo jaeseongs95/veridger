@@ -58,7 +58,7 @@ public final class EnrollmentTokenService implements OneTimeTokenService {
         }
         String code = authenticationToken.getTokenValue();
         if (code == null) {
-            throw new AdminAuthenticationException(AdminCode.PASSKEY_CODE_INVALID);
+            throw new AdminAuthenticationException(AdminCode.PASSKEY_CODE_INVALID, null);
         }
         try {
             passkeys.spendCode(code);

@@ -55,7 +55,7 @@ record HostKeyFile(String server) {
     HostKeyFile {
         Objects.requireNonNull(server, "server");
         if (server.isEmpty() || hasLineBreak(server)) {
-            throw new HostKeyException(Reason.SERVER_INVALID);
+            throw new HostKeyException(Reason.SERVER_INVALID, null);
         }
     }
 
@@ -110,13 +110,13 @@ record HostKeyFile(String server) {
     HostKey parse(byte[] content) {
         List<String> lines = decode(content).lines().toList();
         if (lines.size() != LINES) {
-            throw new HostKeyException(Reason.CORRUPT);
+            throw new HostKeyException(Reason.CORRUPT, null);
         }
         String storedServer = value(lines.get(0), SERVER_PREFIX);
         String privateText = value(lines.get(1), PRIVATE_PREFIX);
         String publicText = value(lines.get(2), PUBLIC_PREFIX);
         if (!Objects.equals(server, storedServer)) {
-            throw new HostKeyException(Reason.SERVER_MISMATCH);
+            throw new HostKeyException(Reason.SERVER_MISMATCH, null);
         }
         PrivateKey privateKey = privateKey(privateText);
         PublicKey publicKey = publicKey(publicText);
@@ -136,7 +136,7 @@ record HostKeyFile(String server) {
 
     private static String value(String line, String prefix) {
         if (!line.startsWith(prefix)) {
-            throw new HostKeyException(Reason.CORRUPT);
+            throw new HostKeyException(Reason.CORRUPT, null);
         }
         return line.substring(prefix.length());
     }
@@ -147,13 +147,13 @@ record HostKeyFile(String server) {
      */
     private static PrivateKey privateKey(String base64) {
         if (!Objects.equals(base64, base64.strip())) {
-            throw new HostKeyException(Reason.CORRUPT);
+            throw new HostKeyException(Reason.CORRUPT, null);
         }
         try {
             return Ed25519Jws.decodePrivateKey(base64);
         } catch (AttestationException notACanonicalKey) {
             // the cause is not kept: the message of a base64 failure inside it names a character of the key text
-            throw new HostKeyException(Reason.CORRUPT);
+            throw new HostKeyException(Reason.CORRUPT, null);
         }
     }
 

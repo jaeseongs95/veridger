@@ -9,9 +9,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -21,13 +21,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.console.OAuthUiProperties;
-import org.veridger.admin.web.ViewModeService;
-import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.SessionAliasService;
-import org.veridger.application.attachment.AttachmentPanels;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -37,6 +34,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("UNIT")
 class PageShellOAuthTest {
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5990")
     @Test
@@ -72,12 +72,15 @@ class PageShellOAuthTest {
     }
 
     /** What the error page is told, which reads nothing from the database. */
-    private static Map<String, @Nullable Object> told(AdminMode mode, boolean oauth) {
-        StaticListableBeanFactory beans = new StaticListableBeanFactory();
-        PageShell shell = new PageShell(mode, new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY),
-                new OAuthUiProperties(oauth, "http://127.0.0.1:8765/mcp"), new ViewModeService(new ServerProperties()),
-                beans.getBeanProvider(ChoiceLists.class), beans.getBeanProvider(SessionAliasService.class),
-                beans.getBeanProvider(AttachmentPanels.class), new BuildProperties(new Properties()));
+    private Map<String, @Nullable Object> told(AdminMode mode, boolean oauth) {
+        PageShell shell = beans.open(givens -> {
+            givens.registerBean(AdminMode.class, () -> mode);
+            givens.registerBean(LedgerSourceProperties.class,
+                    () -> new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY));
+            givens.registerBean(OAuthUiProperties.class, () -> new OAuthUiProperties(oauth, "http://127.0.0.1:8765/mcp"));
+            givens.registerBean(ServerProperties.class, ServerProperties::new);
+            givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
+        }, AdminTestBeans.Shell.class).getBean(PageShell.class);
         return shell.of(PageShell.ERROR_PAGE, JsonMapper.shared().createObjectNode(), new MockHttpServletRequest(), Locale.ENGLISH);
     }
 }

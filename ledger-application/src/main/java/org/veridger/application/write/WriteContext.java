@@ -19,6 +19,7 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -40,18 +41,18 @@ import org.veridger.domain.value.TaskId;
 public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
         WorkRuleHeadCache workRuleHeads, boolean enforceRulesAck) {
 
-    public WriteContext(GateSession session, Reason reason, OperationKey operationKey) {
-        this(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
+    public static WriteContext of(GateSession session, Reason reason, OperationKey operationKey) {
+        return new WriteContext(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
     }
 
-    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch) {
-        this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
+    static WriteContext of(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch) {
+        return new WriteContext(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 true);
     }
 
-    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
+    static WriteContext of(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
             boolean enforceRulesAck) {
-        this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
+        return new WriteContext(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 enforceRulesAck);
     }
 
@@ -66,6 +67,11 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
     /** The authenticated CI caller context, or {@code null} for non-CI callers. */
     public @Nullable CiCaller ci() {
         return session.ci();
+    }
+
+    /** The list of {@code group}; the operations of a batch share one read of it ({@link BatchBuffer#codeList}). */
+    CodeCatalog codeList(CommonCodeRepository codes, CodeGroup group) {
+        return batch == null ? codes.catalog(group) : batch.codeList(codes, group);
     }
 
     boolean isBatched() {

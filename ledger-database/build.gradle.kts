@@ -68,6 +68,12 @@ dependencies {
     // OwnerOnlyFiles: the copy of the driver jar that a test registers (the product refuses a jar that others can write)
     testFixturesImplementation(testFixtures(project(":ledger-domain")))
     testFixturesImplementation("org.springframework:spring-jdbc")
+    // the schema services of a test are assembled by the container of the test platform (SchemaServices)
+    testFixturesImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
     testFixturesImplementation("org.awaitility:awaitility")
     testFixturesImplementation("tools.jackson.core:jackson-databind")
 }

@@ -9,8 +9,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.AfterEach;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.config.McpSessions;
 import org.veridger.mcp.config.RecoverableSessionIds;
@@ -20,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,6 +63,26 @@ import tools.jackson.databind.json.JsonMapper;
         BoundedStreamableServerTransportProvider.class}, level = Level.INFO)
 class McpRejectionLoggingTest {
 
+    private final List<AnnotationConfigApplicationContext> opened = new ArrayList<>();
+
+    @AfterEach
+    void close() {
+        opened.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /** The provider as a container puts it together with these stand-ins. */
+    private McpBearerAuthenticationProvider provider(AgentTokenProvider agentTokens, OAuthEndpointPolicy policy,
+            OAuthTokenService oauthTokens) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        opened.add(context);
+        context.registerBean(AgentTokenProvider.class, () -> agentTokens);
+        context.registerBean(OAuthEndpointPolicy.class, () -> policy);
+        context.registerBean(OAuthTokenService.class, () -> oauthTokens);
+        context.register(McpBearerAuthenticationProvider.class);
+        context.refresh();
+        return context.getBean(McpBearerAuthenticationProvider.class);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6893")
     @Test
     @DisplayName("McpBearerAuthenticationProvider logs rejection reason codes without raw token values")
@@ -66,10 +91,10 @@ class McpRejectionLoggingTest {
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
         when(policy.enabled()).thenReturn(true);
-        when(policy.tokenPolicy()).thenReturn(new TokenPolicy("https://issuer.example", "https://issuer.example/mcp",
+        when(policy.tokenPolicy()).thenReturn(TokenPolicy.of("https://issuer.example", "https://issuer.example/mcp",
                 Duration.ofMinutes(15), Duration.ofDays(30)));
 
-        McpBearerAuthenticationProvider provider = new McpBearerAuthenticationProvider(agentTokens, policy, oauthTokens);
+        McpBearerAuthenticationProvider provider = provider(agentTokens, policy, oauthTokens);
 
         String fakeJwt = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJvYXV0aDphYmMxMjMifQ.c2VjcmV0X3NpZ25hdHVyZV92YWx1ZQ";
         when(oauthTokens.authenticateAccessToken(any(), any())).thenReturn(Optional.empty());
@@ -102,7 +127,7 @@ class McpRejectionLoggingTest {
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
         when(agentTokens.authenticate(any())).thenThrow(new BadCredentialsException("bad static"));
 
-        McpBearerAuthenticationProvider provider = new McpBearerAuthenticationProvider(agentTokens, policy, oauthTokens);
+        McpBearerAuthenticationProvider provider = provider(agentTokens, policy, oauthTokens);
 
         String exchangeToken = "vdc_secret_oidc_exchange_token_value_12345";
         String uploadToken = "vdu_secret_ci_upload_token_value_67890";
@@ -154,9 +179,20 @@ class McpRejectionLoggingTest {
         LedgerMcpProperties mcpProps = TestMcpProperties.of("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), Duration.ZERO);
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                rawMapper, streamable, mcpProps, mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class),
-                new McpSessions(mcpProps, clock), new RecoverableSessionIds(mcpProps, new SecureRandom()));
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("transport",
+                Map.of("spring.ai.mcp.server.protocol", "STREAMABLE")));
+        context.registerBean("mcpServerJsonMapper", JsonMapper.class, () -> rawMapper);
+        context.registerBean(McpServerStreamableHttpProperties.class, () -> streamable);
+        context.registerBean(LedgerMcpProperties.class, () -> mcpProps);
+        context.registerBean(Clock.class, () -> clock);
+        context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
+        context.registerBean(OAuthTokenService.class, () -> mock(OAuthTokenService.class));
+        context.registerBean(OAuthEndpointPolicy.class, () -> mock(OAuthEndpointPolicy.class));
+        context.register(McpSessions.class, RecoverableSessionIds.class, BoundedStreamableServerTransportProvider.class);
+        context.refresh();
+        BoundedStreamableServerTransportProvider transport =
+                context.getBean(BoundedStreamableServerTransportProvider.class);
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
@@ -192,6 +228,7 @@ class McpRejectionLoggingTest {
             assertThat(messages).noneMatch(msg -> msg.contains(rawSessionId));
         } finally {
             transport.closeGracefully().block();
+            context.close();
         }
     }
 }

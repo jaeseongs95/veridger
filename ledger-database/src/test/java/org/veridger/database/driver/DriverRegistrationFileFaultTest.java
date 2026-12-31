@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,7 +58,12 @@ class DriverRegistrationFileFaultTest {
     }
 
     private static DriverRegistrationFile in(Path folder) {
-        return new DriverRegistrationFile(new Location(folder.resolve(NAME)));
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(Location.class, () -> new Location(folder.resolve(NAME)));
+            context.register(RegistrationYaml.class, DriverRegistrationFile.class);
+            context.refresh();
+            return context.getBean(DriverRegistrationFile.class);
+        }
     }
 
     private void assertRegistered(DriverRegistration expected) throws IOException {

@@ -42,7 +42,7 @@ test(
 
 test(
   "what one family of devices needs stands in the sheet of that family, which the shared sheet imports",
-  veridgerCase("PG_LEDGER_MCP-TC-CLI-NEWX22", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1746", () => {
     const shared = readFileSync("src/styles.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const device of ["desktop", "tablet", "phone"]) {
       expect(shared, device).toContain(`@import "./devices/${device}/styles.css";`);

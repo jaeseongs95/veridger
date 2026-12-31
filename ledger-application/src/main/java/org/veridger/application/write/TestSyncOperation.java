@@ -326,14 +326,14 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
      * that does not exist.
      */
     private void requireActiveCases(ProjectId project, Map<String, LinkedTest> wanted) {
-        Map<String, TestCaseRepository.Case> cases = caseRepo.casesOfProject(project.value(), wanted.keySet());
+        Map<String, TestCaseState> cases = caseRepo.states(project.value(), wanted.keySet());
         List<String> missing = new ArrayList<>();
         List<String> retired = new ArrayList<>();
         wanted.forEach((caseId, test) -> {
-            TestCaseRepository.Case found = cases.get(caseId);
+            TestCaseState found = cases.get(caseId);
             if (found == null) {
                 missing.add(caseId + " (" + test.testName() + ")");
-            } else if (found.state() != TestCaseState.ACTIVE) {
+            } else if (found != TestCaseState.ACTIVE) {
                 retired.add(caseId + " (" + test.testName() + ")");
             }
         });
@@ -373,6 +373,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         String milestoneId = plan.milestone().id();
         String author = ctx.author().value();
         List<TestCaseRepository.MilestoneLink> added = new ArrayList<>();
+        List<TestCaseRepository.MilestoneLink> switched = new ArrayList<>();
         LinkTally tally = new LinkTally();
         for (LinkedTest test : wanted.values()) {
             String caseId = test.caseId();
@@ -383,13 +384,17 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 tally.linked++;
                 tally.disabled += test.disabled() ? 1 : 0;
             } else if (prev.disabled() && !test.disabled()) {
-                caseRepo.updateMilestoneLink(project.value(), caseId, milestoneId, false, plan.summary().publishSeq(),
-                        author, now);
+                switched.add(new TestCaseRepository.MilestoneLink(project.value(), caseId, milestoneId, false,
+                        plan.summary().publishSeq(), author, now));
                 tally.enabled++;
             } else if (!prev.disabled() && test.disabled()) {
-                caseRepo.updateMilestoneLink(project.value(), caseId, milestoneId, true, prev.linkedSeq(), author, now);
+                switched.add(new TestCaseRepository.MilestoneLink(project.value(), caseId, milestoneId, true,
+                        prev.linkedSeq(), author, now));
                 tally.disabled++;
             }
+        }
+        if (!switched.isEmpty()) {
+            caseRepo.updateMilestoneLinks(switched);
         }
         if (!added.isEmpty()) {
             caseRepo.linkCases(added);

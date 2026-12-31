@@ -65,7 +65,7 @@ public final class CallAttestations {
     public Session verified(WriteTool tool, JsonNode arguments) {
         if (!(arguments instanceof ObjectNode sent) || sent.path(RESERVED_KEY).asString("").isBlank()) {
             throw new CallRefusedException("HOST_ATTESTATION_REQUIRED", "The client hook of this PC has not signed the call. Install the "
-                    + "client hook of this version for this agent again (install-hook) and start a new session.");
+                    + "client hook of this version for this agent again (install-hook) and start a new session.", null);
         }
         AttestationToken token = parsed(sent.path(RESERVED_KEY).asString());
         AttestationClaims claims = token.claims();
@@ -95,7 +95,7 @@ public final class CallAttestations {
     }
 
     private static CallRefusedException notSignedHere() {
-        return new CallRefusedException("ATTESTATION_SIGNATURE_INVALID", "The host attestation is not signed with a key of this PC.");
+        return new CallRefusedException("ATTESTATION_SIGNATURE_INVALID", "The host attestation is not signed with a key of this PC.", null);
     }
 
     private void requireThisCall(AttestationClaims claims, WriteTool tool, ObjectNode sent) {
@@ -103,7 +103,7 @@ public final class CallAttestations {
         arguments.remove(RESERVED_KEY);
         claims.firstMismatch(tool.canonicalName(), null, digest(arguments)).ifPresent(field -> {
             throw new CallRefusedException("ATTESTATION_BINDING_MISMATCH",
-                    "The host attestation was signed for another " + field.token() + " than the one of this call.");
+                    "The host attestation was signed for another " + field.token() + " than the one of this call.", null);
         });
     }
 
