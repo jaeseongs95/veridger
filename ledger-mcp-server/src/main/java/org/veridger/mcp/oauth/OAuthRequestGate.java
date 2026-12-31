@@ -52,6 +52,9 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     static final RequestMatcher REVOKE = post("/oauth/revoke");
     private static final RequestMatcher REGISTER = post("/oauth/register");
 
+    /** Set on every request of these endpoints; {@link OAuthFailureDocument} finds it again on the error dispatch. */
+    static final String ENTERED = OAuthRequestGate.class.getName() + ".entered";
+
     private final OAuthEndpointPolicy policy;
     private final TransportOriginAuthorization origin;
     private final PublicRequestSizeFilter size;
@@ -71,12 +74,15 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         // the filters behind the gate answer outside the dispatcher, so a failure of the data layer, or of a form
-        // that the container cannot read, is rendered here
+        // that the container cannot read, is rendered here; any other one reaches the error dispatch
+        request.setAttribute(ENTERED, Boolean.TRUE);
         try {
             admit(request, response, chain);
         } catch (LedgerException | DataAccessException | TransactionException
                 | IllegalStateException failure) {
-            if (errors.resolveException(request, response, null, failure) == null) {
+            // the key set filter of the framework wraps the refusal that it was given
+            Exception refusal = failure.getCause() instanceof LedgerException cause ? cause : failure;
+            if (errors.resolveException(request, response, null, refusal) == null) {
                 throw failure;
             }
         }
