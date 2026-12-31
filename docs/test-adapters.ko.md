@@ -19,8 +19,8 @@ Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `node:test`), 
 [릴리스](https://github.com/jaeseongs95/veridger/releases)의 파일은 로그인 없이 받을 수 있고 `SHA256SUMS`로 서명되어 있습니다([릴리스 검증](installation.ko.md#릴리스-검증) 참고). 세 파일은 18.2.0 릴리스부터 들어 있습니다.
 
 ```sh
-npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.3.0.tgz
-pip install ./veridger_pytest-18.3.0-py3-none-any.whl
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.3.1.tgz
+pip install ./veridger_pytest-18.3.1-py3-none-any.whl
 ```
 
 GitHub Packages는 공개 패키지에도 로그인을 요구합니다. 계정 이름과 `read:packages` 권한이 있는 토큰을 쓰고, 워크플로에서는 `GITHUB_TOKEN`을 씁니다. Gradle에서는 다음과 같이 합니다.
@@ -132,7 +132,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 두 파일 모두 Veridger 테스트 매니페스트 v3입니다. UTF-8이고, 줄마다 JSON 객체 하나이며, 첫 줄은 헤더입니다. 형식은 [테스트 결과 파일](administration.ko.md#테스트-결과-파일)에 있습니다. 버전 2는 더 이상 받지 않습니다.
 
 ```
-{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.3.0","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.3.1","suite":"backend","variant":"ubuntu"}
 {"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
 {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
 ```
@@ -194,7 +194,7 @@ class CartTest {
 | `veridger.run.id` | 없음 | 빌드의 이름. 조각 폴더에 쓰는 파일 이름 앞에 붙으며 Gradle 스크립트가 설정함 |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로를 찾을 시험 소스 폴더. 쉼표로 구분하며 프로젝트 루트 기준 상대 경로 |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool`(기본값 `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.3.0`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.3.1`) |
 
 어댑터는 속성을 JUnit의 설정 파라미터로 읽으므로 `junit-platform.properties`에 적어도 됩니다. 속성이 환경 변수보다 우선합니다.
 
@@ -245,7 +245,7 @@ java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=18.3.0 -Dpackaging=jar
+  -Dversion=18.3.1 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-discover

@@ -37,7 +37,8 @@ import org.veridger.servertool.secret.SecretFolder;
  * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the one service account
  * ({@link WindowsServiceAccount}, LocalService unless another is given).
  * {@code prepare-host} (run in an elevated prompt) closes the home and its folders to every account but SYSTEM and
- * Administrators and gives the service account in the same step what it needs ({@link WindowsAccess}): read and run the jars
+ * Administrators and gives the service account in the same step what it needs ({@link WindowsAccess}): list the home itself (Java
+ * resolves the real path of a folder by listing every folder above it), read and run the jars
  * (the folders {@code lib} and {@code etc\drivers}: nothing of the services writes there), change the settings folder (where the driver
  * page of the admin web writes its registration), write the logs, the data folder and the attachment folder. It copies the jars, the two WinSW executables and the driver; what it
  * makes inside these folders inherits those entries. {@code mkdir}, {@code icacls} and {@code copy} did this.
@@ -182,7 +183,11 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         try {
             // the home first: a folder made below it takes what the home gives, and the file system propagates nothing by itself
             Files.createDirectories(home);
-            access.set(home, WindowsAccess.closed(system, administrators));
+            // Java resolves the real path of a folder by listing every folder above it, so the service lists the home; nothing
+            // below it takes the entry
+            List<AclEntry> forHome = new ArrayList<>(WindowsAccess.closed(system, administrators));
+            forHome.add(WindowsAccess.allow(service, ServicePrincipalAcl.READ_FOLDER, false));
+            access.set(home, forHome);
             for (Folder folder : folders) {
                 Files.createDirectories(folder.path());
                 access.set(folder.path(), WindowsAccess.closedWith(system, administrators, service, folder.serviceRights()));
