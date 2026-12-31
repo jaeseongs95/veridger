@@ -104,7 +104,7 @@ export function Clients({ register }: { register: () => void }) {
           },
         ]}
         item={(client) => ({
-          title: <span className="line-clamp-2 break-all">{client.clientName}</span>,
+          title: <span className="line-clamp-2">{client.clientName}</span>,
           status: state(client),
           facts: [
             kind(client),

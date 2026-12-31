@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the build and the lint of the frontend hold.
-import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +15,9 @@ const otherCase = root.toUpperCase();
 // only a file system that takes a path in another case can show it
 const takesAnotherCase = otherCase !== root && existsSync(otherCase);
 
-test.runIf(takesAnotherCase)("the alias of the sources has the case of the disk when the folder is typed in another one", () => {
+test.runIf(takesAnotherCase)(
+  "the alias of the sources has the case of the disk when the folder is typed in another one",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY03", () => {
   // Node keeps the case that a file is asked for in, as the start of Vite from such a folder does
   const config = pathToFileURL(join(otherCase, "vite.config.ts")).href;
   const alias = execFileSync(
@@ -26,9 +28,12 @@ test.runIf(takesAnotherCase)("the alias of the sources has the case of the disk 
 
   // the drive letter stays as it was given, as Vite writes its root
   expect(alias.slice(1)).toBe(realpathSync.native(join(root, "src")).slice(1));
-});
+  }),
+);
 
-test("the lint refuses what the browsers of the build targets do not have", () => {
+test(
+  "the lint refuses what the browsers of the build targets do not have",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY04", () => {
   const folder = mkdtempSync(join(tmpdir(), "veridger-lint-"));
   try {
     mkdirSync(join(folder, "src"));
@@ -58,4 +63,5 @@ test("the lint refuses what the browsers of the build targets do not have", () =
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-});
+  }),
+);

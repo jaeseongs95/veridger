@@ -18,7 +18,7 @@ import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Empty } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
-import { useOwnRows } from "@/ui/more";
+import { LongText, useOwnRows } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 
@@ -203,7 +203,11 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
                 return (
                   <span className="flex items-center gap-2">
                     {tests(project)}
-                    {text && <span className="block w-max max-w-72 2xl:max-w-96 whitespace-normal break-words">{text}</span>}
+                    {text && (
+                      <LongText few key={text}>
+                        <span className="block w-max max-w-72 2xl:max-w-96 whitespace-normal break-words">{text}</span>
+                      </LongText>
+                    )}
                     {!text && !project.testsEnabled && <None />}
                   </span>
                 );

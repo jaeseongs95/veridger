@@ -178,14 +178,14 @@ function Table<T>(props: TableProps<T>) {
       });
       return;
     }
-    // the room to spare is what the name column has above its least width, or what the widths leave: the last column left out
-    // comes back when it fits there
-    const last = out.at(-1);
+    // the room to spare is what the name column has above its least width, or what the widths leave: of the columns left out, the
+    // one left out last that fits there comes back, so that no room stays empty behind a wider one
     const name = table.current!.querySelector<HTMLElement>("tbody td[data-main]");
-    if (last && !next.overflowing && name && room > (squeezed.tried[last.key] ?? 0)) {
+    if (out.length > 0 && !next.overflowing && name) {
       const spare = fixed ? room - taken : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
-      if (spare >= last.width) {
-        setSqueezed({ left: out.slice(0, -1), tried: squeezed.tried, back: last.key });
+      const fits = out.findLast((column) => spare >= column.width && room > (squeezed.tried[column.key] ?? 0));
+      if (fits) {
+        setSqueezed({ left: out.filter((column) => column !== fits), tried: squeezed.tried, back: fits.key });
         return;
       }
     }
@@ -277,7 +277,7 @@ function Table<T>(props: TableProps<T>) {
               {columns.map((column) => {
                 // what a head says lies over the edge that changes its width, which keeps the room beside it
                 const header = (
-                  <span className="relative z-1">
+                  <span data-head="" className="relative z-1">
                     <Header column={column} tall={tall} />
                   </span>
                 );
@@ -303,7 +303,8 @@ function Table<T>(props: TableProps<T>) {
                     )}
                   >
                     {!actions && !pinned && settingsShown && column.key === places.at(-1) ? (
-                      <span className="flex items-center gap-1">
+                      // a column that ends at its right edge has the button before its head, which stays over the values
+                      <span className={cx("flex items-center gap-1", column.align === "end" && "flex-row-reverse")}>
                         {/* beside the button a head keeps its words whole; a chosen width cuts them as it cuts every head */}
                         <span className={cx("flex-1", fixed && "min-w-0 truncate")}>{header}</span>
                         <ColumnSettingsButton
@@ -311,7 +312,7 @@ function Table<T>(props: TableProps<T>) {
                           left={left.length}
                           tall={tall}
                           room={floating}
-                          className={tall ? "mr-6" : "mr-4"}
+                          className={column.align === "end" ? undefined : tall ? "mr-6" : "mr-4"}
                         />
                       </span>
                     ) : (
@@ -380,7 +381,7 @@ function Table<T>(props: TableProps<T>) {
                           ? // a name is cut only where the whole of it is reached: on the record it opens
                             cx(
                               "font-medium",
-                              !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36",
+                              !fixed && "w-full max-w-0 min-w-42 @max-[40rem]:min-w-36",
                               !tall && (address || onOpen) ? "truncate" : "break-words",
                             )
                           : cx(
