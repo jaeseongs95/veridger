@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -20,10 +19,9 @@ import java.util.regex.Pattern;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -49,24 +47,39 @@ class SessionSignInTest {
     private static final String SALT = "00112233445566778899aabbccddeeff";
     /** How often {@link #TOKEN_SIGN_IN} has asked for the salt of the installation. */
     private static final AtomicInteger SALT_ASKED = new AtomicInteger();
+    /** The container of the sign-in that the tests share. */
+    @AutoClose
+    private static final AdminTestBeans SHARED = new AdminTestBeans();
     /** The token sign-in of the installation, shared by the tests: it derives the digest once, and the derivation is slow. */
-    private static final SessionSignIn TOKEN_SIGN_IN = new SessionSignIn(properties(SignInMethod.TOKEN, null, null),
-            sessions(() -> {
-                SALT_ASKED.incrementAndGet();
-                return SALT;
-            }));
+    private static final SessionSignIn TOKEN_SIGN_IN = signIn(SHARED, properties(SignInMethod.TOKEN, null, null), () -> {
+        SALT_ASKED.incrementAndGet();
+        return SALT;
+    });
     /** A salt source that a sign-in must not ask. */
     private static final Supplier<String> NO_SALT = () -> {
         throw new AssertionError("the salt was asked for");
     };
 
-    /** The session service of an installation, whose salt is what {@code salt} gives each time it is asked for. */
-    static ObjectProvider<AdminSessionService> sessions(Supplier<String> salt) {
-        AdminSessionService service = mock(AdminSessionService.class);
-        when(service.credentialSalt()).thenAnswer(_ -> salt.get());
-        return new StaticListableBeanFactory(Map.of("adminSessionService", service))
-                .getBeanProvider(AdminSessionService.class);
+    /**
+     * The sign-in of an installation as Spring connects it.
+     *
+     * @param salt what the session service gives each time it is asked for the salt of the installation, or null where
+     *             there is no session service
+     */
+    private static SessionSignIn signIn(AdminTestBeans beans, LedgerAdminProperties properties,
+            @Nullable Supplier<String> salt) {
+        return beans.open(givens -> {
+            givens.registerBean(LedgerAdminProperties.class, () -> properties);
+            if (salt != null) {
+                AdminSessionService service = mock(AdminSessionService.class);
+                when(service.credentialSalt()).thenAnswer(_ -> salt.get());
+                givens.registerBean(AdminSessionService.class, () -> service);
+            }
+        }, SessionSignIn.class).getBean(SessionSignIn.class);
     }
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     static LedgerAdminProperties properties(@Nullable SignInMethod method, @Nullable String issuer, @Nullable String email) {
         return properties(method, TOKEN, issuer, email);
@@ -86,9 +99,9 @@ class SessionSignInTest {
     @Test
     @DisplayName("a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
     void bindingFollowsTheConfiguredCredential() {
-        SessionSignIn passkey = new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), sessions(NO_SALT));
+        SessionSignIn passkey = signIn(beans, properties(SignInMethod.PASSKEY, ISSUER, EMAIL), NO_SALT);
         assertThat(passkey.configured()).isEqualTo(new SignInBinding(AdminSignInMethod.PASSKEY, null));
-        assertThat(new SessionSignIn(properties(null, null, null), sessions(NO_SALT)).configured().method())
+        assertThat(signIn(beans, properties(null, null, null), NO_SALT).configured().method())
                 .as("no choice is the passkey sign-in").isEqualTo(AdminSignInMethod.PASSKEY);
         assertThat(passkey.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
 
@@ -102,7 +115,7 @@ class SessionSignInTest {
         assertThat(TOKEN_SIGN_IN.forSignIn(AdminSignInMethod.OIDC))
                 .isEqualTo(new SignInBinding(AdminSignInMethod.OIDC, null));
 
-        SignInBinding oidc = new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), sessions(NO_SALT)).configured();
+        SignInBinding oidc = signIn(beans, properties(SignInMethod.OIDC, ISSUER, EMAIL), NO_SALT).configured();
         assertThat(oidc.method()).isEqualTo(AdminSignInMethod.OIDC);
         assertThat(oidc.credential()).matches("sha256\\$[0-9a-f]{64}").doesNotContain("owner");
         assertThat(SessionSignIn.bindingOf(SignInMethod.OIDC, "other-token-of-sixteen", " " + ISSUER + " ",
@@ -150,19 +163,19 @@ class SessionSignInTest {
     @DisplayName("ASB-KDF-02: the salt of the installation is asked for once, by the first use of a token sign-in, and the digest is kept; a passkey or OpenID Connect sign-in and a token sign-in without a token never ask for it")
     void theSaltIsAskedForOnceAndOnlyByATokenSignIn() {
         // a sign-in that is only made asks for nothing
-        new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(NO_SALT));
+        signIn(beans, properties(SignInMethod.TOKEN, null, null), NO_SALT);
         SignInBinding first = TOKEN_SIGN_IN.configured();
         assertThat(TOKEN_SIGN_IN.forSignIn(AdminSignInMethod.TOKEN)).isSameAs(first);
         assertThat(TOKEN_SIGN_IN.configured()).isSameAs(first);
         assertThat(SALT_ASKED).as("the derivation runs once").hasValue(1);
 
-        for (SessionSignIn other : List.of(new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), sessions(NO_SALT)),
-                new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), sessions(NO_SALT)),
-                new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), sessions(NO_SALT)))) {
+        for (SessionSignIn other : List.of(signIn(beans, properties(SignInMethod.PASSKEY, ISSUER, EMAIL), NO_SALT),
+                signIn(beans, properties(SignInMethod.OIDC, ISSUER, EMAIL), NO_SALT),
+                signIn(beans, properties(SignInMethod.TOKEN, null, null, null), NO_SALT))) {
             other.configured();
             other.forSignIn(AdminSignInMethod.TOKEN);
         }
-        assertThat(new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), sessions(NO_SALT)).configured())
+        assertThat(signIn(beans, properties(SignInMethod.TOKEN, null, null, null), NO_SALT).configured())
                 .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
     }
 
@@ -170,8 +183,7 @@ class SessionSignInTest {
     @Test
     @DisplayName("in setup mode (no session service) a token sign-in has no digest, so no family of it restores")
     void aTokenSignInWithoutASessionServiceHasNoDigest() {
-        SessionSignIn setup = new SessionSignIn(properties(SignInMethod.TOKEN, null, null),
-                new StaticListableBeanFactory().getBeanProvider(AdminSessionService.class));
+        SessionSignIn setup = signIn(beans, properties(SignInMethod.TOKEN, null, null), null);
 
         assertThat(setup.configured()).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
     }

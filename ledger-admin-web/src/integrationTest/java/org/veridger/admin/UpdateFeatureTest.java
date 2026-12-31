@@ -752,7 +752,8 @@ class UpdateFeatureTest {
                 new LedgerAdminProperties.Update(false, "jaeseongs95/veridger", base,
                         List.of("127.0.0.1", "localhost"), failDir, Duration.ofSeconds(5),
                         "4.1.0", failDir.resolve(".schema-updates")));
-        UpdateService disabledService = updates(disabledProps, 11, signedByTestKey(),
+        ChecksumVerifier disabledVerifier = signedByTestKey();
+        UpdateService disabledService = updates(disabledProps, 11, disabledVerifier,
                 fixed, Runnable::run);
         assertThat(disabledService.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.disabled");
 
@@ -826,7 +827,8 @@ class UpdateFeatureTest {
                     }
                 };
         MockMvc disabledControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
-                .standaloneSetup(new org.veridger.admin.update.UpdateController(disabledService))
+                .standaloneSetup(UpdateTestBeans.consoleOverTheNetwork(beans, disabledProps, 11, disabledVerifier, fixed,
+                        Runnable::run))
                 .setCustomArgumentResolvers(ownerResolver)
                 .build();
         disabledControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
@@ -836,9 +838,9 @@ class UpdateFeatureTest {
 
         AtomicReference<@Nullable Runnable> webApplyTask = new AtomicReference<>();
         LedgerAdminProperties webApplyProps = props(base, tempDir.resolve("web-apply"), "4.1.0");
-        UpdateService webApplyService = updates(webApplyProps, 11, signedByTestKey(), fixed, webApplyTask::set);
         MockMvc activeControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
-                .standaloneSetup(new org.veridger.admin.update.UpdateController(webApplyService))
+                .standaloneSetup(UpdateTestBeans.consoleOverTheNetwork(beans, webApplyProps, 11, signedByTestKey(), fixed,
+                        webApplyTask::set))
                 .setCustomArgumentResolvers(ownerResolver)
                 .build();
         activeControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
