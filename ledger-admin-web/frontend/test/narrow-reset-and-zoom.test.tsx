@@ -49,12 +49,14 @@ test("on a phone a name of the bottom bar is never broken: the bar takes another
   await openPage("issues", { device: "phone" });
 
   const bar = screen.getByRole("navigation", { name: t("nav.bottom.label") });
-  expect(classes(bar)).toContain("flex-wrap");
+  // equally wide cells, as many in a line as fit
+  expect(classes(bar)).toContain("grid");
+  expect(classes(bar).some((name) => name.startsWith("grid-cols-[repeat(auto-fit,"))).toBe(true);
   expect(classes(bar)).not.toContain("grid-flow-col");
   const items = [...bar.children];
   expect(items).toHaveLength(5);
   for (const item of items) {
-    expect(classes(item)).toEqual(expect.arrayContaining(["min-h-14", "flex-1", "whitespace-nowrap"]));
+    expect(classes(item)).toEqual(expect.arrayContaining(["min-h-14", "whitespace-nowrap"]));
     expect(classes(item)).not.toContain("h-14");
   }
 }));
