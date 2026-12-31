@@ -47,3 +47,20 @@ tasks.named<Test>("test") {
         )
     }).withPropertyName("repoWideArchInputs").withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+// TestSpringRulesTest reads the compiled classes of every source set of every module, so they are compiled first. A source set is a
+// folder src/<name>/java, and its compile task is named after it.
+val compiledSets = rootProject.subprojects.flatMap { module ->
+    module.projectDir.resolve("src").listFiles().orEmpty().filter { it.resolve("java").isDirectory }.map { module to it.name }
+}
+
+tasks.named<Test>("test") {
+    compiledSets.forEach { (module, set) ->
+        val compile = if (set == "main") "compileJava" else "compile${set.replaceFirstChar(Char::uppercase)}Java"
+        dependsOn("${module.path}:$compile")
+        inputs.files(module.layout.buildDirectory.dir("classes/java/$set"))
+            .withPropertyName("classes of ${module.name} $set").withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    // the classes of all modules with their test code are read into one model
+    maxHeapSize = "4g"
+}
