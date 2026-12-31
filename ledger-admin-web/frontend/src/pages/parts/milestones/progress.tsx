@@ -28,18 +28,19 @@ function Phrases({ texts, className }: { texts: (string | false)[]; className?: 
  */
 export function MilestoneProgress({ m, excluded = true, className }: { m: Readiness; excluded?: boolean; className?: string }) {
   const counted = m.items - m.closedUnverified;
-  const share = (count: number) => ({ width: `${(count * 100) / counted}%` });
   return (
     <span className={cx("block space-y-1", className)}>
       {counted > 0 && (
-        <span
+        <svg
           role="img"
           aria-label={t("milestones.items.bar", m.verifiedItems, m.reportedItems, m.unworkedItems)}
-          className="flex h-1.5 w-full overflow-hidden rounded-full bg-sunken forced-color-adjust-none forced-colors:bg-[Canvas] forced-colors:outline forced-colors:outline-[CanvasText]"
+          viewBox={`0 0 ${counted} 1`}
+          preserveAspectRatio="none"
+          className="block h-1.5 w-full overflow-hidden rounded-full bg-sunken forced-color-adjust-none forced-colors:bg-[Canvas] forced-colors:outline forced-colors:outline-[CanvasText]"
         >
-          <span className="bg-good forced-colors:bg-[CanvasText]" style={share(m.verifiedItems)} />
-          <span className="bg-info forced-colors:bg-[Highlight]" style={share(m.reportedItems)} />
-        </span>
+          <rect width={m.verifiedItems} height={1} className="fill-good forced-colors:fill-[CanvasText]" />
+          <rect x={m.verifiedItems} width={m.reportedItems} height={1} className="fill-info forced-colors:fill-[Highlight]" />
+        </svg>
       )}
       <Phrases
         texts={[

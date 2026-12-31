@@ -50,7 +50,7 @@ class MilestoneProgressTest {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null),
                 new ProjectAttrInput("test_gate", List.of(gate), null)), null, TestOwners.OWNER);
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_scope"), null, null),
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_scope", "test_upload"), null, null),
                 TestOwners.OWNER);
         seeds.milestone(project, MILESTONE);
         return project;

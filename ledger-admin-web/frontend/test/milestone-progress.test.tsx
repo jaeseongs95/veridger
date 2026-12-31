@@ -33,7 +33,7 @@ function progress() {
   const bar = screen.getByRole("img", { name: /^Items: / });
   return {
     name: bar.getAttribute("aria-label"),
-    widths: [...bar.children].map((part) => (part as HTMLElement).style.width),
+    drawn: [bar.getAttribute("viewBox"), ...[...bar.children].map((part) => `${part.getAttribute("x") ?? 0}+${part.getAttribute("width")}`)],
     text: bar.parentElement!.textContent,
   };
 }
@@ -41,22 +41,19 @@ function progress() {
 test(
   "the list, the workspace and the overview show a milestone with the same numbers and words, and its tests leave the bar alone",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8850", async () => {
-    const shown: string[][] = [];
+    const shown: (string | null)[][] = [];
     for (const changed of [{}, { itemTestsTotal: 0, itemTestsPassed: 0, testsTotal: 0, testsPassed: 0 }]) {
       for (const { page, props } of await screens(changed)) {
         await openPage(page, { props });
-        const { name, widths, text } = progress();
+        const { name, drawn, text } = progress();
         expect(name).toBe("Items: 12 verified, 88 waiting for verification, 6 with work left");
         expect(text).toContain("Verified 12·Waiting for verification 88·Work left 6");
-        shown.push(widths);
+        shown.push(drawn);
         if ("testsTotal" in changed) expect(text).not.toContain("tests");
         else expect(text).toContain("Item tests: 318 of 320 passed·All tests: 7,392 of 7,400 passed");
       }
     }
     // the excluded items are no part of the whole, and no number of tests moves the bar
-    const [first] = shown;
-    expect(Number.parseFloat(first![0]!)).toBeCloseTo((12 * 100) / 106, 3);
-    expect(Number.parseFloat(first![1]!)).toBeCloseTo((88 * 100) / 106, 3);
-    for (const widths of shown) expect(widths).toEqual(first);
+    for (const drawn of shown) expect(drawn).toEqual(["0 0 106 1", "0+12", "12+88"]);
   }),
 );
