@@ -18,9 +18,12 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.ref.Reference;
 import java.net.URI;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1122,6 +1125,42 @@ class VeridgerTestExecutionListenerTest {
                 .hasMessageContaining("back end");
         assertThat(manifest).doesNotExist();
         assertThat(results).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("A run whose output another run holds leaves its files as they are and names the path")
+    void anOutputThatAnotherRunHoldsIsLeftAlone() throws IOException {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = Files.writeString(tmp.resolve("results.ndjson"), "of the other run");
+        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
+        TestPlan plan = plan(ListenerRuns.settings(tmp, manifest, results));
+
+        // the lock that the other run holds, taken here as a process of its own takes it
+        try (FileChannel other = FileChannel.open(tmp.resolve("results.ndjson.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); FileLock _ = other.lock()) {
+            assertThatThrownBy(() -> listener.testPlanExecutionStarted(plan)).isInstanceOf(UncheckedIOException.class)
+                    .hasMessageContaining(results.toString());
+            listener.testPlanExecutionFinished(plan);
+            assertThatThrownBy(() -> VeridgerRunParts.join(List.of(tmp), null, results,
+                    VeridgerTestExecutionListener.DEFAULT_TOOL_NAME)).isInstanceOf(IOException.class)
+                            .hasMessageContaining(results.toString());
+        }
+
+        assertThat(results).hasContent("of the other run");
+        assertThat(manifest).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("A run writes its outputs after the run before it has ended, whose lock files are still there")
+    void theLockFilesOfAnEndedRunDoNoHarm() throws IOException {
+        Path results = tmp.resolve("results.ndjson");
+        ListenerRuns.run(ListenerRuns.settings(tmp, results), OutcomesTestCase.class);
+        assertThat(tmp.resolve("results.ndjson.lock")).exists();
+        Files.writeString(results, "of the run before");
+
+        ListenerRuns.run(ListenerRuns.settings(tmp, results), OutcomesTestCase.class);
+
+        assertThat(ManifestFiles.results(results)).containsKey("SHOP-TC-UNIT-0101");
     }
 
     /** The plan of the fixture with every outcome, for a listener that the test calls itself. */
