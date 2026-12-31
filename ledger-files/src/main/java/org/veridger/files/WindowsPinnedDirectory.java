@@ -5,6 +5,7 @@ package org.veridger.files;
 import com.sun.jna.Memory;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
+import com.sun.jna.WString;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 import java.io.Closeable;
@@ -14,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.ClosedDirectoryStreamException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
@@ -86,6 +88,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     static final int FILE_NAME_NORMALIZED = 0x0;
 
+    private static final int DACL_SECURITY_INFORMATION = 0x00000004;
+    private static final int PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000;
+    private static final short SE_DACL_PROTECTED = 0x1000;
+
     /** Members of {@code FILE_INFO_BY_HANDLE_CLASS}. */
     static final int FILE_RENAME_INFO = 3;
     static final int FILE_DISPOSITION_INFO = 4;
@@ -98,6 +104,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     static final int ERROR_INVALID_FUNCTION = 1;
     static final int ERROR_FILE_NOT_FOUND = 2;
     static final int ERROR_PATH_NOT_FOUND = 3;
+    static final int ERROR_ACCESS_DENIED = 5;
     static final int ERROR_NO_MORE_FILES = 18;
     static final int ERROR_NOT_SUPPORTED = 50;
     static final int ERROR_FILE_EXISTS = 80;
@@ -470,6 +477,44 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         if (closed.get()) {
             throw new ClosedDirectoryStreamException();
         }
+    }
+
+    // ------------------------------------------------------------------------------------------------ inheritance
+
+    /**
+     * Marks the ACL of {@code directory} as taking nothing from the folders above, and leaves its entries as they are.
+     * {@code SetFileSecurityW} writes this one path only: {@code icacls} and the other ways of inheritance hand down anew to
+     * everything below, which opens the closed folders there to the entries of their parents.
+     */
+    static void keepOutInherited(Path directory) throws IOException {
+        String target = extendedPath(directory);
+        WString name = new WString(target);
+        Advapi32 advapi32 = Advapi32.INSTANCE;
+        IntByReference length = new IntByReference();
+        advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, null, 0, length);
+        Memory descriptor = new Memory(Math.max(1, length.getValue()));
+        if (!advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, descriptor, length.getValue(), length)
+                || !advapi32.SetSecurityDescriptorControl(descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
+                || !advapi32.SetFileSecurityW(name, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                        descriptor)) {
+            int error = Native.getLastError();
+            if (error == ERROR_ACCESS_DENIED) {
+                throw new AccessDeniedException(directory.toString());
+            }
+            throw failure("protecting the ACL", error, target);
+        }
+    }
+
+    /** The {@code advapi32} functions of {@link #keepOutInherited}. */
+    interface Advapi32 extends StdCallLibrary {
+
+        Advapi32 INSTANCE = Native.load("advapi32", Advapi32.class);
+
+        boolean GetFileSecurityW(WString path, int information, @Nullable Pointer descriptor, int length, IntByReference needed);
+
+        boolean SetSecurityDescriptorControl(Pointer descriptor, short bitsOfInterest, short bitsToSet);
+
+        boolean SetFileSecurityW(WString path, int information, Pointer descriptor);
     }
 
     // ------------------------------------------------------------------------------------------------ paths

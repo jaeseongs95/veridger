@@ -24,6 +24,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
+  # The modules are compiled once, before any test: a commit that does not compile stops here, and no group is started. The
+  # groups of both systems restore the compiled classes from the build cache of this job and run only their tests.
   build:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: build the modules and their tests
@@ -200,6 +202,11 @@ jobs:
       # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
+          - group: core
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+          - group: cli
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
           - group: system
             modules: "ledger-system-test"
     env:
@@ -455,9 +462,7 @@ jobs:
           if ($env:TASKS) {
             $tasks += ($env:TASKS -split ' ')
           } else {
-            $tasks += ':ledger-system-test:systemTest', '--tests', '*ServiceAccountSystemTest',
-              ':ledger-server-tool:test', '--tests', '*WindowsServiceAccessTest', '--tests', '*WindowsToolsTest',
-              ':ledger-server-tool:integrationTest', '--tests', '*PrepareHostCommandTest', '--tests', '*WindowsSecretsTest'
+            foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
           }
           if ($env:OPENED_PARTS) { $tasks += "-Pledger.test.openedParts=$env:OPENED_PARTS" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
@@ -478,221 +483,64 @@ jobs:
             Write-Host ("After the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
 
-  upgrade:
-    name: released 18.3.0, then the hotfix installer
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      PGPORT: "55432"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: 39095154c17691fb75cffe7427eafb0d923be8ed
-
-      - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
-
-      - name: Install and start PostgreSQL 18 (UTC)
-        id: database
+      # These check what Gradle does not. They come after it and run whatever it found.
+      - name: Run JS adapter regression tests
+        if: ${{ !cancelled() && matrix.group == 'core' }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $rootPw = "ci_postgres_root_pw"
-          $ownerPw = "ci_ledger_owner_pw_2026"
-          $appPw = "ci_ledger_app_pw_2026"
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\root.pw", $rootPw, $utf8NoBom)
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\owner.pw", "$ownerPw`n", $utf8NoBom)
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\app.pw", "$appPw`n", $utf8NoBom)
-          $pgRoot = 'C:\pgsql-18.7-2'
-          $pgBin = Join-Path $pgRoot 'pgsql\bin'
-          $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
-          $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
-          if (-not (Test-Path -LiteralPath $archive)) {
-            curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
-            if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
-          }
-          try {
-            $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actualSha256 -ne $expectedSha256) {
-              throw "PostgreSQL archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
-            }
-            # Nothing that was in the folder before the checked archive is extracted is run.
-            if (Test-Path -LiteralPath $pgRoot) { Remove-Item -LiteralPath $pgRoot -Recurse -Force }
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)
-          } finally {
-            # an archive that is not the pinned one is not kept
-            if ($actualSha256 -ne $expectedSha256) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
-          }
-          $pgData = Join-Path $env:RUNNER_TEMP 'pgdata'
-          if (Test-Path $pgData) { Remove-Item -Recurse -Force $pgData }
-          $dataAcl = New-Object System.Security.AccessControl.DirectorySecurity
-          $dataAcl.SetAccessRuleProtection($true, $false)
-          foreach ($principal in @(
-            [Security.Principal.WindowsIdentity]::GetCurrent().User,
-            (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')),
-            (New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544'))
-          )) {
-            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($principal, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-            [void]$dataAcl.AddAccessRule($rule)
-          }
-          [void][System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($pgData), $dataAcl)
-          & "$pgBin\initdb.exe" -D $pgData -U postgres "--pwfile=$env:RUNNER_TEMP\root.pw" --auth-local=scram-sha-256 --auth-host=scram-sha-256 --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8
-          if ($LASTEXITCODE -ne 0) { throw "initdb failed with exit code $LASTEXITCODE" }
-          Remove-Item -Force -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\root.pw"
-          $conf = Join-Path $pgData 'postgresql.conf'
-          $pgTuning = @(
-            ""
-            "# Ephemeral CI test cluster settings"
-            "listen_addresses = '127.0.0.1'"
-            "port = $env:PGPORT"
-            "max_connections = 200"
-            "shared_buffers = 256MB"
-            "fsync = off"
-            "synchronous_commit = off"
-            "full_page_writes = off"
-            "checkpoint_timeout = 30min"
-            "max_wal_size = 2GB"
-            "timezone = 'UTC'"
-            "log_timezone = 'UTC'"
-            ""
-          ) -join "`n"
-          [System.IO.File]::AppendAllText($conf, $pgTuning, [System.Text.Encoding]::ASCII)
-          $pgLog = "$env:RUNNER_TEMP\pg.log"
-          $pgCtlArgs = "start -D `"$pgData`" -l `"$pgLog`" -w -t 30"
-          $pgCtlProc = Start-Process -FilePath "$pgBin\pg_ctl.exe" -ArgumentList $pgCtlArgs -WindowStyle Hidden -PassThru
-          # waits for the exit of pg_ctl itself (it returns once the server accepts connections, -w), not in a sleep loop
-          if (-not $pgCtlProc.WaitForExit(45000)) {
-            if (Test-Path $pgLog) { Get-Content $pgLog }
-            throw "pg_ctl start timed out after 45s"
-          }
-          if ($pgCtlProc.ExitCode -ne 0) {
-            if (Test-Path $pgLog) { Get-Content $pgLog }
-            throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
-          }
-          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -U postgres
-          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:$env:PGPORT (exit code $LASTEXITCODE)" }
-          $env:PGPASSWORD = $rootPw
-          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_owner LOGIN PASSWORD '$ownerPw';" -c "CREATE ROLE ledger_app LOGIN PASSWORD '$appPw';"
-          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the roles with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE veridger OWNER ledger_owner ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
-          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database with exit code $LASTEXITCODE" }
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\stdin.pw", "$appPw`n$ownerPw`n", $utf8NoBom)
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\stdin-owner.pw", "$ownerPw`n", $utf8NoBom)
+          node adapters/js/test_adapters.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-        with:
-          cache-read-only: true
-
-      - name: Get WinSW and the JDBC driver
+      - name: Run the JS adapter with every supported version of Jest and Vitest
+        if: ${{ !cancelled() && matrix.group == 'core' }}
         shell: bash
         run: |
-          set -euo pipefail
-          bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
-          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --output "$RUNNER_TEMP/postgresql.jar" https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar
-          echo "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881  $RUNNER_TEMP/postgresql.jar" | sed 's/\\/\//g' | sha256sum -c -
+          export VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson
+          export VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson
+          export VERIDGER_SUITE=frameworks
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+            adapters/frameworks/test_frameworks.js
 
-      - name: Get the published installer and check it against SHA256SUMS
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($version in @('v18.3.0', 'v18.3.0') | Select-Object -Unique) {
-            $folder = Join-Path $env:RUNNER_TEMP "release-$version"
-            gh release download $version -R $env:GITHUB_REPOSITORY -D $folder -p install.cmd -p SHA256SUMS
-            if ($LASTEXITCODE -ne 0) { throw "download of $version failed" }
-            $listed = (Get-Content "$folder\SHA256SUMS" | Where-Object { $_ -match '\sinstall\.cmd$' }) -split '\s+' | Select-Object -First 1
-            $actual = (Get-FileHash "$folder\install.cmd" -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($listed -ne $actual) { throw "install.cmd of $version does not match SHA256SUMS" }
-            Write-Host "$version install.cmd $actual matches SHA256SUMS"
-          }
+      - name: Keep the configuration cache of this job
+        if: env.CONFIGURATION_CACHE_KEPT == 'true' && steps.configuration.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/configuration-cache
+          key: ${{ steps.configuration.outputs.cache-primary-key }}
 
-      - name: Install the released 18.3.0, then run the installer of the hotfix tree over it
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $home_ = 'C:\ProgramData\veridger'
-          function Install-Release($version, $passwords) {
-            $script = Join-Path $env:RUNNER_TEMP "release-$version\run.cmd"
-            $line = "@call `"$env:RUNNER_TEMP\release-$version\install.cmd`" `"--java=$env:JAVA_HOME\bin\java.exe`" --download $version " +
-              "`"--winsw=$env:RUNNER_TEMP\winsw.exe`" `"--driver-jar=$env:RUNNER_TEMP\postgresql.jar`" `"--driver-class=org.postgresql.Driver`" " +
-              "`"--owner-account=ledger_owner`" `"--app-account=ledger_app`" `"--jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/veridger`" " +
-              "--stdin --non-interactive < `"$env:RUNNER_TEMP\$passwords`""
-            Set-Content -LiteralPath $script -Value $line -Encoding ascii
-            Write-Host "=================== install $version"
-            & cmd.exe /d /c $script 2>&1 | ForEach-Object { "$_" -replace '(shown only now.*?: ).*', '$1(hidden)' }
-            Write-Host "=================== install $version exit $LASTEXITCODE"
-          }
-          function Show-State($title) {
-            Write-Host "=================== $title"
-            foreach ($service in 'veridger', 'veridger-admin') { sc.exe query $service | Select-String 'SERVICE_NAME|STATE' }
-            foreach ($port in 8765, 8865) {
-              $up = 'no answer'
-              for ($i = 0; $i -lt 20; $i++) {
-                try { $up = (Invoke-WebRequest "http://127.0.0.1:$port/healthz" -TimeoutSec 3).Content; break } catch { Start-Sleep -Seconds 3 }
-              }
-              Write-Host "healthz ${port}: $up"
-            }
-            icacls.exe $home_
-            foreach ($log in Get-ChildItem "$home_\logs\*.out.log" -ErrorAction SilentlyContinue) {
-              Write-Host "---- $($log.Name)"
-              Get-Content $log | Select-String 'Application run failed|AccessDeniedException|Caused by|Started Ledger|PrivateFiles|PathGuards|AttachmentStartCheck' | Select-Object -Last 14
-            }
-          }
-          Install-Release 'v18.3.0' 'stdin.pw'
-          Show-State 'as installed by v18.3.0'
-          foreach ($log in Get-ChildItem "$home_\logs\*.log" -ErrorAction SilentlyContinue) { Remove-Item $log -Force }
-          .\gradlew.bat --no-daemon -q bootJar
-          if ($LASTEXITCODE -ne 0) { throw "the build of the hotfix tree failed" }
-          $jars = Join-Path $env:RUNNER_TEMP 'hotfix-jars'
-          New-Item -ItemType Directory -Force $jars | Out-Null
-          foreach ($program in 'ledger-cli', 'ledger-server-tool', 'ledger-mcp-server', 'ledger-admin-web') { Copy-Item "$program\build\libs\$program.jar" $jars }
-          $line = "@call `"$env:GITHUB_WORKSPACE\deploy\install.cmd`" `"--java=$env:JAVA_HOME\bin\java.exe`" `"--jars=$jars`" " +
-            "`"--winsw=$env:RUNNER_TEMP\winsw.exe`" `"--driver-jar=$env:RUNNER_TEMP\postgresql.jar`" `"--driver-class=org.postgresql.Driver`" " +
-            "`"--owner-account=ledger_owner`" `"--app-account=ledger_app`" `"--jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/veridger`" " +
-            "--stdin --non-interactive < `"$env:RUNNER_TEMP\stdin-owner.pw`""
-          Set-Content -LiteralPath "$jars\run.cmd" -Value $line -Encoding ascii
-          Write-Host "=================== what the service manager did with the failed services"
-          Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034 } -ErrorAction SilentlyContinue |
-            Sort-Object TimeCreated | Select-Object -Last 8 | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.Message)" }
-          Write-Host "=================== the services are kept from restarting before the installer runs again"
-          foreach ($service in 'veridger', 'veridger-admin') {
-            sc.exe config $service start= disabled
-            sc.exe stop $service
-          }
-          Start-Sleep -Seconds 75
-          foreach ($service in 'veridger', 'veridger-admin') { sc.exe query $service | Select-String 'SERVICE_NAME|STATE' }
-          Write-Host "=================== hotfix installer over the failed installation, with the owner password alone on standard input"
-          & cmd.exe /d /c "$jars\run.cmd" 2>&1 | ForEach-Object { "$_" -replace '(shown only now.*?: ).*', '$1(hidden)' }
-          $code = $LASTEXITCODE
-          Write-Host "=================== hotfix installer exit $code"
-          Show-State 'after the installer of the hotfix'
-          foreach ($service in 'veridger', 'veridger-admin') { sc.exe qc $service | Select-String 'SERVICE_NAME|START_TYPE' }
-          Write-Host "=================== access of the home, etc, data and every file in them after the second run"
-          foreach ($folder in $home_, "$home_\etc", "$home_\data") { icacls.exe $folder /t /c /q }
-          $allowed = 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators', 'NT AUTHORITY\LOCAL SERVICE', "$env:COMPUTERNAME\$env:USERNAME"
-          $items = @(Get-Item -LiteralPath $home_) + @(Get-ChildItem -LiteralPath "$home_\etc", "$home_\data" -Recurse -Force)
-          $items += @(Get-Item -LiteralPath "$home_\etc", "$home_\data")
-          $others = foreach ($item in $items) {
-            foreach ($entry in (Get-Acl -LiteralPath $item.FullName -ErrorAction Stop).Access) {
-              if ($allowed -notcontains $entry.IdentityReference.Value) { "$($item.FullName): $($entry.IdentityReference.Value)" }
-            }
-          }
-          Write-Host "paths looked at: $($items.Count); entries of another account: $(@($others).Count)"
-          $others | ForEach-Object { Write-Host $_ }
-          if ($others) { $code = 1 }
-          exit $code
+      - name: Show the threads of a job that hung
+        if: failure() || cancelled()
+        shell: bash
+        run: cat "$RUNNER_TEMP/thread-dumps.txt" || true
+
+      # Which test checks which test case, and the results: the ledger job joins those of all groups into one run. The patterns
+      # name the files of the modules and of the suites alone, not what a test wrote below a build folder.
+      - name: Upload the test files for the ledger (Windows)
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-files-windows-${{ matrix.group }}
+          path: |
+            */build/veridger/results.ndjson
+            build/veridger/*-results.ndjson
+            build/veridger/*-manifest.ndjson
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Upload JaCoCo execution data (Windows)
+        if: inputs.coverage-artifacts || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jacoco-exec-windows-${{ matrix.group }}
+          path: |
+            **/build/jacoco/*.exec
+            **/build/reports/frontend-coverage/lcov.info
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The results of all groups of both systems become one run of the ledger, so one commit is one run there. It runs when every
+  # group ended, whether it passed or failed, because the ledger records failures too. A cancelled run publishes nothing. main
+  # publishes nothing (it has no tools job): it holds what was verified and published before its merge.

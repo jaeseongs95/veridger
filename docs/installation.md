@@ -215,7 +215,8 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 the name included, stops them while nothing exists yet). `prepare-host` also takes `--jars=<dir>`, `--driver-jar=<file>` and, on
 Windows, `--winsw=<file>`. Without `--root` the platform has to be the platform of the host that runs the command: the paths of the
 other one are no paths of this host and would end up below the working directory, so the commands refuse them (naming `--platform`)
-before anything is read or written.
+before anything is read or written. The service accounts have to be able to list every folder above the
+directory of `--home`; the default location `C:\ProgramData\<name>` needs nothing.
 
 ### Verifying a release
 
@@ -428,7 +429,7 @@ Everything lives in `C:\ProgramData\<name>`. Each service runs as its own virtua
 and `NT SERVICE\<name>-admin` for the admin web (an installation made with another account keeps it, and
 `--service-account=<account>` can name one built-in account for both), restarts after a failure (the WinSW configuration), and
 writes its logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and Administrators and gives
-the services their access in the same step (Java, with ACLs, no `icacls`):
+the services their access in the same step (Java, with ACLs):
 
 | Folder | MCP server | Admin web |
 |---|---|---|
@@ -441,6 +442,11 @@ the services their access in the same step (Java, with ACLs, no `icacls`):
 | `attachment-keys`, `etc\secrets\common` | read | read |
 | `etc\secrets\mcp` | read | none |
 | `etc\secrets\admin` | none | read |
+
+The services also list the installation folder itself, an entry that no file or folder below inherits: Java resolves the path
+of a program by listing every folder above it. A folder whose permissions Veridger writes takes none from the folders above
+it, so a change of permissions that you make higher up (with `icacls`, for example) does not reach into it; an installation
+made before 18.4.0 gets this when the installer runs on it again.
 
 The folder of the OAuth signing keys is the MCP server's alone. With one account for both services, that account has the wider
 right of each row. A virtual account exists only while its service is registered, so the installer registers both services
@@ -462,7 +468,8 @@ them are created with an ACL for the installing user (everything) and for the se
 the three folders of the uses and the secrets in them can also be read by `SYSTEM` (the folder of the secrets itself, the attachment keys and
 the signing keys cannot), so the
 services read them and the accounts the agents run as cannot. Nothing is handed over to the services (the installing user stays the owner and
-no privilege to take ownership is used), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the
+only a folder that a service has closed, such as the one of the signing keys, is taken with `takeown.exe` and given back by a
+change of the accounts, its rollback and `prepare-host --regrant`), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the
 installer finds everything as it was; run it again as the same user (the personal edition has one user). The admin web is where the
 owner works too (see Admin web: sign in with a passkey or OpenID Connect, and register the first passkey with `passkey-code`). On a
 personal PC open the admin web at `http://localhost:8865` (the port is `--admin-port=<n>`): the admin web sets a `Secure` session

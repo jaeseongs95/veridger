@@ -70,7 +70,6 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     private final HostAccounts accounts;
     private final ProcessUser processUser;
     private final WindowsAccess access;
-    private final WindowsTools tools;
     private final HostFiles host;
     private final DeployFiles files;
     private final CliOutput output;
@@ -186,7 +185,6 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
             Files.createDirectories(home);
             access.set(home, WindowsAccess.closedWith(system, administrators,
                     ServiceGrants.entries(granted.getFirst(), services, true, true)));
-            tools.keepOutInherited(home);
             for (ServiceGrants.Grant folder : folders) {
                 Files.createDirectories(folder.folder());
                 access.set(folder.folder(), WindowsAccess.closedWith(system, administrators,
@@ -204,8 +202,11 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
                     ServiceGrants.entries(secrets, services, true, true).stream()
                             .filter(entry -> !Objects.equals(entry.principal(), installer)).forEach(acl::add);
                     access.set(secrets.folder(), ServiceGrants.withUpdaterRead(secrets, List.copyOf(acl), system, true));
-                } else if (secrets.updaterReads()) {
-                    letTheUpdaterRead(secrets, system, saved);
+                } else {
+                    keepOutInherited(secrets.folder());
+                    if (secrets.updaterReads()) {
+                        letTheUpdaterRead(secrets, system, saved);
+                    }
                 }
             }
             host.copyProduct(jars, driver, lib, drivers);
@@ -214,6 +215,15 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         } catch (IOException failure) {
             putBack(saved, failure);
             throw failure;
+        }
+    }
+
+    /** A folder of secrets made by another administrator may refuse this: it is left as it is with a warning. */
+    private void keepOutInherited(Path folder) throws IOException {
+        try {
+            access.keepOutInherited(folder);
+        } catch (AccessDeniedException closed) {
+            output.warn(messages.get("prepare-host.not-protected", folder.toString()));
         }
     }
 

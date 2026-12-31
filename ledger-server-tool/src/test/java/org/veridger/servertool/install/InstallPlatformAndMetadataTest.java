@@ -811,7 +811,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).containsExactlyInAnyOrder("acme", "acme-admin");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8802")
     @Test
     @DisplayName("when taking the change of accounts back fails, the failure names the path that stayed as it was")
     void aFailedReversalNamesThePath() throws IOException, InterruptedException {

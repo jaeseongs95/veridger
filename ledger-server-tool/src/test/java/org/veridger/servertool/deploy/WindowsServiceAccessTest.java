@@ -336,11 +336,7 @@ class WindowsServiceAccessTest {
         assertThat(rights(made, mcp())).isEmpty();
     }
 
-    private static boolean takesOwnership(CommandSpec spec) {
-        return spec.arguments().getFirst().endsWith("takeown.exe");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10746")
     @Test
     @DisplayName("taking the change back succeeds where a folder is closed to the administrators, which a service does with "
             + "its own folders, and leaves it closed as before")
@@ -355,12 +351,10 @@ class WindowsServiceAccessTest {
             UserPrincipal self = Files.getOwner(tmp);
             HostCommands takeown = mock(HostCommands.class);
             // what taking the ownership gives the administrators, whom the test account plays: the right to set an owner
-            when(takeown.run(any())).thenAnswer(call -> {
-                if (takesOwnership(call.getArgument(0))) {
-                    List<AclEntry> opened = new ArrayList<>(AclAccess.read(closed));
-                    opened.add(WindowsAccess.allow(self, Set.of(AclEntryPermission.WRITE_OWNER), true));
-                    AclAccess.set(closed, opened);
-                }
+            when(takeown.run(any())).thenAnswer(_ -> {
+                List<AclEntry> opened = new ArrayList<>(AclAccess.read(closed));
+                opened.add(WindowsAccess.allow(self, Set.of(AclEntryPermission.WRITE_OWNER), true));
+                AclAccess.set(closed, opened);
                 return new CommandResult(0, "", "", false);
             });
             AttachmentKeyRelocation.Reversal change = accessFromTheTestAccount(takeown).apply(separated, host,
@@ -370,8 +364,8 @@ class WindowsServiceAccessTest {
 
             ArgumentCaptor<CommandSpec> taken = ArgumentCaptor.forClass(CommandSpec.class);
             verify(takeown, atLeastOnce()).run(taken.capture());
-            assertThat(taken.getAllValues()).filteredOn(WindowsServiceAccessTest::takesOwnership).last()
-                    .satisfies(spec -> assertThat(spec.arguments()).endsWith("/f", closed.toString(), "/a"));
+            assertThat(taken.getValue().arguments()).endsWith("/f", closed.toString(), "/a")
+                    .first().asString().endsWith("takeown.exe");
             assertThat(AclAccess.read(closed)).isEqualTo(before);
             assertThat(AclAccess.read(stored)).isEqualTo(beforeStored);
         } finally {
@@ -380,7 +374,7 @@ class WindowsServiceAccessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10747")
     @Test
     @DisplayName("a path that cannot be put back is named in the failure, and the other paths are put back")
     void theFailureNamesThePathThatCannotBePutBack() throws IOException {
@@ -397,7 +391,7 @@ class WindowsServiceAccessTest {
         assertThat(AclAccess.read(etc)).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10748")
     @Test
     @DisplayName("what the services get on the home lets them resolve the real path of a folder below it, as they do at their start")
     void theFoldersBelowTheHomeCanBeResolved() throws IOException {

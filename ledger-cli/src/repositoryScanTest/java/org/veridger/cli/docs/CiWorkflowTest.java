@@ -490,7 +490,7 @@ class CiWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8788")
     @Test
-    @DisplayName("the system group of Windows takes WinSW from an earlier run or from its release, checks it against the digests of the installer and names it to the tests, and the archive of PostgreSQL is downloaded only when no earlier run left it")
+    @DisplayName("the system group of Windows takes WinSW from an earlier run or from its release, checks it against the digests of the installer, names it to the tests and calls the runner disposable, and the archive of PostgreSQL is downloaded only when no earlier run left it")
     void theToolsOfTheWindowsGroupsAreKeptBetweenRuns() {
         List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
         int kept = only(steps, "name", "Keep WinSW of an earlier run");
@@ -503,6 +503,8 @@ class CiWorkflowTest {
                 .containsExactly("${{ runner.temp }}\\winsw.exe", "winsw-${{ hashFiles('deploy/install.cmd') }}");
         assertThat(List.of(steps.get(kept).get("if"), steps.get(got).get("if"))).containsOnly("matrix.group == 'system'");
         assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_WINSW")).isEqualTo("${{ runner.temp }}\\winsw.exe");
+        // without it the tests of the installed services are skipped, and the group still passes
+        assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_DISPOSABLE_HOST")).isEqualTo("true");
 
         int archive = only(steps, "name", "Keep the PostgreSQL archive of an earlier run");
         assertThat(archive).isLessThan(only(steps, "run", "initdb.exe"));

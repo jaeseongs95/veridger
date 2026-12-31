@@ -241,7 +241,6 @@ class DeployGoldenTest {
             new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
                     .withBean(Validator.class, validation::getValidator)
                     .withBean(CliOutput.class, RecordingOutput::new)
-                    .withBean(WindowsTools.class, DeployTestBeans::tools)
                     .withBean(CliMessages.class, () -> CliMessages.of(List.of("server-messages")))
                     .withUserConfiguration(ServicePlatforms.class, LinuxPlatform.class, WindowsPlatform.class, DeployRenderer.class,
                             DeployInputReader.class, DeployFiles.class, HostFiles.class, WindowsAccess.class,

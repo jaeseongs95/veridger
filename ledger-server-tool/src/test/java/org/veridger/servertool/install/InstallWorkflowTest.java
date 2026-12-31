@@ -446,7 +446,7 @@ class InstallWorkflowTest {
         assertThat(events).containsSubsequence("ensureServiceUser", "restoreAccounts", "restoreServices:[veridger]");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8803")
     @Test
     @DisplayName("an installation whose services do not become healthy fails with where their logs are")
     void anUnhealthyInstallationNamesTheLogs() throws IOException {
