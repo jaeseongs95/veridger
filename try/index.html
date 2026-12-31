@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Veridger 체험하기: 에이전트의 완료 보고를 확인하는 8단계</title>
+<meta name="description" content="AI 에이전트 작업 장부 Veridger의 관리 화면을 설치 없이 눌러 봅니다. 완료 보고부터 거절된 자기 승인, 다른 세션의 검수까지 따라가 볼 수 있습니다.">
+<link rel="canonical" href="https://veridger.jaeseong.dev/try/">
+<link rel="alternate" hreflang="ko" href="https://veridger.jaeseong.dev/try/">
+<link rel="alternate" hreflang="en" href="https://veridger.jaeseong.dev/en/try/">
+<link rel="alternate" hreflang="x-default" href="https://veridger.jaeseong.dev/en/try/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Veridger">
+<meta property="og:url" content="https://veridger.jaeseong.dev/try/">
+<meta property="og:title" content="Veridger 체험하기: 에이전트의 완료 보고를 확인하는 8단계">
+<meta property="og:description" content="AI 에이전트 작업 장부 Veridger의 관리 화면을 설치 없이 눌러 봅니다. 완료 보고부터 거절된 자기 승인, 다른 세션의 검수까지 따라가 볼 수 있습니다.">
+<meta property="og:image" content="https://veridger.jaeseong.dev/og/veridger-ko.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Veridger 18.3.0 관리 웹의 개요 화면">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../fonts.css?v=1a868886">
+<link rel="stylesheet" href="../base.css?v=59e90264">
+<link rel="stylesheet" href="../try/try.css?v=cb731270">
+<script>
+// Before the first paint: one of the three templates, as on the product page.
+{
+  const root = document.documentElement, ua = navigator.userAgent;
+  window.pickTemplate = () => {
+    const w = innerWidth, tablet = /iPad|Android(?!.*Mobi)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    root.dataset.device = /iPhone|iPod|Android.*Mobi/.test(ua) || w < 640 ? 'phone' : tablet || w < 1000 ? 'tablet' : 'desktop';
+  };
+  pickTemplate();
+}
+</script>
+</head>
+<body>
+<a class="home" id="home" href="../" aria-label="Veridger 소개 페이지로"><img src="../logo.svg" alt=""><b>Veridger</b><span>소개 페이지로</span></a>
+<div class="steps" id="steps" role="group" aria-label="체험 순서"></div>
+<span class="lang" role="group" aria-label="언어"><span aria-current="true">한국어</span><a id="other" href="../en/try/" hreflang="en" lang="en">English</a></span>
+<div class="go"><span id="count"></span><button id="prev" type="button" aria-label="이전">이전</button><button id="fold" type="button" aria-controls="say" aria-expanded="true"><span id="at"></span><b id="name"></b></button><button id="next" type="button" aria-label="다음">다음</button></div>
+<section class="say" id="say" aria-live="polite">
+  <h1 class="unseen">Veridger 18.3.0 체험하기</h1>
+  <ol id="tour">
+    <li data-name="개요"><h2>끝났다는데 아직 아무도 확인하지 않았습니다</h2><p>항만 비상 훈련을 준비하는 프로젝트입니다. 에이전트가 끝났다고 보고한 작업 1건이 확인을 기다립니다.</p></li>
+    <li data-name="작업" hidden><h2>무엇을 해야 끝인지 적어 둡니다</h2><p>야간 당직자 8명 모두에게 2분 안에 비상 호출이 닿아야 합니다. ‘완료 조건’ 탭에서 볼 수 있습니다.</p></li>
+    <li data-name="검증 기록" hidden><h2>실패한 시험도 남깁니다</h2><p>첫 시험 호출에서는 7명만 응답해 실패로 남았습니다. 고친 뒤에는 8명 모두 1분 24초 안에 응답했습니다.</p></li>
+    <li data-name="스스로 승인" hidden><h2>자기 일은 승인할 수 없습니다</h2><p>작업한 세션이 “직접 시험했고 모두 통과했다”며 승인을 요청했습니다. 서버는 독립된 세션을 고르라며 SAME_SESSION으로 거절했습니다.</p></li>
+    <li data-name="검수" hidden><h2>승인을 기다리는 일이 모입니다</h2><p>‘반려됨’을 누르면 지난해 사진을 올렸다가 되돌아온 작업도 볼 수 있습니다.</p></li>
+    <li data-name="승인 뒤" hidden><h2>다른 세션이 근거를 보고 승인했습니다</h2><p>시험 호출 기록과 교대표를 맞춰 본 뒤 승인했습니다. 상태가 ‘검증됨’으로 바뀌었습니다.</p></li>
+    <li data-name="이력" hidden><h2>누가 언제 왜 바꿨는지 남았습니다</h2><p>만들고, 시작하고, 완료를 보고하고, 승인한 네 번의 변경이 사유와 함께 있습니다.</p></li>
+    <li data-name="다시 개요" hidden><h2>기다리던 작업이 목록에서 빠졌습니다</h2><p>이제 자유롭게 둘러보세요. 메뉴, 필터, 검색, 첨부와 테마를 써 볼 수 있습니다.</p></li>
+  </ol>
+  <p class="note"><span id="note">화면 속 데이터는 예시이며, 저장과 파일 내려받기는 되지 않습니다.</span><a href="../">소개 페이지로</a></p>
+</section>
+<main class="stage" id="stage">
+  <div id="pane"></div>
+  <p class="wait" id="wait">데모 화면을 불러오는 중입니다.</p>
+  <div class="call" id="call" hidden>
+    <div><h2>작업한 세션이 보낸 승인 요청</h2><pre id="asked"></pre></div>
+    <div><h2>서버의 답</h2><pre id="answered"></pre></div>
+    <p>v18.3.0 서버를 실행해 주고받은 요청과 답을 그대로 옮긴 것입니다.</p>
+  </div>
+</main>
+<footer class="under">
+  <div class="size"><span>데모 배치</span><div id="size" role="group" aria-label="데모 배치"></div></div>
+</footer>
+<script src="../try/try.js?v=63adf75d"></script>
+</body>
+</html>

@@ -5,12 +5,16 @@
 <title>Veridger: 페이지를 찾을 수 없습니다</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<link rel="icon" href="/veridger/logo.svg" type="image/svg+xml">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%233e4cb8%22/%3E%3Cpath%20d%3D%22M8%2023.5v-15A2.5%202.5%200%200%201%2010.5%206H24v20H10.5a2.5%202.5%200%200%201%200-5H24%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.25%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E%0A" type="image/svg+xml">
 <style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;padding:24px;text-align:center;font:17px/1.6 system-ui,sans-serif;background:light-dark(#fff,#0d0d0f);color:light-dark(#18181b,#ededf0)}h1{font-size:26px;margin:0}p{margin:0}a{color:light-dark(#2456d6,#8fb0ff)}</style>
 </head>
 <body>
 <h1>페이지를 찾을 수 없습니다</h1>
 <p lang="en">This page does not exist.</p>
-<p><a href="/veridger/">Veridger 둘러보기 · Take a look at Veridger</a></p>
+<p><a href="/">Veridger 소개</a> · <a href="/en/" lang="en">About Veridger</a></p>
+<script>
+// This page answers for any missing address, so its links start at the top of the host. On github.io the site stands one folder lower.
+if (location.hostname.endsWith('.github.io')) for (const a of document.links) a.href = '/veridger' + a.getAttribute('href');
+</script>
 </body>
 </html>

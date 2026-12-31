@@ -1,0 +1,48 @@
+/* The demo page: the admin web takes the window, and only the admin web scrolls. base.css holds what it shares with the product page. */
+html,body{height:100%;overflow:hidden}
+body{height:100vh;height:100dvh;display:grid;grid-template:"home . lang" auto "steps steps steps" auto "say say go" auto "stage stage stage" minmax(0,1fr) "under under under" auto/auto minmax(0,1fr) auto}
+body::before{content:"";grid-area:1/1/2/-1;background:var(--band)}
+.home,.lang{color:var(--on);align-self:center}.home :focus-visible,.lang :focus-visible{outline-color:#fff}
+.home{grid-area:home;display:flex;align-items:center;gap:10px;min-height:56px;padding-inline-start:24px;text-decoration:none;font-size:18px}
+.home::before{content:"";width:9px;height:9px;border:solid;border-width:0 0 2px 2px;transform:rotate(45deg);margin-inline-end:2px}
+.home img{width:28px;height:28px;border-radius:7px;box-shadow:0 0 0 1.5px rgb(255 255 255/.55)}.home>span{font-size:15px;color:var(--on-2)}.home:hover>span{text-decoration:underline}
+.lang{grid-area:lang;padding-inline-end:14px}.lang>*{color:var(--on)}
+.steps{grid-area:steps;display:flex;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:thin}
+.steps button{flex:1 0 auto;background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px 9px;font-size:15px;color:var(--muted);white-space:nowrap}
+.steps button:hover{color:var(--ink)}.steps button[aria-current=step]{color:var(--ink);font-weight:680;border-color:var(--accent)}.steps :focus-visible{outline-offset:-3px}
+.say{grid-area:say;padding:12px 24px}.say h2{font-size:20px;line-height:1.35;font-weight:720;letter-spacing:-.01em;max-width:none}.say .note,.say li:first-child p,[data-device] .say p.note{min-height:0}.say .note{font-size:14px}.say p{color:var(--muted);font-size:15px;line-height:1.55;margin-top:4px;max-width:70em;min-height:3.1em;text-wrap:pretty}
+.go{grid-area:go;display:flex;gap:8px;align-items:center;padding-inline-end:24px}#count{font-size:14px;color:var(--muted);padding-inline-end:8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.go button{border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 18px;min-height:48px}.go #next{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#0d0d0f);font-weight:650}.go button:disabled{opacity:.45;cursor:default}
+.stage{grid-area:stage;position:relative;isolation:isolate;overflow:auto hidden;background:var(--soft);border-block:1px solid var(--line)}
+#pane{position:relative;margin-inline:auto;overflow:hidden}.stage iframe{border:0;display:block;position:absolute;top:0;left:0;transform-origin:0 0;background:var(--bg)}
+.wait{position:absolute;inset:0;pointer-events:none;display:grid;place-content:center;text-align:center;color:var(--muted);padding:20px}
+.under{grid-area:under;display:flex;gap:6px 24px;align-items:center;justify-content:flex-end;padding:4px 24px;font-size:13px;line-height:1.5;color:var(--muted)}
+.size,.size div{display:flex;align-items:center;gap:2px;flex:none}.size{gap:10px}
+.size button{background:none;border:0;border-radius:8px;padding:0 14px;font-size:14px;color:var(--muted)}.size button[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:650}
+.call{position:absolute;inset:0;z-index:1;overflow:auto;background:var(--bg);padding:clamp(18px,3vw,36px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-content:start}
+.call h2{margin-bottom:10px;font-size:18px;line-height:1.4;font-weight:680;letter-spacing:0}.call pre{background:var(--soft);border-radius:10px;padding:16px;white-space:pre-wrap;line-height:1.6;font-size:13.5px}.call .no{color:var(--bad);font-weight:700}
+.call>p{grid-column:1/-1;color:var(--muted);font-size:15px}
+#fold,.note a{display:none}.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* A wide window has room for the steps in the bar at the top */
+@media(min-width:1200px){
+[data-device] body{grid-template:"home steps lang" auto "say say go" auto "stage stage stage" minmax(0,1fr) "under under under" auto/auto minmax(0,1fr) auto}
+.steps{border:0;align-self:stretch;padding-inline:20px}.steps button,.steps button:hover{color:var(--on-2)}.steps button[aria-current=step]{color:#fff;border-color:#fff}.steps :focus-visible{outline-color:#fff}
+}
+@media(max-height:640px){.say{padding-block:6px}.say h2{font-size:18px}}
+
+/* Phone: one bar with the steps, and below it the phone layout in its real size. The guide lies over the top of it, never over the menu at the bottom, and folds away. */
+[data-device=phone] body{grid-template:"home go lang" 52px "stage stage stage" minmax(0,1fr)/auto minmax(0,1fr) auto}
+[data-device=phone] :is(.steps,.under,#count,.home b,.home>span){display:none}
+[data-device=phone] .home{padding-inline:14px 6px;min-height:52px}[data-device=phone] .home::before{display:none}[data-device=phone] .lang{padding-inline-end:6px}
+[data-device=phone] .go{padding:0;gap:0;color:var(--on)}[data-device=phone] .go button{background:none;border:0;border-radius:0;color:var(--on);padding:0;min-height:52px}
+[data-device=phone] :is(#prev,#next){flex:0 0 44px;display:grid;place-items:center;align-content:center}[data-device=phone] .go :is(#prev,#next){font-size:0}[data-device=phone] .go #next{color:var(--on);background:rgb(255 255 255/.16);border-radius:10px;min-height:44px;margin-inline:2px}
+[data-device=phone] :is(#prev,#next)::before{content:"";width:11px;height:11px;border:solid;border-width:2.5px 2.5px 0 0;transform:translateX(-3px) rotate(45deg)}[data-device=phone] #prev::before{transform:translateX(3px) rotate(225deg)}
+[data-device=phone] #fold{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;font-size:15px;white-space:nowrap}#at{font-size:13px;color:var(--on-2);font-variant-numeric:tabular-nums}
+[data-device=phone] #fold::after{content:"";width:7px;height:7px;border:solid;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}[data-device=phone] #fold[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+[data-device=phone] .go :focus-visible{outline-color:#fff;outline-offset:-4px}
+[data-device=phone] .say{grid-area:stage;align-self:start;z-index:2;padding:14px 16px 16px;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 14px 30px -12px rgb(0 0 20/.45);max-height:70%;overflow:auto}
+[data-device=phone] .say.folded{display:none}[data-device=phone] .say h2{font-size:18px}[data-device=phone] .say p{font-size:15px;min-height:0;margin-top:6px}[data-device=phone] .say .note span{font-size:13.5px}[data-device=phone] .note a{display:block;width:max-content;padding:10px 0 2px}
+[data-device=phone] .stage{border:0;overflow:hidden}
+[data-device=phone] .call{grid-template-columns:minmax(0,1fr);gap:18px;padding:calc(var(--guide,0px) + 16px) 16px 24px}[data-device=phone] .call pre{font-size:13px;padding:12px}
+@media(max-height:480px){[data-device=phone] body{grid-template-rows:44px minmax(0,1fr)}[data-device=phone] :is(.home,.go button){min-height:44px}}

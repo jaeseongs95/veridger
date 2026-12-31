@@ -142,11 +142,20 @@
     }
   }
 
-  // the pages keep the address of this file, because a static host knows no other
-  for (const name of ['pushState', 'replaceState']) {
-    const real = history[name].bind(history);
-    history[name] = (state, title) => real(state, title);
-  }
+  // the pages keep the address of this file, because a static host knows no other. Each entry of the history counts how many
+  // pages were opened in this frame before it: the page around takes them back before it replaces the frame.
+  let reached = 0, started = false;
+  const put = {}, depth = () => history.state?.demoDepth || 0;
+  for (const name of ['pushState', 'replaceState']) put[name] = history[name].bind(history);
+  const keep = (state, more, title) => { put[more ? 'pushState' : 'replaceState']({ ...state, demoDepth: depth() + more }, title); reached = depth(); };
+  history.replaceState = (state, title) => keep(state, 0, title);
+  // the first page of the frame has another address than this file and would count as a second one
+  history.pushState = (state, title) => { keep(state, started ? 1 : 0, title); started = true; };
+  window.addEventListener('popstate', () => {
+    if (history.state === null) put.replaceState({ demoDepth: reached + 1 }, ''); // a link to a part of the same page
+    reached = depth();
+  });
+  window.demoDepth = depth;
   window.XMLHttpRequest = class {
     constructor() { this.upload = {}; this.status = 0; this.response = this.responseText = ''; this.heads = ''; }
     open(method, url) { this.method = method.toUpperCase(); this.url = String(url).replace(location.origin, ''); }

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Try Veridger: check an agent’s work in eight steps</title>
+<meta name="description" content="Click through the admin web of Veridger, a work ledger for AI agents, with nothing to install. Follow a task from “done” to a refused self-approval and the review by another session.">
+<link rel="canonical" href="https://veridger.jaeseong.dev/en/try/">
+<link rel="alternate" hreflang="ko" href="https://veridger.jaeseong.dev/try/">
+<link rel="alternate" hreflang="en" href="https://veridger.jaeseong.dev/en/try/">
+<link rel="alternate" hreflang="x-default" href="https://veridger.jaeseong.dev/en/try/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Veridger">
+<meta property="og:url" content="https://veridger.jaeseong.dev/en/try/">
+<meta property="og:title" content="Try Veridger: check an agent’s work in eight steps">
+<meta property="og:description" content="Click through the admin web of Veridger, a work ledger for AI agents, with nothing to install. Follow a task from “done” to a refused self-approval and the review by another session.">
+<meta property="og:image" content="https://veridger.jaeseong.dev/og/veridger-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The overview of the Veridger 18.3.0 admin web">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="../../logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../fonts.css?v=1a868886">
+<link rel="stylesheet" href="../../base.css?v=59e90264">
+<link rel="stylesheet" href="../../try/try.css?v=cb731270">
+<script>
+// Before the first paint: one of the three templates, as on the product page.
+{
+  const root = document.documentElement, ua = navigator.userAgent;
+  window.pickTemplate = () => {
+    const w = innerWidth, tablet = /iPad|Android(?!.*Mobi)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    root.dataset.device = /iPhone|iPod|Android.*Mobi/.test(ua) || w < 640 ? 'phone' : tablet || w < 1000 ? 'tablet' : 'desktop';
+  };
+  pickTemplate();
+}
+</script>
+</head>
+<body>
+<a class="home" id="home" href="../" aria-label="Back to the Veridger page"><img src="../../logo.svg" alt=""><b>Veridger</b><span>About Veridger</span></a>
+<div class="steps" id="steps" role="group" aria-label="Tour"></div>
+<span class="lang" role="group" aria-label="Language"><a id="other" href="../../try/" hreflang="ko" lang="ko">한국어</a><span aria-current="true">English</span></span>
+<div class="go"><span id="count"></span><button id="prev" type="button" aria-label="Back">Back</button><button id="fold" type="button" aria-controls="say" aria-expanded="true"><span id="at"></span><b id="name"></b></button><button id="next" type="button" aria-label="Next">Next</button></div>
+<section class="say" id="say" aria-live="polite">
+  <h1 class="unseen">Try Veridger 18.3.0</h1>
+  <ol id="tour">
+    <li data-name="Overview"><h2>It’s “done”, but nobody has checked it yet</h2><p>A project that prepares an emergency drill in a harbor. One task that an agent reported as done is waiting to be checked.</p></li>
+    <li data-name="Task" hidden><h2>What counts as done is written down</h2><p>An emergency call has to reach all 8 people on night duty within 2 minutes. See the “Success criterion” tab.</p></li>
+    <li data-name="Verification" hidden><h2>Failed tests stay on record too</h2><p>In the first test call only 7 people answered, and that failure was kept. After the fix, all 8 answered within 1 min 24 s.</p></li>
+    <li data-name="Self-approval" hidden><h2>You cannot approve your own work</h2><p>The working session asked for approval: “I tested it myself and everything passed”. The server refused with SAME_SESSION and asked for an independent session.</p></li>
+    <li data-name="Reviews" hidden><h2>Work that waits for approval</h2><p>Under “Returned” there is also a task that was sent back because its photos were a year old.</p></li>
+    <li data-name="Approved" hidden><h2>Another session saw the evidence and approved it</h2><p>It compared the call log with the shift table first. The task is now “Verified”.</p></li>
+    <li data-name="History" hidden><h2>Who changed it, when and why</h2><p>Created, started, reported as completed, approved: four changes, each with its reason.</p></li>
+    <li data-name="Overview again" hidden><h2>The task that was waiting is gone</h2><p>Now look around freely. The menu, filters, search, attachments and themes all work.</p></li>
+  </ol>
+  <p class="note"><span id="note">The data is an example. Nothing is saved, and files cannot be downloaded.</span><a href="../">About Veridger</a></p>
+</section>
+<main class="stage" id="stage">
+  <div id="pane"></div>
+  <p class="wait" id="wait">Loading the demo.</p>
+  <div class="call" id="call" hidden>
+    <div><h2>The approval that the working session sent</h2><pre id="asked"></pre></div>
+    <div><h2>What the server answered</h2><pre id="answered"></pre></div>
+    <p>The request and the answer, exactly as exchanged with a running v18.3.0 server.</p>
+  </div>
+</main>
+<footer class="under">
+  <div class="size"><span>Demo layout</span><div id="size" role="group" aria-label="Demo layout"></div></div>
+</footer>
+<script src="../../try/try.js?v=63adf75d"></script>
+</body>
+</html>

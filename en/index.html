@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Veridger: a work ledger that checks what AI agents call done</title>
+<meta name="description" content="AI agents such as Claude Code and Codex record their work and its evidence over MCP, and it counts as verified only after a session that took no part, or a person, has approved it. Try the admin web before you install.">
+<link rel="canonical" href="https://veridger.jaeseong.dev/en/">
+<link rel="alternate" hreflang="ko" href="https://veridger.jaeseong.dev/">
+<link rel="alternate" hreflang="en" href="https://veridger.jaeseong.dev/en/">
+<link rel="alternate" hreflang="x-default" href="https://veridger.jaeseong.dev/en/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Veridger">
+<meta property="og:url" content="https://veridger.jaeseong.dev/en/">
+<meta property="og:title" content="Veridger: a work ledger that checks what AI agents call done">
+<meta property="og:description" content="AI agents such as Claude Code and Codex record their work and its evidence over MCP, and it counts as verified only after a session that took no part, or a person, has approved it. Try the admin web before you install.">
+<meta property="og:image" content="https://veridger.jaeseong.dev/og/veridger-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The overview of the Veridger 18.3.0 admin web">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://veridger.jaeseong.dev/#software",
+   "name": "Veridger",
+   "description": "AI agents such as Claude Code and Codex record their work and its evidence over MCP, and it counts as verified only after a session that took no part, or a person, has approved it. Try the admin web before you install.",
+   "url": "https://veridger.jaeseong.dev/en/",
+   "applicationCategory": "DeveloperApplication",
+   "operatingSystem": "Linux, Windows",
+   "softwareVersion": "18.3.0",
+   "datePublished": "2026-12-30",
+   "softwareRequirements": "Java 25, PostgreSQL 18 or later, PostgreSQL JDBC driver",
+   "downloadUrl": "https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0",
+   "license": "https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE",
+   "inLanguage": [
+    "ko",
+    "en"
+   ],
+   "screenshot": "https://veridger.jaeseong.dev/shots/overview-desktop-en.webp",
+   "sameAs": "https://github.com/jaeseongs95/veridger",
+   "author": {
+    "@id": "https://veridger.jaeseong.dev/#author"
+   }
+  },
+  {
+   "@type": "SoftwareSourceCode",
+   "name": "veridger",
+   "codeRepository": "https://github.com/jaeseongs95/veridger",
+   "programmingLanguage": "Java",
+   "license": "https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE",
+   "targetProduct": {
+    "@id": "https://veridger.jaeseong.dev/#software"
+   },
+   "author": {
+    "@id": "https://veridger.jaeseong.dev/#author"
+   }
+  },
+  {
+   "@type": "Person",
+   "@id": "https://veridger.jaeseong.dev/#author",
+   "name": "Jaeseong Song",
+   "url": "https://github.com/jaeseongs95"
+  }
+ ]
+}
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../fonts.css?v=1a868886">
+<link rel="stylesheet" href="../base.css?v=59e90264">
+<link rel="stylesheet" href="../page.css?v=ae1b00e5">
+<script>
+// Before the first paint: one of the three templates. Each language has its own address; #en and #ko are what the links of the first edition used.
+{
+  const root = document.documentElement, ua = navigator.userAgent;
+  if (location.hash === '#ko') location.replace('../');
+  // The device decides, like in the admin web. On a computer a narrow window takes the template that fits it.
+  window.pickTemplate = () => {
+    const w = innerWidth, tablet = /iPad|Android(?!.*Mobi)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    root.dataset.device = /iPhone|iPod|Android.*Mobi/.test(ua) || w < 640 ? 'phone' : tablet || w < 1000 ? 'tablet' : 'desktop';
+  };
+  pickTemplate();
+  // Scroll scenes run unless the system asks for less motion. The button at the top lets the visitor decide otherwise.
+  let motion = null;
+  try { motion = localStorage.getItem('veridger-motion'); } catch {}
+  root.classList.toggle('moves', motion ? motion === 'on' : !matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+</script>
+</head>
+<body>
+
+<header class="head"><nav class="bar wrap">
+    <b><img src="../logo.svg" alt="">Veridger</b>
+    <div class="links">
+    <a class="sec" href="#rules">Safeguards</a>
+    <a class="sec" href="#screens">Screens</a>
+    <a class="sec" href="#design">Design</a>
+    <a class="sec" href="#making">Process</a>
+    <a class="sec" href="#start">Get started</a>
+    <a href="https://github.com/jaeseongs95/veridger">GitHub</a>
+    </div>
+    <span class="lang" role="group" aria-label="Language"><a id="other" href="../" hreflang="ko" lang="ko">한국어</a><span aria-current="true">English</span></span>
+    <a class="cta" href="try/">Try it</a>
+</nav></header>
+
+<div class="top"><div class="wrap part" id="hero">
+  <div class="intro">
+    <h1>A work ledger that checks whether your AI agent is really done</h1>
+    <p>When Claude Code or Codex says the work is finished, another session or a person looks at the evidence and approves it. Who changed what, and why, stays on record.</p>
+    <p class="stack">Java 25 · Spring Boot · PostgreSQL · MCP · React</p>
+    <p class="get"><a class="cta" href="try/">Try it</a><a href="https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0">Download v18.3.0</a><a class="plain" href="https://github.com/jaeseongs95/veridger">GitHub</a><button class="motion" id="motion" type="button" hidden></button></p>
+  </div>
+  <figure class="peek"><button type="button" aria-label="Overview, enlarge"><img src="../shots/overview-tablet-en.webp" width="1180" height="820" fetchpriority="high" alt="The overview of the Veridger admin web: active milestones and one task that is completed but not verified"></button></figure>
+</div></div>
+
+<main>
+<section class="band" id="problem"><div class="wrap part">
+  <h2>Saying it’s done doesn’t make it done</h2>
+  <p class="lead">Hand several jobs to agents and the success reports pile up fast. Finding out whether they are true is left to you.</p>
+  <ul class="cases">
+    <li><h3>“All tests pass.”</h3><p><b>With only their word</b><span>You have to ask what was tested, and how.</span></p><p class="with"><b>With Veridger</b><span>Without a passing verification record, work cannot be reported as completed.</span></p></li>
+    <li><h3>“I checked it myself.”</h3><p><b>With only their word</b><span>The one who did the work also judged it.</span></p><p class="with"><b>With Veridger</b><span>The server refuses approval from the session that did the work.</span></p></li>
+    <li><h3>“That’s what we decided last time.”</h3><p><b>With only their word</b><span>Who decided it, and why, is hard to find.</span></p><p class="with"><b>With Veridger</b><span>The history shows who changed what, when and why.</span></p></li>
+  </ul>
+</div></section>
+
+<section class="band soft" id="rules"><div class="wrap part">
+  <h2>Six things the server stops for you</h2>
+  <p class="lead">An agent can skip what a prompt asks for. Veridger refuses, on the server, any request that does not meet the conditions.</p>
+  <ol class="names">
+    <li><a href="#rule-1"><b>1</b><span>Approving one’s own work</span></a></li>
+    <li><a href="#rule-2"><b>2</b><span>Calling it done without evidence</span></a></li>
+    <li><a href="#rule-3"><b>3</b><span>Working beyond what was allowed</span></a></li>
+    <li><a href="#rule-4"><b>4</b><span>Finishing with tests left out</span></a></li>
+    <li><a href="#rule-5"><b>5</b><span>Working without reading the rules</span></a></li>
+    <li><a href="#rule-6"><b>6</b><span>Quietly altering a record</span></a></li>
+  </ol>
+</div>
+<ul class="rules pairs" id="rule-list">
+  <li id="rule-1"><div class="wrap"><div><b class="no">1 / 6</b><h3>Approving one’s own work</h3><p>The session that did the work is refused. Only a session that took no part, or a person, can approve.</p><small>Sessions are what counts: a new session of the same agent is a different reviewer.</small></div><figure><button type="button" aria-label="Reviews, enlarge"><img src="../shots/reviews-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Reviews in the Veridger admin web: Work that waits for another session"></button></figure></div></li>
+  <li id="rule-2"><div class="wrap"><div><b class="no">2 / 6</b><h3>Calling it done without evidence</h3><p>Issues and tasks need a passing verification record before they can be reported as completed.</p><small>If it has to be, a person can waive it and leave a reason.</small></div><figure><button type="button" aria-label="Verification, enlarge"><img src="../shots/verification-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Verification in the Veridger admin web: What was checked and how it came out"></button></figure></div></li>
+  <li id="rule-3"><div class="wrap"><div><b class="no">3 / 6</b><h3>Working beyond what was allowed</h3><p>A session reads and writes only in the projects it was granted, and only as far as it was granted.</p></div><figure><button type="button" aria-label="Session grants, enlarge"><img src="../shots/grants-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Session grants in the Veridger admin web: What each session may do"></button></figure></div></li>
+  <li id="rule-4"><div class="wrap"><div><b class="no">4 / 6</b><h3>Finishing with tests left out</h3><p>The test cases set for the work have to pass with real results before it is finished.</p><small>Turn it on for the projects that need it.</small></div><figure><button type="button" aria-label="Tests, enlarge"><img src="../shots/tests-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Tests in the Veridger admin web: Unit, integration, end-to-end and manual test cases"></button></figure></div></li>
+  <li id="rule-5"><div class="wrap"><div><b class="no">5 / 6</b><h3>Working without reading the rules</h3><p>An agent has to read the current rules of the project to continue.</p><small>At first it only notifies. Each project decides whether it blocks.</small></div><figure><button type="button" aria-label="Work rules, enlarge"><img src="../shots/rules-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Work rules in the Veridger admin web: The rules of the project, each with its level"></button></figure></div></li>
+  <li id="rule-6"><div class="wrap"><div><b class="no">6 / 6</b><h3>Quietly altering a record</h3><p>Every edit to a record leaves an entry: who changed what, and why. Entries can never be edited or deleted.</p></div><figure><button type="button" aria-label="History, enlarge"><img src="../shots/history-tablet-en.webp" width="1180" height="820" loading="lazy" alt="History in the Veridger admin web: Every change from creation to approval"></button></figure></div></li>
+</ul>
+</section>
+
+<section class="scene" id="screens"><div class="wrap part">
+  <h2>The same records on any device</h2>
+  <div class="kinds" id="kinds" role="tablist" aria-label="Layout"><button type="button" role="tab" id="tab-phone" aria-controls="panel-phone" data-d="phone">Phone</button><button type="button" role="tab" id="tab-tablet" aria-controls="panel-tablet" data-d="tablet">Tablet</button><button type="button" role="tab" id="tab-desktop" aria-controls="panel-desktop" data-d="desktop">Desktop</button></div>
+  <figure role="tabpanel" id="panel-desktop" aria-labelledby="tab-desktop" hidden><figcaption>The whole menu stays open.</figcaption><button type="button" aria-label="Desktop layout, enlarge"><img src="../shots/overview-desktop-en.webp" width="1366" height="768" loading="lazy" alt="The overview of the Veridger admin web in the desktop layout"></button></figure>
+  <figure role="tabpanel" id="panel-tablet" aria-labelledby="tab-tablet" hidden><figcaption>The menu shrinks to icons and leaves the room to the records.</figcaption><button type="button" aria-label="Tablet layout, enlarge"><img src="../shots/overview-tablet-en.webp" width="1180" height="820" loading="lazy" alt="The overview of the Veridger admin web in the tablet layout"></button></figure>
+  <figure role="tabpanel" id="panel-phone" aria-labelledby="tab-phone" hidden><figcaption>The menu moves to the bottom, and tables become cards.</figcaption><button type="button" aria-label="Phone layout, enlarge"><img src="../shots/overview-phone-en.webp" width="390" height="844" loading="lazy" alt="The overview of the Veridger admin web in the phone layout"></button></figure>
+</div></section>
+
+<section class="band soft" id="all" data-of="screens"><div class="wrap part">
+  <h2>See what is left, and why</h2>
+  <p class="lead">The data on these screens is an example. Press one to enlarge it.</p>
+  <div class="pick" id="pick" role="group" aria-label="Layout"><button type="button" data-d="phone">Phone</button><button type="button" data-d="tablet">Tablet</button><button type="button" data-d="desktop">Desktop</button></div>
+  <div class="shots" id="shots"><div class="reel" tabindex="0">
+    <figure class="tablet" data-id="overview"><button type="button" aria-label="Overview, enlarge"><img src="../shots/overview-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Overview in the Veridger admin web: Active milestones and what needs attention now"></button><figcaption><b>Overview</b> <span>What needs you now comes first</span></figcaption></figure>
+    <figure class="tablet" data-id="milestone"><button type="button" aria-label="Milestone, enlarge"><img src="../shots/milestone-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Milestone in the Veridger admin web: Issues, tasks and specs left before the release"></button><figcaption><b>Milestone</b> <span>Counts what is left before the release</span></figcaption></figure>
+    <figure class="tablet" data-id="issue"><button type="button" aria-label="Issue, enlarge"><img src="../shots/issue-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Issue in the Veridger admin web: Each time the problem was seen"></button><figcaption><b>Issue</b> <span>Collects each time the same problem came back</span></figcaption></figure>
+    <figure class="tablet" data-id="task"><button type="button" aria-label="Task, enlarge"><img src="../shots/task-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Task in the Veridger admin web: The deliverables behind a completed task"></button><figcaption><b>Task</b> <span>Shows the results behind a completed task</span></figcaption></figure>
+    <figure class="tablet" data-id="tests"><button type="button" aria-label="Tests, enlarge"><img src="../shots/tests-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Tests in the Veridger admin web: Unit, integration, end-to-end and manual test cases"></button><figcaption><b>Tests</b> <span>One list, from unit tests to manual checks</span></figcaption></figure>
+    <figure class="tablet" data-id="verification"><button type="button" aria-label="Verification, enlarge"><img src="../shots/verification-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Verification in the Veridger admin web: What was checked and how it came out"></button><figcaption><b>Verification</b> <span>What was checked, and how it came out</span></figcaption></figure>
+    <figure class="tablet" data-id="reviews"><button type="button" aria-label="Reviews, enlarge"><img src="../shots/reviews-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Reviews in the Veridger admin web: Work that waits for another session"></button><figcaption><b>Reviews</b> <span>Gathers the work that waits for approval</span></figcaption></figure>
+    <figure class="tablet" data-id="history"><button type="button" aria-label="History, enlarge"><img src="../shots/history-tablet-en.webp" width="1180" height="820" loading="lazy" alt="History in the Veridger admin web: Every change from creation to approval"></button><figcaption><b>History</b> <span>Follows a task from creation to approval</span></figcaption></figure>
+    <figure class="tablet" data-id="adr"><button type="button" aria-label="Decision record, enlarge"><img src="../shots/adr-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Decision record in the Veridger admin web: Which decision replaced which"></button><figcaption><b>Decision record</b> <span>Links a past decision to the one that replaced it</span></figcaption></figure>
+    <figure class="tablet" data-id="grants"><button type="button" aria-label="Session grants, enlarge"><img src="../shots/grants-tablet-en.webp" width="1180" height="820" loading="lazy" alt="Session grants in the Veridger admin web: What each session may do"></button><figcaption><b>Session grants</b> <span>What each session is allowed to do</span></figcaption></figure>
+  </div></div>
+</div></section>
+
+<section class="band" id="design"><div class="wrap part">
+  <h2>Four design choices that make it hold</h2>
+  <ul class="choices">
+    <li><h3>Doing the work and approving it are separate permissions</h3><dl><dt>Problem</dt><dd>If the one who did the work also approves it, reporting it done is the same as approving it.</dd><dt>Choice</dt><dd>A person grants the right to approve separately. Even with that right, a session cannot approve work it took part in.</dd><dt>The cost</dt><dd>A separate session has to do the review, which takes more time and money.</dd></dl></li>
+    <li><h3>Who did the work is not left to the agent’s word</h3><dl><dt>Problem</dt><dd>If agents wrote down their own names, one could pose as another session and approve its own work.</dd><dt>Choice</dt><dd>A hook on the agent’s computer puts the session’s name into every call and signs it, and the server checks that signature.</dd><dt>The cost</dt><dd>Every computer that runs agents needs the hook and a registered key.</dd></dl></li>
+    <li><h3>If the work changes during review, approval is refused</h3><dl><dt>Problem</dt><dd>If the work changes during the review, the reviewer approves something they never saw.</dd><dt>Choice</dt><dd>An approval carries the version number that the reviewer read. If the content or a deliverable has changed since, it is refused.</dd><dt>The cost</dt><dd>After a refusal, the reviewer has to read the change and decide again.</dd></dl></li>
+    <li><h3>Even the server cannot rewrite history</h3><dl><dt>Problem</dt><dd>A defect in the server could change the history too.</dd><dt>Choice</dt><dd>The database account the server uses is never given the right to edit or delete history.</dd><dt>The cost</dt><dd>A wrong entry cannot be removed either. A correction is added next to it.</dd></dl></li>
+  </ul>
+</div>
+<div class="wrap part">
+  <h3 class="title">Agents and people come in separately and pass the same rules</h3>
+  <div class="flow" role="group" aria-label="Structure: agents reach the MCP server with signed calls, and people reach the admin web in a browser. Both servers pass the same shared rules. Records and history go to PostgreSQL, and evidence files go to the attachment store.">
+    <div class="f-agent box"><h3>Agents</h3><p>Claude Code, Codex, Antigravity</p></div>
+    <span class="to f-signed">signed calls</span>
+    <div class="f-mcp box"><h3>MCP server</h3><p>Checks the signature and what the session may do.</p></div>
+    <span class="to f-in1" aria-hidden="true"></span>
+    <div class="f-person box"><h3>People</h3><p>Create projects, grant permissions and approve.</p></div>
+    <span class="to f-browser">browser</span>
+    <div class="f-web box"><h3>Admin web</h3><p>Checks that a person has signed in.</p></div>
+    <span class="to f-in2" aria-hidden="true"></span>
+    <div class="f-rule box main"><h3>Shared rules</h3><p>Check that the change is allowed, then save the record and its history together. If either fails, both are undone.</p></div>
+    <span class="to f-out1" aria-hidden="true"></span>
+    <div class="f-db box"><h3>PostgreSQL</h3><p>Records and their history</p></div>
+    <span class="to f-out2" aria-hidden="true"></span>
+    <div class="f-files box"><h3>Attachment store</h3><p>Keeps evidence files encrypted, outside the database.</p></div>
+  </div>
+</div></section>
+
+<section class="band soft" id="making"><div class="wrap part">
+  <h2>Veridger is reviewed with Veridger</h2>
+  <p class="lead">The code is written with AI agents. So “it’s done” is not taken at its word.</p>
+  <ol class="path">
+    <li><b>1</b><h3>Build</h3><p>An agent makes the change and adds a test that would catch the same defect again.</p></li>
+    <li><b>2</b><h3>Doubt</h3><p>An AI that did not do the work runs it and looks for a way around it.</p></li>
+    <li><b>3</b><h3>Send back</h3><p>What it finds goes into the ledger. The fix becomes “Verified” only when another session approves it.</p></li>
+    <li><b>4</b><h3>Leave it to a person</h3><p>Merging and releasing are not up to the AI. A decision to release without waiting for approval goes into the ledger too.</p></li>
+  </ol>
+  <div class="proof"><h3>The number of passing tests is no proof</h3><p>Tests on the installed product try to approve their own work or to do what was never allowed, and check that they are really stopped. If even one of the six has no such test, the build fails.</p><p><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/independent-review.md">Read the review guide in use</a></p></div>
+</div></section>
+
+<section class="band close" id="start"><div class="wrap part">
+  <h2>Install it yourself</h2>
+  <p class="lead">This is the edition for one person, on their own computer or server. It runs on Linux and Windows, and needs Java 25 and PostgreSQL 18 or later.</p>
+  <p class="get"><a href="https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0">Download v18.3.0</a></p>
+  <ul class="docs">
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/installation.md#linux-server">Install on Linux</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/installation.md#windows-a-personal-pc-or-a-server">Install on Windows</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/client-hooks.md#connect-through-the-resident-program">Connect an agent</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/user-guide.md">User guide</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/architecture.md">Architecture</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/mcp.md">MCP reference</a></li>
+  </ul>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p>© 2026 Jaeseong Song. <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE">AGPL-3.0-or-later</a> · <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/ADDITIONAL-TERMS.md">Additional terms and commercial license</a> · <a href="https://github.com/jaeseongs95/veridger/tree/v18.3.0">Source</a> · <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/THIRD_PARTY_NOTICES.md">Third-party notices</a></p>
+</div></footer>
+
+<div class="teeth" id="teeth" aria-hidden="true" hidden></div>
+<nav class="tabs" aria-label="Sections">
+  <a href="#hero"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500V14h5v6.500"/></svg><span>Intro</span></a>
+  <a href="#rules"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Features</span></a>
+  <a href="#screens"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>Screens</span></a>
+  <a href="#design"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="4" width="7" height="6" rx="1.5"/><rect x="8.5" y="15" width="7" height="6" rx="1.5"/><path d="M6.500 10v2.500h11V10M12 12.500V15"/></svg><span>Design</span></a>
+  <a href="#start"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 20h14"/></svg><span>Start</span></a>
+</nav>
+<dialog id="large" aria-label="Enlarged screen"><button id="shut" type="button">Close</button><div><img id="large-img" alt=""></div></dialog>
+<script src="../page.js?v=9e7278e4"></script>
+</body>
+</html>

@@ -2,29 +2,83 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>Veridger 둘러보기</title>
-<meta name="description" content="AI 에이전트의 작업과 검증을 기록하고, 일한 세션이 스스로 승인하지 못하게 하는 작업 장부입니다. 관리 화면을 설치 없이 눌러 볼 수 있습니다.">
-<link rel="canonical" href="https://jaeseongs95.github.io/veridger/">
+<title>Veridger: AI 에이전트의 “다 했습니다”를 확인하는 작업 장부</title>
+<meta name="description" content="Claude Code, Codex 같은 AI 에이전트가 한 일과 근거를 MCP로 남기고, 일한 세션이 아닌 쪽이 확인해야 검증된 일로 기록합니다. 설치하기 전에 관리 화면을 체험해 볼 수 있습니다.">
+<link rel="canonical" href="https://veridger.jaeseong.dev/">
+<link rel="alternate" hreflang="ko" href="https://veridger.jaeseong.dev/">
+<link rel="alternate" hreflang="en" href="https://veridger.jaeseong.dev/en/">
+<link rel="alternate" hreflang="x-default" href="https://veridger.jaeseong.dev/en/">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://jaeseongs95.github.io/veridger/">
-<meta property="og:title" content="Veridger">
-<meta property="og:description" content="AI 에이전트의 작업과 검증을 기록하고, 일한 세션이 스스로 승인하지 못하게 하는 작업 장부입니다. 관리 화면을 설치 없이 눌러 볼 수 있습니다. A work ledger for AI agents, where the session that did the work cannot approve it. Try the admin web without installing it.">
-<meta property="og:image" content="https://jaeseongs95.github.io/veridger/shots/overview-desktop-ko.png">
-<meta property="og:image:width" content="1366">
-<meta property="og:image:height" content="768">
-<meta property="og:image:alt" content="Veridger 18.3.0 관리 화면의 개요">
+<meta property="og:site_name" content="Veridger">
+<meta property="og:url" content="https://veridger.jaeseong.dev/">
+<meta property="og:title" content="Veridger: AI 에이전트의 “다 했습니다”를 확인하는 작업 장부">
+<meta property="og:description" content="Claude Code, Codex 같은 AI 에이전트가 한 일과 근거를 MCP로 남기고, 일한 세션이 아닌 쪽이 확인해야 검증된 일로 기록합니다. 설치하기 전에 관리 화면을 체험해 볼 수 있습니다.">
+<meta property="og:image" content="https://veridger.jaeseong.dev/og/veridger-ko.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Veridger 18.3.0 관리 웹의 개요 화면">
 <meta property="og:locale" content="ko_KR">
 <meta property="og:locale:alternate" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://veridger.jaeseong.dev/#software",
+   "name": "Veridger",
+   "description": "Claude Code, Codex 같은 AI 에이전트가 한 일과 근거를 MCP로 남기고, 일한 세션이 아닌 쪽이 확인해야 검증된 일로 기록합니다. 설치하기 전에 관리 화면을 체험해 볼 수 있습니다.",
+   "url": "https://veridger.jaeseong.dev/",
+   "applicationCategory": "DeveloperApplication",
+   "operatingSystem": "Linux, Windows",
+   "softwareVersion": "18.3.0",
+   "datePublished": "2026-12-30",
+   "softwareRequirements": "Java 25, PostgreSQL 18 이상, PostgreSQL JDBC 드라이버",
+   "downloadUrl": "https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0",
+   "license": "https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE",
+   "inLanguage": [
+    "ko",
+    "en"
+   ],
+   "screenshot": "https://veridger.jaeseong.dev/shots/overview-desktop-ko.webp",
+   "sameAs": "https://github.com/jaeseongs95/veridger",
+   "author": {
+    "@id": "https://veridger.jaeseong.dev/#author"
+   }
+  },
+  {
+   "@type": "SoftwareSourceCode",
+   "name": "veridger",
+   "codeRepository": "https://github.com/jaeseongs95/veridger",
+   "programmingLanguage": "Java",
+   "license": "https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE",
+   "targetProduct": {
+    "@id": "https://veridger.jaeseong.dev/#software"
+   },
+   "author": {
+    "@id": "https://veridger.jaeseong.dev/#author"
+   }
+  },
+  {
+   "@type": "Person",
+   "@id": "https://veridger.jaeseong.dev/#author",
+   "name": "Jaeseong Song",
+   "url": "https://github.com/jaeseongs95"
+  }
+ ]
+}
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="fonts.css?v=1a868886">
+<link rel="stylesheet" href="base.css?v=59e90264">
+<link rel="stylesheet" href="page.css?v=ae1b00e5">
 <script>
-// Before the first paint: the language (#ko or #en in the address wins, then the browser's) and one of the three templates.
+// Before the first paint: one of the three templates. Each language has its own address; #en and #ko are what the links of the first edition used.
 {
-  const h = location.hash.slice(1), root = document.documentElement, ua = navigator.userAgent;
-  root.lang = h === 'ko' || h === 'en' ? h : navigator.language.startsWith('ko') ? 'ko' : 'en';
+  const root = document.documentElement, ua = navigator.userAgent;
+  if (location.hash === '#en') location.replace('en/');
   // The device decides, like in the admin web. On a computer a narrow window takes the template that fits it.
   window.pickTemplate = () => {
     const w = innerWidth, tablet = /iPad|Android(?!.*Mobi)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -43,177 +97,154 @@
 <header class="head"><nav class="bar wrap">
     <b><img src="logo.svg" alt="">Veridger</b>
     <div class="links">
-    <a class="sec" href="#screens"><span lang="ko">화면</span><span lang="en">Screens</span></a>
-    <a class="sec" href="#rules"><span lang="ko">지키는 것</span><span lang="en">What it enforces</span></a>
-    <a class="sec" href="#design"><span lang="ko">구조</span><span lang="en">Design</span></a>
-    <a class="sec" href="#making"><span lang="ko">만든 과정</span><span lang="en">How it was made</span></a>
-    <a class="sec" href="#start"><span lang="ko">설치와 문서</span><span lang="en">Install and docs</span></a>
+    <a class="sec" href="#rules">막아 주는 것</a>
+    <a class="sec" href="#screens">화면</a>
+    <a class="sec" href="#design">설계</a>
+    <a class="sec" href="#making">만든 방식</a>
+    <a class="sec" href="#start">시작하기</a>
     <a href="https://github.com/jaeseongs95/veridger">GitHub</a>
     </div>
-    <span class="lang"><button id="to-ko" type="button" lang="">한국어</button><button id="to-en" type="button" lang="">English</button></span>
+    <span class="lang" role="group" aria-label="언어"><span aria-current="true">한국어</span><a id="other" href="en/" hreflang="en" lang="en">English</a></span>
+    <a class="cta" href="try/">체험하기</a>
 </nav></header>
 
 <div class="top"><div class="wrap part" id="hero">
   <div class="intro">
-    <h1><span lang="ko">AI 에이전트가 한 일을 기록하고, 일한 세션이 스스로 승인하지 못하게 하는 작업 장부</span><span lang="en">A work ledger for AI agents, where the session that did the work cannot approve it</span></h1>
-    <p><span lang="ko">Claude Code나 Codex 같은 에이전트가 이슈, 명세, 작업과 검증 결과를 남기고, 사람은 관리 화면에서 확인합니다. 그 관리 화면을 설치 없이 바로 눌러 볼 수 있습니다.</span><span lang="en">Agents such as Claude Code and Codex record issues, specs, tasks and how they checked their work. A person follows it all in the admin web. You can click through that admin web here, with nothing to install.</span></p>
-    <p class="stack">Java 25 · Spring Boot · PostgreSQL 18 · MCP · React</p>
-    <p class="get"><a href="https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0"><span lang="ko">v18.3.0 내려받기</span><span lang="en">Download v18.3.0</span></a><a href="https://github.com/jaeseongs95/veridger"><span lang="ko">GitHub 저장소</span><span lang="en">GitHub repository</span></a><button class="motion" id="motion" type="button" hidden></button></p>
+    <h1>AI 에이전트의 “다&nbsp;했습니다”, 정말 됐는지 확인하는 작업 장부</h1>
+    <p>Claude Code나 Codex가 일을 끝냈다고 하면, 다른 세션이나 사람이 근거를 보고 승인합니다. 누가 무엇을 왜 바꿨는지도 함께 남습니다.</p>
+    <p class="stack">Java 25 · Spring Boot · PostgreSQL · MCP · React</p>
+    <p class="get"><a class="cta" href="try/">체험하기</a><a href="https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0">v18.3.0 내려받기</a><a class="plain" href="https://github.com/jaeseongs95/veridger">GitHub</a><button class="motion" id="motion" type="button" hidden></button></p>
   </div>
-  <a class="peek" href="#demo"><img id="peek" width="1180" height="820" alt=""><span><span lang="ko">데모 눌러 보기</span><span lang="en">Try the demo</span></span></a>
-</div>
-<div class="wrap hold-demo">
-  <section class="demo" id="demo" aria-label="Demo">
-    <div class="steps" id="steps" role="group" aria-label="Tour"></div>
-    <div class="say">
-      <div aria-live="polite"><h2 id="say-title"></h2><p id="say-text"></p></div>
-      <div class="go"><span id="count"></span><button id="prev" type="button"><span lang="ko">이전</span><span lang="en">Back</span></button><button id="next" type="button"><span lang="ko">다음</span><span lang="en">Next</span></button></div>
-    </div>
-    <div class="stage" id="stage">
-      <div id="pane"></div>
-      <p class="wait" id="wait"><span lang="ko">데모 화면을 불러오는 중입니다.</span><span lang="en">Loading the demo.</span></p>
-      <div class="call" id="call" hidden>
-        <div><h3><span lang="ko">작업한 세션이 보낸 승인 요청</span><span lang="en">The approval that the working session sent</span></h3><pre id="asked"></pre></div>
-        <div><h3><span lang="ko">서버의 답</span><span lang="en">What the server answered</span></h3><pre id="answered"></pre></div>
-        <p><span lang="ko">제품 화면이 아니라, v18.3.0 서버를 실행해 주고받은 요청과 답을 그대로 옮긴 것입니다.</span><span lang="en">This is not a product screen. It is the request and the answer as exchanged with a running v18.3.0 server.</span></p>
-      </div>
-    </div>
-    <div class="under">
-      <p><span lang="ko">v18.3.0 관리 화면에 가상의 데이터를 넣은 데모입니다. 서버가 없어서 저장과 파일 내려받기는 되지 않습니다.</span><span lang="en">This is the v18.3.0 admin web with fictional data. There is no server behind it, so nothing is saved and files cannot be downloaded.</span></p>
-      <div class="size"><span lang="ko">데모 배치</span><span lang="en">Demo layout</span><div id="size" role="group" aria-label="Demo layout"></div></div>
-    </div>
-  </section>
+  <figure class="peek"><button type="button" aria-label="개요, 크게 보기"><img src="shots/overview-tablet-ko.webp" width="1180" height="820" fetchpriority="high" alt="Veridger 관리 웹의 개요 화면: 진행 중인 마일스톤과 완료 보고 뒤 아직 검증하지 않은 작업 1건"></button></figure>
 </div></div>
 
 <main>
-<section class="band" id="about"><div class="wrap part">
-  <h2><span lang="ko">에이전트의 “다 했습니다”를 확인된 일과 구분합니다</span><span lang="en">It keeps “I’m done” apart from work that was checked</span></h2>
-  <p class="lead"><span lang="ko">에이전트가 완료를 보고해도 장부의 상태는 ‘완료 보고’에 머뭅니다. 그 일에 참여하지 않은 다른 세션이나 소유자가 근거를 보고 승인해야 ‘검증됨’이 됩니다.</span><span lang="en">When an agent reports work as done, the ledger only says “Completed”. It becomes “Verified” after a session that took no part in the work, or the owner, looks at the evidence and approves it.</span></p>
-  <div class="facts">
-    <div><h3><span lang="ko">어디에 쓰나</span><span lang="en">What it is for</span></h3><p><span lang="ko">소프트웨어 개발뿐 아니라 글쓰기, 연구, 영상 제작, 운영처럼 일을 나눠 맡기고 확인해야 하는 곳에 씁니다. 데모도 항만의 비상 훈련 이야기입니다.</span><span lang="en">Any work that is handed out and has to be checked: software, writing, research, film production, operations. The demo is about an emergency drill in a harbor.</span></p></div>
-    <div><h3><span lang="ko">무엇으로 이루어졌나</span><span lang="en">What it consists of</span></h3><p><span lang="ko">에이전트가 쓰는 MCP 서버, 사람이 쓰는 관리 웹, 에이전트 PC에 설치하는 훅, 명령줄 도구, Linux와 Windows 설치기로 이루어진 자체 설치형 제품입니다.</span><span lang="en">A self-hosted product: an MCP server for agents, an admin web for people, a hook for the agent’s computer, command-line tools, and installers for Linux and Windows.</span></p></div>
-    <div><h3><span lang="ko">누가 만들었나</span><span lang="en">Who makes it</span></h3><p><span lang="ko">Jaeseong Song의 개인 프로젝트입니다. 2026년 11월 7일 1.0.0부터 12월 30일 18.3.0까지 64번 릴리스했습니다. 소스는 AGPL-3.0으로 공개되어 있습니다.</span><span lang="en">A personal project by Jaeseong Song, with 64 releases from 1.0.0 (November 7, 2026) to 18.3.0 (December 30, 2026). The source is public under AGPL-3.0.</span></p></div>
-  </div>
+<section class="band" id="problem"><div class="wrap part">
+  <h2>끝났다는 말과 정말 끝난 일은 다릅니다</h2>
+  <p class="lead">에이전트에게 일을 여러 개 맡기면 완료 보고가 금방 쌓입니다. 그 말이 맞는지 확인하는 일은 사람에게 남습니다.</p>
+  <ul class="cases">
+    <li><h3>“시험 다 통과했습니다.”</h3><p><b>말만 남으면</b><span>무엇을 어떻게 시험했는지 다시 물어야 합니다.</span></p><p class="with"><b>Veridger가 있으면</b><span>통과한 검증 기록이 없으면 완료를 보고할 수 없습니다.</span></p></li>
+    <li><h3>“제가 확인했습니다.”</h3><p><b>말만 남으면</b><span>일한 쪽이 자기 일을 확인한 셈입니다.</span></p><p class="with"><b>Veridger가 있으면</b><span>일한 세션의 승인은 서버가 거절합니다.</span></p></li>
+    <li><h3>“지난번에 그렇게 정했습니다.”</h3><p><b>말만 남으면</b><span>누가 왜 정했는지 찾기 어렵습니다.</span></p><p class="with"><b>Veridger가 있으면</b><span>누가 언제 무엇을 왜 바꿨는지 이력에서 찾습니다.</span></p></li>
+  </ul>
 </div></section>
 
+<section class="band soft" id="rules"><div class="wrap part">
+  <h2>서버가 대신 막아 주는 여섯 가지</h2>
+  <p class="lead">프롬프트에 적은 부탁은 건너뛸 수 있습니다. Veridger는 조건이 맞지 않는 요청을 서버에서 거절합니다.</p>
+  <ol class="names">
+    <li><a href="#rule-1"><b>1</b><span>자기 일을 스스로 승인하기</span></a></li>
+    <li><a href="#rule-2"><b>2</b><span>근거 없이 끝났다고 하기</span></a></li>
+    <li><a href="#rule-3"><b>3</b><span>허락받지 않은 일 하기</span></a></li>
+    <li><a href="#rule-4"><b>4</b><span>시험을 빠뜨리고 끝내기</span></a></li>
+    <li><a href="#rule-5"><b>5</b><span>규칙을 읽지 않고 일하기</span></a></li>
+    <li><a href="#rule-6"><b>6</b><span>기록을 몰래 고치기</span></a></li>
+  </ol>
+</div>
+<ul class="rules pairs" id="rule-list">
+  <li id="rule-1"><div class="wrap"><div><b class="no">1 / 6</b><h3>자기 일을 스스로 승인하기</h3><p>일한 세션이 승인을 요청하면 거절합니다. 참여하지 않은 세션이나 사람이 승인합니다.</p><small>세션 단위로 구분합니다. 같은 에이전트라도 새 세션이면 다른 검수자로 봅니다.</small></div><figure><button type="button" aria-label="검수, 크게 보기"><img src="shots/reviews-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 검수 화면: 다른 세션의 승인을 기다리는 일"></button></figure></div></li>
+  <li id="rule-2"><div class="wrap"><div><b class="no">2 / 6</b><h3>근거 없이 끝났다고 하기</h3><p>이슈와 작업은 통과한 검증 기록이 있어야 완료를 보고할 수 있습니다.</p><small>꼭 필요하면 사람이 사유를 남기고 넘길 수 있습니다.</small></div><figure><button type="button" aria-label="검증, 크게 보기"><img src="shots/verification-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 검증 화면: 무엇을 점검했고 결과가 어땠는지"></button></figure></div></li>
+  <li id="rule-3"><div class="wrap"><div><b class="no">3 / 6</b><h3>허락받지 않은 일 하기</h3><p>세션은 허락받은 프로젝트에서 허락받은 만큼만 읽고 씁니다.</p></div><figure><button type="button" aria-label="세션 권한, 크게 보기"><img src="shots/grants-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 세션 권한 화면: 세션마다 준 프로젝트 권한"></button></figure></div></li>
+  <li id="rule-4"><div class="wrap"><div><b class="no">4 / 6</b><h3>시험을 빠뜨리고 끝내기</h3><p>정해 둔 테스트 케이스가 실제 결과로 통과해야 일을 끝냅니다.</p><small>필요한 프로젝트에서 켭니다.</small></div><figure><button type="button" aria-label="테스트, 크게 보기"><img src="shots/tests-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 테스트 화면: 단위, 통합, 종단간, 수동 테스트 케이스"></button></figure></div></li>
+  <li id="rule-5"><div class="wrap"><div><b class="no">5 / 6</b><h3>규칙을 읽지 않고 일하기</h3><p>프로젝트 규칙의 최신판을 읽어야 일을 이어 갈 수 있습니다.</p><small>처음에는 알리기만 합니다. 막을지는 프로젝트마다 정합니다.</small></div><figure><button type="button" aria-label="작업 규칙, 크게 보기"><img src="shots/rules-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 작업 규칙 화면: 프로젝트의 규칙과 규칙마다의 강도"></button></figure></div></li>
+  <li id="rule-6"><div class="wrap"><div><b class="no">6 / 6</b><h3>기록을 몰래 고치기</h3><p>기록을 고치면 누가 무엇을 왜 고쳤는지 이력이 남습니다. 한번 남은 이력은 고치거나 지울 수 없습니다.</p></div><figure><button type="button" aria-label="이력, 크게 보기"><img src="shots/history-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 이력 화면: 작업을 만든 때부터 승인까지의 변경"></button></figure></div></li>
+</ul>
+</section>
+
 <section class="scene" id="screens"><div class="wrap part">
-  <h2><span lang="ko">같은 기록을 세 가지 배치로 봅니다</span><span lang="en">The same records in three layouts</span></h2>
-  <div class="kinds" id="kinds" role="tablist" aria-label="Layout"><button type="button" role="tab" id="tab-phone" aria-controls="panel-phone" data-d="phone"><span lang="ko">휴대전화</span><span lang="en">Phone</span></button><button type="button" role="tab" id="tab-tablet" aria-controls="panel-tablet" data-d="tablet"><span lang="ko">태블릿</span><span lang="en">Tablet</span></button><button type="button" role="tab" id="tab-desktop" aria-controls="panel-desktop" data-d="desktop"><span lang="ko">데스크톱</span><span lang="en">Desktop</span></button></div>
-  <figure role="tabpanel" id="panel-desktop" aria-labelledby="tab-desktop" hidden><figcaption><span lang="ko">메뉴 전체를 왼쪽에 펼쳐 둡니다.</span><span lang="en">The whole menu stays open on the left.</span></figcaption><button type="button"><img id="art-desktop" width="1366" height="768" alt=""></button></figure>
-  <figure role="tabpanel" id="panel-tablet" aria-labelledby="tab-tablet" hidden><figcaption><span lang="ko">메뉴를 아이콘 줄로 줄이고 기록에 자리를 더 줍니다.</span><span lang="en">The menu becomes a strip of icons, and the records get the space.</span></figcaption><button type="button"><img id="art-tablet" width="1180" height="820" alt=""></button></figure>
-  <figure role="tabpanel" id="panel-phone" aria-labelledby="tab-phone" hidden><figcaption><span lang="ko">메뉴는 아래로 내려가고 표는 카드가 됩니다.</span><span lang="en">The menu moves to the bottom, and tables become cards.</span></figcaption><button type="button"><img id="art-phone" width="390" height="844" alt=""></button></figure>
+  <h2>어느 기기에서나 같은 기록을 봅니다</h2>
+  <div class="kinds" id="kinds" role="tablist" aria-label="배치"><button type="button" role="tab" id="tab-phone" aria-controls="panel-phone" data-d="phone">휴대전화</button><button type="button" role="tab" id="tab-tablet" aria-controls="panel-tablet" data-d="tablet">태블릿</button><button type="button" role="tab" id="tab-desktop" aria-controls="panel-desktop" data-d="desktop">데스크톱</button></div>
+  <figure role="tabpanel" id="panel-desktop" aria-labelledby="tab-desktop" hidden><figcaption>메뉴 전체를 펼쳐 둡니다.</figcaption><button type="button" aria-label="데스크톱 배치, 크게 보기"><img src="shots/overview-desktop-ko.webp" width="1366" height="768" loading="lazy" alt="Veridger 관리 웹의 개요 화면, 데스크톱 배치"></button></figure>
+  <figure role="tabpanel" id="panel-tablet" aria-labelledby="tab-tablet" hidden><figcaption>메뉴를 아이콘으로 줄이고 기록을 넓게 보여 줍니다.</figcaption><button type="button" aria-label="태블릿 배치, 크게 보기"><img src="shots/overview-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 개요 화면, 태블릿 배치"></button></figure>
+  <figure role="tabpanel" id="panel-phone" aria-labelledby="tab-phone" hidden><figcaption>메뉴는 아래로 내려가고 표는 카드가 됩니다.</figcaption><button type="button" aria-label="휴대전화 배치, 크게 보기"><img src="shots/overview-phone-ko.webp" width="390" height="844" loading="lazy" alt="Veridger 관리 웹의 개요 화면, 휴대전화 배치"></button></figure>
 </div></section>
 
 <section class="band soft" id="all" data-of="screens"><div class="wrap part">
-  <h2><span lang="ko">관리 화면 둘러보기</span><span lang="en">A look around the admin web</span></h2>
-  <p class="lead"><span lang="ko">개요부터 세션 권한까지 v18.3.0의 주요 화면입니다. 데이터는 가상입니다. 화면을 누르면 크게 볼 수 있습니다.</span><span lang="en">The main screens of v18.3.0, from the overview to session grants, with fictional data. Press one to enlarge it.</span></p>
-  <div class="pick" id="pick" role="group" aria-label="Layout"></div>
-  <div class="shots" id="shots"></div>
+  <h2>남은 일과 그 이유를 한곳에서 봅니다</h2>
+  <p class="lead">화면 속 데이터는 예시입니다. 누르면 크게 볼 수 있습니다.</p>
+  <div class="pick" id="pick" role="group" aria-label="배치"><button type="button" data-d="phone">휴대전화</button><button type="button" data-d="tablet">태블릿</button><button type="button" data-d="desktop">데스크톱</button></div>
+  <div class="shots" id="shots"><div class="reel" tabindex="0">
+    <figure class="tablet" data-id="overview"><button type="button" aria-label="개요, 크게 보기"><img src="shots/overview-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 개요 화면: 진행 중인 마일스톤과 지금 처리할 일"></button><figcaption><b>개요</b> <span>지금 처리할 일부터 보여 줍니다</span></figcaption></figure>
+    <figure class="tablet" data-id="milestone"><button type="button" aria-label="마일스톤, 크게 보기"><img src="shots/milestone-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 마일스톤 화면: 릴리스까지 남은 이슈, 작업, 명세"></button><figcaption><b>마일스톤</b> <span>릴리스까지 남은 일을 셉니다</span></figcaption></figure>
+    <figure class="tablet" data-id="issue"><button type="button" aria-label="이슈, 크게 보기"><img src="shots/issue-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 이슈 화면: 언제 어디서 관찰했는지 모은 사례"></button><figcaption><b>이슈</b> <span>같은 문제가 언제 어디서 또 나왔는지 모읍니다</span></figcaption></figure>
+    <figure class="tablet" data-id="task"><button type="button" aria-label="작업, 크게 보기"><img src="shots/task-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 작업 화면: 완료 보고에 붙은 산출물"></button><figcaption><b>작업</b> <span>완료 보고에 붙은 결과물을 봅니다</span></figcaption></figure>
+    <figure class="tablet" data-id="tests"><button type="button" aria-label="테스트, 크게 보기"><img src="shots/tests-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 테스트 화면: 단위, 통합, 종단간, 수동 테스트 케이스"></button><figcaption><b>테스트</b> <span>단위 시험부터 수동 확인까지 한 목록에 둡니다</span></figcaption></figure>
+    <figure class="tablet" data-id="verification"><button type="button" aria-label="검증, 크게 보기"><img src="shots/verification-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 검증 화면: 무엇을 점검했고 결과가 어땠는지"></button><figcaption><b>검증</b> <span>무엇을 점검했고 결과가 어땠는지 봅니다</span></figcaption></figure>
+    <figure class="tablet" data-id="reviews"><button type="button" aria-label="검수, 크게 보기"><img src="shots/reviews-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 검수 화면: 다른 세션의 승인을 기다리는 일"></button><figcaption><b>검수</b> <span>승인을 기다리는 일을 모읍니다</span></figcaption></figure>
+    <figure class="tablet" data-id="history"><button type="button" aria-label="이력, 크게 보기"><img src="shots/history-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 이력 화면: 작업을 만든 때부터 승인까지의 변경"></button><figcaption><b>이력</b> <span>작업이 생긴 때부터 승인까지 따라갑니다</span></figcaption></figure>
+    <figure class="tablet" data-id="adr"><button type="button" aria-label="결정 기록, 크게 보기"><img src="shots/adr-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 결정 기록 화면: 이전 결정을 대체한 관계"></button><figcaption><b>결정 기록</b> <span>지난 결정과 그것을 대신한 결정을 잇습니다</span></figcaption></figure>
+    <figure class="tablet" data-id="grants"><button type="button" aria-label="세션 권한, 크게 보기"><img src="shots/grants-tablet-ko.webp" width="1180" height="820" loading="lazy" alt="Veridger 관리 웹의 세션 권한 화면: 세션마다 준 프로젝트 권한"></button><figcaption><b>세션 권한</b> <span>세션마다 허락한 범위를 봅니다</span></figcaption></figure>
+  </div></div>
 </div></section>
 
-<section class="band" id="rules"><div class="wrap part">
-  <h2><span lang="ko">부탁이 아니라 서버가 지키는 여섯 가지</span><span lang="en">Six things the server enforces</span></h2>
-  <p class="lead"><span lang="ko">프롬프트에 적은 규칙은 에이전트가 건너뛸 수 있습니다. Veridger는 조건이 맞지 않는 요청을 거절합니다. 여섯 가지 모두 설치한 제품을 띄워 확인하는 시험이 있습니다.</span><span lang="en">An agent can skip a rule that only stands in a prompt. Veridger refuses the request instead. Each of the six has a test that runs against the installed product.</span></p>
-  <ol class="names" id="names"></ol>
-  <p class="lead"><a href="https://github.com/jaeseongs95/veridger/tree/v18.3.0/ledger-system-test/src/systemTest/java/org/veridger/system/purpose"><span lang="ko">여섯 가지를 확인하는 시험 코드</span><span lang="en">The tests for these six</span></a></p>
-</div>
-<ul class="rules pairs" id="rule-list"></ul>
-</section>
-
-<section class="band soft" id="design"><div class="wrap part">
-  <h2><span lang="ko">에이전트와 사람은 서로 다른 문으로 들어옵니다</span><span lang="en">Agents and people come in through different doors</span></h2>
-  <p class="lead"><span lang="ko">MCP 서버와 관리 웹은 별도 서비스입니다. 두 서비스 모두 기본으로 자기 컴퓨터에서 온 접속만 받습니다.</span><span lang="en">The MCP server and the admin web are separate services. By default both accept connections from their own computer only.</span></p>
-  <div class="flow">
-    <div class="col">
-      <div class="box"><h3><span lang="ko">에이전트</span><span lang="en">Agents</span></h3><p><span lang="ko">Claude Code, Codex, Antigravity는 훅으로 연결합니다. 다른 MCP 클라이언트는 OAuth로 연결하며, OAuth는 켜기 전까지 꺼져 있습니다.</span><span lang="en">Claude Code, Codex and Antigravity connect through a hook. Other MCP clients use OAuth, which is off until you turn it on.</span></p></div>
-      <div class="box"><h3><span lang="ko">소유자</span><span lang="en">Owner</span></h3><p><span lang="ko">프로젝트를 만들고, 세션마다 권한을 줍니다.</span><span lang="en">Creates projects and grants each session its permissions.</span></p></div>
-    </div>
-    <div class="arrow"><span data-m><span lang="ko">서명한 호출</span><span lang="en">signed calls</span></span><span data-m><span lang="ko">브라우저</span><span lang="en">browser</span></span></div>
-    <div class="col">
-      <div class="box main"><h3><span lang="ko">MCP 서버</span><span lang="en">MCP server</span></h3><p><span lang="ko">도구 48개. 누가 불렀는지, 권한이 있는지, 조건이 맞는지 차례로 확인합니다.</span><span lang="en">48 tools. Checks who is calling, what they may do, and whether the conditions are met.</span></p></div>
-      <div class="box main"><h3><span lang="ko">관리 웹</span><span lang="en">Admin web</span></h3><p><span lang="ko">휴대전화, 태블릿, 데스크톱 배치. 한국어와 영어.</span><span lang="en">Layouts for phone, tablet and desktop, in Korean and English.</span></p></div>
-    </div>
-    <div class="arrow"><span data-m><span lang="ko">한 트랜잭션</span><span lang="en">one transaction</span></span></div>
-    <div class="col">
-      <div class="box"><h3>PostgreSQL 18</h3><p><span lang="ko">장부와 이력. 변경, 이력, 처리 기록이 함께 저장되거나 함께 취소됩니다.</span><span lang="en">The ledger and its history. A change, its history and its receipt are saved together or not at all.</span></p></div>
-      <div class="box"><h3><span lang="ko">첨부 보관소</span><span lang="en">Attachment store</span></h3><p><span lang="ko">데이터베이스 밖에 AES-256-GCM으로 암호화해 둡니다.</span><span lang="en">Outside the database, encrypted with AES-256-GCM.</span></p></div>
-    </div>
-  </div>
-</div>
-<div class="wrap part">
-  <ul class="two">
-    <li><b><span lang="ko">호출한 세션을 서명으로 확인합니다</span><span lang="en">A signature shows which session is calling</span></b><span><span lang="ko">훅이 호출마다 Ed25519로 서명합니다. 서명은 세션, 도구, 인자, 시각에 묶여 있어 다른 호출에 옮겨 쓸 수 없습니다.</span><span lang="en">The hook signs every call with Ed25519. The signature is bound to the session, tool, arguments and time, so it does not fit another call.</span></span></li>
-    <li><b><span lang="ko">같은 요청을 다시 보내도 한 번만 기록합니다</span><span lang="en">Sending a request twice records it once</span></b><span><span lang="ko">쓰기 요청마다 작업 키가 있습니다. 답을 못 받아 다시 보내면 저장된 답을 돌려줍니다.</span><span lang="en">Every write carries an operation key. If the answer was lost, the retry gets the stored answer.</span></span></li>
-    <li><b><span lang="ko">먼저 바뀐 기록을 덮어쓰지 않습니다</span><span lang="en">A newer change is not overwritten</span></b><span><span lang="ko">상태를 바꾸는 요청은 자신이 본 버전을 함께 보냅니다. 그 사이 바뀌었으면 거절됩니다.</span><span lang="en">A state change names the version it has seen, and is refused if the record has moved on.</span></span></li>
-    <li><b><span lang="ko">모듈 경계를 시험으로 지킵니다</span><span lang="en">Tests hold the module boundaries</span></b><span><span lang="ko">Java 25와 Spring Boot로 만든 다중 모듈 프로젝트입니다. 모듈 사이의 의존과 SQL, 트랜잭션 경계를 구조 시험이 검사합니다.</span><span lang="en">A multi-module project in Java 25 and Spring Boot. Architecture tests check dependencies between modules and the SQL and transaction boundaries.</span></span></li>
+<section class="band" id="design"><div class="wrap part">
+  <h2>이렇게 막으려고 고른 설계 네 가지</h2>
+  <ul class="choices">
+    <li><h3>일하는 권한과 승인하는 권한을 나눴습니다</h3><dl><dt>문제</dt><dd>일한 쪽이 승인까지 하면 완료 보고가 곧 승인이 됩니다.</dd><dt>선택</dt><dd>승인 권한은 사람이 따로 줍니다. 권한이 있어도 자기가 참여한 일은 승인할 수 없습니다.</dd><dt>대신</dt><dd>검수할 세션이 따로 필요해 시간과 비용이 더 듭니다.</dd></dl></li>
+    <li><h3>누가 한 일인지 에이전트의 말로 정하지 않습니다</h3><dl><dt>문제</dt><dd>이름을 스스로 적게 하면 다른 세션인 척 자기 일을 승인할 수 있습니다.</dd><dt>선택</dt><dd>에이전트의 PC에 설치한 훅이 호출마다 세션 이름을 넣어 서명하고, 서버가 그 서명을 확인합니다.</dd><dt>대신</dt><dd>에이전트를 쓰는 PC마다 훅을 설치하고 키를 등록해야 합니다.</dd></dl></li>
+    <li><h3>검수 중에 내용이 바뀌면 승인되지 않습니다</h3><dl><dt>문제</dt><dd>검수하는 사이 내용이 바뀌면 보지 않은 내용을 승인하게 됩니다.</dd><dt>선택</dt><dd>승인할 때 자기가 읽은 판 번호를 함께 보냅니다. 그 뒤에 내용이나 산출물이 바뀌었으면 거절합니다.</dd><dt>대신</dt><dd>거절되면 바뀐 내용을 다시 읽고 판단해야 합니다.</dd></dl></li>
+    <li><h3>이력은 서버도 고칠 수 없게 했습니다</h3><dl><dt>문제</dt><dd>서버에 결함이 있으면 이력까지 바뀔 수 있습니다.</dd><dt>선택</dt><dd>서버가 쓰는 DB 계정에 이력을 고치거나 지우는 권한을 아예 주지 않습니다.</dd><dt>대신</dt><dd>잘못 적은 이력도 지울 수 없어, 정정 기록을 덧붙입니다.</dd></dl></li>
   </ul>
-  <p class="lead"><a data-doc="architecture"><span lang="ko">아키텍처 문서</span><span lang="en">Architecture</span></a> · <a data-doc="mcp"><span lang="ko">MCP 도구 설명</span><span lang="en">MCP reference</span></a></p>
-</div></section>
-
-<section class="band" id="making"><div class="wrap part">
-  <h2><span lang="ko">AI와 함께 만들었고, 만드는 과정에도 같은 원칙을 두었습니다</span><span lang="en">Built with AI, under the same principle</span></h2>
-  <blockquote><span lang="ko">“만든 쪽은 자기가 놓친 것을 의심하지 못하고, 기록이 있다는 것은 그 내용이 사실이라는 증거가 아니다.”</span><span lang="en">“The side that made it cannot suspect what it missed itself, and the existence of a record is not evidence that its content is true.”</span></blockquote>
-  <p><a data-doc="independent-review"><span lang="ko">저장소의 독립 검수 안내서</span><span lang="en">Independent review guide in the repository</span></a></p>
-  <p class="lead"><span lang="ko">릴리스하려면 만든 세션이 아닌 쪽의 독립 검수를 먼저 통과해야 합니다. 운영 배포나 스키마 변경처럼 위험이 큰 작업은 시작하기 전에 장부에 등록합니다. 병합과 릴리스는 사람이 정합니다.</span><span lang="en">A release first has to pass a review by somebody other than the session that made it. High-risk work, such as a production deployment or a schema migration, is registered in the ledger before it starts. A person decides on merges and releases.</span></p>
-  <p class="lead"><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/AGENTS.md"><span lang="ko">저장소의 작업 지침 (AGENTS.md)</span><span lang="en">Rules for agents in the repository (AGENTS.md, in Korean)</span></a></p>
 </div>
 <div class="wrap part">
-  <ol class="time">
-    <li><time datetime="2026-11-07">2026-11-07</time><h3>1.0.0</h3><p><span lang="ko">pg-ledger-mcp라는 이름으로 시작했습니다. 규칙을 PostgreSQL 함수와 트리거에 둔 장부였습니다.</span><span lang="en">Started as pg-ledger-mcp, a ledger with its rules in PostgreSQL functions and triggers.</span></p></li>
-    <li><time datetime="2026-11-25">2026-11-25</time><h3>2.0.0</h3><p><span lang="ko">Java 25와 Spring Boot로 다시 만들었습니다. 어느 분야에나 쓰는 장부가 되었고 관리 웹이 패스키를 쓰기 시작했습니다.</span><span lang="en">Rewritten in Java 25 and Spring Boot, as a ledger for any field, with passkeys in the admin web.</span></p></li>
-    <li><time datetime="2026-12-30">2026-12-30</time><h3>18.3.0</h3><p><span lang="ko">기기마다 다른 배치, 탭으로 나눈 기록 화면, 어디서나 여는 통합 검색(Ctrl+K)이 들어갔습니다. 위 데모가 이 버전입니다.</span><span lang="en">A layout for each device, records split into tabs, and one search from anywhere (Ctrl+K). The demo above is this version.</span></p></li>
-  </ol>
-  <div class="two">
-    <div><h3><span lang="ko">릴리스하려면 통과해야 하는 것</span><span lang="en">What a release has to pass</span></h3><ul style="margin-top:12px">
-      <li><span lang="ko">여섯 가지 목적마다, 설치한 제품을 처음부터 끝까지 돌리는 시험</span><span lang="en">An end-to-end test on the installed product for each of the six purposes</span></li>
-      <li><span lang="ko">PostgreSQL 18을 쓰는 Ubuntu와 Windows에서의 자동 시험</span><span lang="en">Automated tests on Ubuntu and Windows with PostgreSQL 18</span></li>
-      <li><span lang="ko">SonarQube 기준: 중복 1% 미만, 미해결 보안·신뢰성·유지관리성 이슈 0건</span><span lang="en">SonarQube: under 1% duplication, no open security, reliability or maintainability issue</span></li>
-    </ul></div>
-    <div><h3><span lang="ko">커버리지만으로 릴리스하지 않습니다</span><span lang="en">Coverage alone does not make a release</span></h3><p style="margin-top:12px;color:var(--muted)"><span lang="ko">커버리지 80%는 최저선일 뿐, 릴리스해도 된다는 근거로 쓰지 않습니다. 목적마다 시험이 하나라도 없으면 빌드가 실패합니다. 릴리스 파일에는 서명이 붙고, 내려받은 릴리스를 설치할 때의 서명 확인은 끌 수 없습니다.</span><span lang="en">80% coverage is the floor and never the argument for a release. The build fails if a purpose has no test. Release files are signed, and the signature check of a downloaded release cannot be turned off.</span></p></div>
+  <h3 class="title">에이전트와 사람이 따로 들어와 같은 규칙을 거칩니다</h3>
+  <div class="flow" role="group" aria-label="구조 그림: 에이전트의 서명한 호출은 MCP 서버로, 사람은 브라우저로 관리 웹에 들어옵니다. 두 서버는 같은 공통 규칙을 거칩니다. 기록과 이력은 PostgreSQL에, 증거 파일은 첨부 보관소에 저장합니다.">
+    <div class="f-agent box"><h3>에이전트</h3><p>Claude Code, Codex, Antigravity</p></div>
+    <span class="to f-signed">서명한 호출</span>
+    <div class="f-mcp box"><h3>MCP 서버</h3><p>서명과 허락받은 범위를 확인합니다.</p></div>
+    <span class="to f-in1" aria-hidden="true"></span>
+    <div class="f-person box"><h3>사람</h3><p>프로젝트를 만들고, 권한을 주고, 승인합니다.</p></div>
+    <span class="to f-browser">브라우저</span>
+    <div class="f-web box"><h3>관리 웹</h3><p>로그인한 사람인지 확인합니다.</p></div>
+    <span class="to f-in2" aria-hidden="true"></span>
+    <div class="f-rule box main"><h3>공통 규칙</h3><p>바꿔도 되는 상태인지 검사하고, 기록과 이력을 함께 저장합니다. 하나라도 실패하면 둘 다 취소합니다.</p></div>
+    <span class="to f-out1" aria-hidden="true"></span>
+    <div class="f-db box"><h3>PostgreSQL</h3><p>기록과 이력</p></div>
+    <span class="to f-out2" aria-hidden="true"></span>
+    <div class="f-files box"><h3>첨부 보관소</h3><p>증거 파일을 암호화해 데이터베이스 밖에 둡니다.</p></div>
   </div>
 </div></section>
 
-<section class="band soft" id="start"><div class="wrap part">
-  <h2><span lang="ko">설치하고, 연결하고, 운영하기</span><span lang="en">Install it, connect agents, run it</span></h2>
-  <p class="lead"><span lang="ko">Java 25, PostgreSQL 18 이상, PostgreSQL JDBC 드라이버가 필요합니다. Windows에는 WinSW 2.12.0도 필요합니다. 설치한 다음 관리 웹에서 프로젝트를 만들고, 에이전트를 연결하고, 세션에 권한을 줍니다.</span><span lang="en">You need Java 25, PostgreSQL 18 or later and the PostgreSQL JDBC driver. Windows also needs WinSW 2.12.0. After installing, create a project in the admin web, connect an agent and grant its session permissions.</span></p>
-  <p class="get"><a href="https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0"><span lang="ko">v18.3.0 릴리스 파일</span><span lang="en">Files of release v18.3.0</span></a></p>
-  <div class="docs" id="docs"></div>
-</div>
-<div class="wrap part">
-  <ul class="two">
-    <li><b><span lang="ko">브라우저</span><span lang="en">Browser</span></b><span lang="ko">관리 웹은 Chrome 111, Safari 16.4, Firefox 128 이상에서 열리고 JavaScript가 필요합니다.</span><span lang="en">The admin web needs Chrome 111, Safari 16.4 or Firefox 128, or later, with JavaScript.</span></li>
-    <li><b><span lang="ko">버그와 제안</span><span lang="en">Bugs and suggestions</span></b><span lang="ko"><a href="https://github.com/jaeseongs95/veridger/issues">GitHub Issues</a>에 남겨 주세요. 최신 릴리스에서 먼저 확인해 주세요.</span><span lang="en">Use <a href="https://github.com/jaeseongs95/veridger/issues">GitHub Issues</a>. Please check the latest release first.</span></li>
-    <li><b><span lang="ko">보안 취약점</span><span lang="en">Security</span></b><span lang="ko">공개 이슈에 쓰지 말고 <a href="https://github.com/jaeseongs95/veridger/security/advisories/new">비공개 제보</a>로 알려 주세요.</span><span lang="en">Do not open a public issue. Send a <a href="https://github.com/jaeseongs95/veridger/security/advisories/new">private report</a>.</span></li>
-    <li><b><span lang="ko">코드 기여</span><span lang="en">Code</span></b><span lang="ko">외부 Pull Request는 받지 않습니다. 이유는 <a data-file="CONTRIBUTING">기여 정책</a>에 있습니다.</span><span lang="en">Outside pull requests are not accepted. The <a data-file="CONTRIBUTING">contribution policy</a> says why.</span></li>
+<section class="band soft" id="making"><div class="wrap part">
+  <h2>Veridger도 Veridger로 검수하며 만듭니다</h2>
+  <p class="lead">코드는 AI 에이전트와 함께 씁니다. 그래서 “다&nbsp;됐습니다”라는 말을 그대로 믿지 않습니다.</p>
+  <ol class="path">
+    <li><b>1</b><h3>만든다</h3><p>에이전트가 고치고, 같은 결함을 다시 잡아낼 시험을 함께 넣습니다.</p></li>
+    <li><b>2</b><h3>의심한다</h3><p>작업하지 않은 AI가 직접 실행해 보고, 피해 갈 길이 있는지 찾습니다.</p></li>
+    <li><b>3</b><h3>돌려보낸다</h3><p>찾은 결함은 장부에 남고, 고친 뒤 다른 세션이 승인해야 ‘검증됨’이 됩니다.</p></li>
+    <li><b>4</b><h3>사람이 정한다</h3><p>합칠지, 공개할지는 AI가 정하지 않습니다. 승인을 기다리지 않고 공개하기로 했다면 그 결정도 장부에 남깁니다.</p></li>
+  </ol>
+  <div class="proof"><h3>통과한 시험의 수를 믿지 않습니다</h3><p>설치한 제품에서 자기 일을 스스로 승인하거나 허락받지 않은 일을 해 보고, 정말 막히는지 확인합니다. 이 여섯 가지 중 하나라도 시험이 없으면 빌드가 실패합니다.</p><p><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/independent-review.ko.md">실제로 쓰는 검수 지침 보기</a></p></div>
+</div></section>
+
+<section class="band close" id="start"><div class="wrap part">
+  <h2>직접 설치해 쓰세요</h2>
+  <p class="lead">한 사람이 자기 컴퓨터나 서버에 설치해 쓰는 개인판입니다. Linux와 Windows에서 돌아가고, Java 25와 PostgreSQL 18 이상이 필요합니다.</p>
+  <p class="get"><a href="https://github.com/jaeseongs95/veridger/releases/tag/v18.3.0">v18.3.0 내려받기</a></p>
+  <ul class="docs">
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/installation.ko.md#linux-%EC%84%9C%EB%B2%84">Linux에 설치</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/installation.ko.md#windows-%EA%B0%9C%EC%9D%B8-pc-%EB%98%90%EB%8A%94-%EC%84%9C%EB%B2%84">Windows에 설치</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/client-hooks.ko.md#%EC%83%81%EC%A3%BC-%ED%94%84%EB%A1%9C%EA%B7%B8%EB%9E%A8%EC%9D%84-%EA%B1%B0%EC%B3%90-%EC%97%B0%EA%B2%B0">에이전트 연결</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/user-guide.ko.md">사용자 가이드</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/architecture.ko.md">아키텍처</a></li>
+    <li><a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/docs/mcp.ko.md">MCP 도구 설명</a></li>
   </ul>
 </div></section>
 </main>
 
-<section class="band close" id="limits"><div class="wrap part">
-  <h2><span lang="ko">Veridger가 하지 못하는 것</span><span lang="en">What Veridger cannot do</span></h2>
-  <p class="lead"><span lang="ko">쓰기 전에 알아 두면 좋은 한계입니다.</span><span lang="en">Limits worth knowing before you use it.</span></p>
-  <ul class="two">
-    <li><b><span lang="ko">기록이 사실인지는 모릅니다</span><span lang="en">It cannot tell whether a record is true</span></b><span><span lang="ko">서버는 기록된 것만 압니다. 같은 에이전트가 새 세션을 열면 독립된 검수자로 봅니다.</span><span lang="en">The server knows only what was recorded. A new session of the same agent counts as an independent reviewer.</span></span></li>
-    <li><b><span lang="ko">같은 계정의 다른 프로그램까지 막지는 않습니다</span><span lang="en">It does not stop other programs of the same account</span></b><span><span lang="ko">서명 키는 다른 PC에서의 위조를 막습니다. 키 파일을 읽을 수 있는 같은 계정의 다른 프로그램은 막지 못합니다.</span><span lang="en">The signing key stops forgery from another computer. It does not stop another program of the same account that can read the key file.</span></span></li>
-    <li><b><span lang="ko">혼자 쓰는 개인판입니다</span><span lang="en">This is the edition for one person</span></b><span><span lang="ko">소유자는 한 명입니다. 외부에 열려면 HTTPS와 프록시를 직접 준비해야 합니다.</span><span lang="en">There is one owner. To open it to a network, you provide HTTPS and the proxy yourself.</span></span></li>
-    <li><b><span lang="ko">설치 환경이 정해져 있습니다</span><span lang="en">It runs on a set of platforms</span></b><span><span lang="ko">서버는 Linux와 Windows에서 돌고 macOS는 지원하지 않습니다. 데이터베이스는 PostgreSQL만 지원하며 이전 버전으로 되돌릴 수 없습니다.</span><span lang="en">The server runs on Linux and Windows, not on macOS. PostgreSQL is the only database, and there is no downgrade.</span></span></li>
-  </ul>
-</div></section>
-
 <footer><div class="wrap">
-  <p>© 2026 Jaeseong Song. <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE">AGPL-3.0-or-later</a> · <a id="terms"><span lang="ko">추가 조건과 상용 라이선스</span><span lang="en">Additional terms and commercial license</span></a> · <a href="https://github.com/jaeseongs95/veridger/tree/v18.3.0"><span lang="ko">v18.3.0 소스</span><span lang="en">Source of v18.3.0</span></a> · <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/THIRD_PARTY_NOTICES.md"><span lang="ko">서드파티 고지</span><span lang="en">Third-party notices</span></a></p>
-  <p><span lang="ko">데모는 v18.3.0 릴리스의 관리 웹 파일을 파일 경로만 바꿔 사용합니다. 서버 대신 실제로 실행한 v18.3.0에서 받아 둔 응답을 보여 줍니다. 사람, 조직, 세션 이름과 기록의 날짜, 시각은 모두 지어낸 것입니다.</span><span lang="en">The demo uses the admin web files of the v18.3.0 release with only the file paths changed. In place of a server it shows responses recorded from a running v18.3.0. All people, organizations and session names, and the dates and times of the records, are made up.</span></p>
+  <p>© 2026 Jaeseong Song. <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/LICENSE">AGPL-3.0-or-later</a> · <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/ADDITIONAL-TERMS.ko.md">추가 조건과 상용 라이선스</a> · <a href="https://github.com/jaeseongs95/veridger/tree/v18.3.0">소스</a> · <a href="https://github.com/jaeseongs95/veridger/blob/v18.3.0/THIRD_PARTY_NOTICES.md">서드파티 고지</a></p>
 </div></footer>
 
 <div class="teeth" id="teeth" aria-hidden="true" hidden></div>
-<nav class="tabs" aria-label="Sections">
-  <a href="#demo"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span lang="ko">데모</span><span lang="en">Demo</span></a>
-  <a href="#screens"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span lang="ko">화면</span><span lang="en">Screens</span></a>
-  <a href="#rules"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span lang="ko">원칙</span><span lang="en">Rules</span></a>
-  <a href="#making"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span lang="ko">과정</span><span lang="en">Making</span></a>
-  <a href="#start"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 20h14"/></svg><span lang="ko">설치</span><span lang="en">Install</span></a>
+<nav class="tabs" aria-label="구역">
+  <a href="#hero"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500V14h5v6.500"/></svg><span>소개</span></a>
+  <a href="#rules"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>기능</span></a>
+  <a href="#screens"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>화면</span></a>
+  <a href="#design"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="4" width="7" height="6" rx="1.5"/><rect x="8.5" y="15" width="7" height="6" rx="1.5"/><path d="M6.500 10v2.500h11V10M12 12.500V15"/></svg><span>설계</span></a>
+  <a href="#start"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 20h14"/></svg><span>시작</span></a>
 </nav>
-<dialog id="large" aria-label="Capture"><button id="shut" type="button"><span lang="ko">닫기</span><span lang="en">Close</span></button><div><img id="large-img" alt=""></div></dialog>
-<script src="page.js"></script>
+<dialog id="large" aria-label="크게 본 화면"><button id="shut" type="button">닫기</button><div><img id="large-img" alt=""></div></dialog>
+<script src="page.js?v=9e7278e4"></script>
 </body>
 </html>

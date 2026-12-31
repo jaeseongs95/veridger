@@ -1,0 +1,19 @@
+/* The colours are the ones of the Veridger admin web (styles.css, v18.3.0); the band takes the indigo of its logo. */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#0d0d0f);--soft:light-dark(#f4f4f5,#151518);--line:light-dark(#e4e4e7,#2a2a30);--ink:light-dark(#18181b,#ededf0);--muted:light-dark(#5d5d66,#a3a3ad);
+--accent:light-dark(#2456d6,#8fb0ff);--good:light-dark(#11703f,#63d297);--bad:light-dark(#b4232a,#ff9191);
+--band:light-dark(#3e4cb8,#232b6e);--band-2:light-dark(#333f9e,#1a2058);--on:#fff;--on-2:light-dark(#e3e6fb,#c9cff5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Pretendard Variable",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;overflow-x:clip}
+h1,h2,h3,p,ul,ol,dl,dd,pre,figure{margin:0;padding:0}ul,ol{list-style:none}
+h1{font-size:clamp(30px,3.7vw,46px);line-height:1.2;font-weight:750;letter-spacing:-.02em;max-width:24em;text-wrap:balance}
+h2{font-size:clamp(26px,3.2vw,38px);line-height:1.2;font-weight:720;letter-spacing:-.018em;text-wrap:balance}
+h3{font-size:18px;line-height:1.4;font-weight:680}
+a{color:var(--accent);text-underline-offset:3px}a:focus-visible,button:focus-visible,summary:focus-visible,iframe:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+code,pre{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,"Pretendard Variable",monospace;font-size:.88em}code{overflow-wrap:anywhere}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+.lang{display:flex}.lang>*{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;text-decoration:none}.lang a{opacity:.78}.lang a:hover{text-decoration:underline}.lang [aria-current]{font-weight:700;text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
+/* On a phone only the other language shows */
+[data-device=phone] .lang [aria-current]{display:none}[data-device=phone] .lang a{opacity:1;padding-inline:8px;font-size:15px}
