@@ -376,7 +376,7 @@ public final class HostUpdateApplyService {
                         copy.copy(stagedPin, jar);
                     } catch (FileSystemException missingOrUnsafe) {
                         copy.rethrowWriteFailure();
-                        throw new IOException("Missing, oversized, or unsafe staged jar: " + jar, missingOrUnsafe);
+                        throw new IOException("Missing or unsafe staged jar: " + jar, missingOrUnsafe);
                     }
                     String digest = copy.digest();
                     checksumVerifier.verifyDigest(jar, digest, manifestHash);

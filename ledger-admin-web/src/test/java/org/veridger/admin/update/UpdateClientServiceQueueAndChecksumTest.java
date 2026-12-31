@@ -15,7 +15,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -37,7 +36,6 @@ import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.ReleaseDownloadException;
-import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.TestSshSignatures;
@@ -234,7 +232,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // HTTP API base permits HTTPS downloads too and writes to file via downloadToFile
         Path downloadedFile = dir.resolve("downloaded.jar");
-        plainClient.downloadToFile(URI.create("https://127.0.0.1/file.jar"), downloadedFile, 128);
+        plainClient.downloadToFile(URI.create("https://127.0.0.1/file.jar"), downloadedFile);
         assertThat(downloadedFile).hasBinaryContent(payload);
 
         // HTTPS API base allows default port (-1) and explicit 443, and names a transport failure
@@ -492,38 +490,6 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(service.inspect().canApply()).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8386")
-    @Test
-    @DisplayName("Each server jar is downloaded with the size limit that the host updater installs by")
-    void theJarsAreDownloadedUpToTheServerJarLimit(@TempDir Path dir) {
-        URI base = URI.create("https://api.github.com/dl/");
-        ReleaseClient files = new StubReleaseClient(fullRelease440(base),
-                signedDownloads(base, sums440("# veridger-required-schema V12")));
-        List<Long> limits = new ArrayList<>();
-        ReleaseClient recording = new ReleaseClient() {
-            @Override
-            public ReleaseInfo fetchLatest() throws IOException {
-                return files.fetchLatest();
-            }
-
-            @Override
-            public byte[] downloadBytes(URI url, long maxBytes) throws IOException {
-                return files.downloadBytes(url, maxBytes);
-            }
-
-            @Override
-            public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
-                limits.add(maxBytes);
-                files.downloadToFile(url, target, maxBytes);
-            }
-        };
-
-        assertThat(service(props(true, "https://api.github.com", dir, "4.3.0", null), recording,
-                new RecordingQueue(dir.resolve("queue"))).applyLatest(OWNER).accepted()).isTrue();
-
-        assertThat(limits).hasSize(4).containsOnly(ReleaseDownloader.MAX_SERVER_JAR_BYTES);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7478")
     @Test
     @DisplayName("A signed manifest that needs a newer schema refuses the update on a host without schema updates, and stages it on one "
@@ -757,8 +723,8 @@ class UpdateClientServiceQueueAndChecksumTest {
             }
 
             @Override
-            public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
-                onceOnly.downloadToFile(url, target, maxBytes);
+            public void downloadToFile(URI url, Path target) throws IOException {
+                onceOnly.downloadToFile(url, target);
             }
         };
         UpdateService feedFails = service(p, feedGoesAway,
@@ -839,7 +805,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         LedgerAdminProperties p = props(true, "http://127.0.0.1:8080", dir, "4.3.0", null);
         GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, p, okClient);
         Path directoryTarget = Files.createDirectory(dir.resolve("not-a-file"));
-        assertThatThrownBy(() -> client.downloadToFile(URI.create("http://127.0.0.1/file.jar"), directoryTarget, 128))
+        assertThatThrownBy(() -> client.downloadToFile(URI.create("http://127.0.0.1/file.jar"), directoryTarget))
                 .isInstanceOf(TargetWriteException.class);
 
         URI base = URI.create("http://127.0.0.1/releases/v4.4.0/");
@@ -857,7 +823,7 @@ class UpdateClientServiceQueueAndChecksumTest {
             }
 
             @Override
-            public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
+            public void downloadToFile(URI url, Path target) throws IOException {
                 throw new TargetWriteException("disk full", new IOException("disk full"));
             }
         };
@@ -959,7 +925,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
 
         @Override
-        public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
+        public void downloadToFile(URI url, Path target) throws IOException {
             byte[] data = downloads.get(url);
             if (data == null) {
                 throw new IOException("download failed for " + url);

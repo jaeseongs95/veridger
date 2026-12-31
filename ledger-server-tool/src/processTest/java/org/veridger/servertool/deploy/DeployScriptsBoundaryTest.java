@@ -310,7 +310,7 @@ class DeployScriptsBoundaryTest {
         assertThat(sandbox.requestedUrls()).isEqualTo(addresses);
         assertThat(sandbox.requests())
                 .allMatch(line -> line.contains("--proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 --connect-timeout 15 "));
-        assertThat(sandbox.requests()).allMatch(line -> line.contains(limits(installer, line)));
+        assertThat(sandbox.requests()).allMatch(line -> line.contains(limits(line)));
 
         Result other = sandbox.run(shell, script, downloadArguments(installer, "v1.2.4"));
         assertRefused(other);
@@ -325,13 +325,12 @@ class DeployScriptsBoundaryTest {
         assertThat(absent.output()).contains("failed to download " + installer.startedJar);
     }
 
-    /** The most bytes, as the Java commands have them, and the most seconds for the file that the command line names. */
-    private static String limits(Installer installer, String line) {
+    /** The most bytes, none for a JAR, and the most seconds for the file that the command line names. */
+    private static String limits(String line) {
         if (!line.contains(".jar")) {
             return "--max-filesize " + (line.contains("SHA256SUMS.sig") ? 16_384 : 1_048_576) + " --max-time 60 ";
         }
-        return "--max-filesize " + (installer == Installer.SERVER ? HostUpdateApplyOptions.MAX_JAR_BYTES : 134_217_728L)
-                + " --max-time 1200 ";
+        return "--max-filesize 0 --max-time 1200 ";
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1489")
@@ -348,7 +347,7 @@ class DeployScriptsBoundaryTest {
         Result result = sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest"));
         assertThat(result.exitCode()).as(result.output()).isZero();
         assertThat(result.arguments()).anyMatch(argument -> argument.startsWith("--updater=") && argument.endsWith(updater));
-        assertThat(sandbox.requests()).last().asString().contains(updater, limits(Installer.SERVER, updater));
+        assertThat(sandbox.requests()).last().asString().contains(updater, limits(updater));
 
         serve(signedRelease(Installer.SERVER, text -> text + entry + entry));
         assertRefused(sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest")));

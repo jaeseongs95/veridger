@@ -184,9 +184,9 @@ verify_staged_release() {
 }
 
 # Downloads "$base_url/$1" into the stage. A connection gets 15 seconds, as in the Java commands. $2 is the most bytes that the file may
-# have and $3 the most seconds that it may take: 1 MiB and a minute for a list, a signature or a script of a few thousand bytes,
-# 128 MiB (the limit of the hook installer) and 20 minutes for a JAR, of which the largest has about
-# 70 MB: that is a line of half a megabit a second. A file that fails is not used, whatever part of it is there.
+# have (0: any size) and $3 the most seconds that it may take: 1 MiB and a minute for a list, a signature or a script of a few thousand
+# bytes, and 20 minutes for a JAR of any size, whose digest is in the signed list. The largest has about 70 MB: that is a line of half a
+# megabit a second. A file that fails is not used, whatever part of it is there.
 fetch() {
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize "$2" --max-time "$3" \
     "$base_url/$1" -o "$TMP_STAGE/$1" || die "failed to download $1 from $base_url"
@@ -206,7 +206,7 @@ download_release_jars() {
   verify_release_version "$TMP_STAGE/SHA256SUMS" "$VERSION"
   echo "install-hook.sh: signature verified for release $RESOLVED_TAG"
   for f in ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar; do
-    fetch "$f" 134217728 1200
+    fetch "$f" 0 1200
     verify_sha256_entry "$TMP_STAGE/SHA256SUMS" "$TMP_STAGE/$f" "$f"
   done
   verify_staged_release "$RESOLVED_TAG"

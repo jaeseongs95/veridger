@@ -23,7 +23,6 @@ import org.veridger.files.PinnedDirectory;
 class PinnedDirsTest {
 
     private static final String NAME = "some.jar";
-    private static final int LIMIT = 1024 * 1024;
 
     @TempDir
     Path temp;
@@ -40,16 +39,16 @@ class PinnedDirsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6959")
     @Test
-    @DisplayName("the copy replaces the file of that name, is equal to a source as large as the limit, and leaves nothing else")
+    @DisplayName("the copy replaces the file of that name, is equal to the source, and leaves nothing else")
     void replacesTheFile() throws IOException {
-        byte[] content = new byte[LIMIT];
+        byte[] content = new byte[1024 * 1024];
         for (int i = 0; i < content.length; i++) {
             content[i] = (byte) (i * 31 + i / 256);
         }
         Files.write(source.resolve(NAME), content);
 
         try (PinnedDirectory from = PinnedDirectory.open(source); PinnedDirectory to = PinnedDirectory.open(dest)) {
-            PinnedDirs.copyFile(from, to, NAME, LIMIT);
+            PinnedDirs.copyFile(from, to, NAME);
             assertThat(to.listNames()).containsExactly(NAME);
         }
 
@@ -58,13 +57,12 @@ class PinnedDirsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6960")
     @Test
-    @DisplayName("a file that is missing or over the limit is refused and the file in the folder stays")
+    @DisplayName("a file that is missing or is a folder is refused and the file in the folder stays")
     void refusedSourceChangesNothing() throws IOException {
         try (PinnedDirectory from = PinnedDirectory.open(source); PinnedDirectory to = PinnedDirectory.open(dest)) {
-            assertThatThrownBy(() -> PinnedDirs.copyFile(from, to, NAME, LIMIT)).isInstanceOf(NoSuchFileException.class);
-            Files.write(source.resolve(NAME), new byte[LIMIT + 1]);
-            assertThatThrownBy(() -> PinnedDirs.copyFile(from, to, NAME, LIMIT)).isInstanceOf(FileSystemException.class)
-                    .hasMessageContaining("larger than");
+            assertThatThrownBy(() -> PinnedDirs.copyFile(from, to, NAME)).isInstanceOf(NoSuchFileException.class);
+            Files.createDirectory(source.resolve(NAME));
+            assertThatThrownBy(() -> PinnedDirs.copyFile(from, to, NAME)).isInstanceOf(FileSystemException.class);
             assertThat(to.listNames()).containsExactly(NAME);
         }
 
@@ -79,7 +77,7 @@ class PinnedDirsTest {
         Files.delete(dest.resolve(NAME));
         Files.createDirectory(dest.resolve(NAME));
         try (PinnedDirectory from = PinnedDirectory.open(source); PinnedDirectory to = PinnedDirectory.open(dest)) {
-            assertThatThrownBy(() -> PinnedDirs.copyFile(from, to, NAME, LIMIT)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PinnedDirs.copyFile(from, to, NAME)).isInstanceOf(FileSystemException.class);
             assertThat(to.listNames()).containsExactly(NAME);
         }
 

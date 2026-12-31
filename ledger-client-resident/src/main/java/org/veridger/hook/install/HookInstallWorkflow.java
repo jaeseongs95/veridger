@@ -44,7 +44,6 @@ public final class HookInstallWorkflow {
     public static final List<String> JVM_FLAGS = List.of(
             "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xlog:disable");
 
-    private static final long MAX_JAR_BYTES = 128L * 1024 * 1024;
     private static final Duration SMOKE_TIMEOUT = Duration.ofSeconds(120);
     private static final String FLAT_SMOKE_EVENT =
             "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"install-smoke\","
@@ -186,8 +185,8 @@ public final class HookInstallWorkflow {
                 }
                 tryStopResident(env, javaExe, absoluteSource.resolve(HOOK_JAR_NAME), warnings, output);
 
-                PinnedDirs.copyFile(source, dest, HOOK_JAR_NAME, MAX_JAR_BYTES);
-                PinnedDirs.copyFile(source, dest, RESIDENT_JAR_NAME, MAX_JAR_BYTES);
+                PinnedDirs.copyFile(source, dest, HOOK_JAR_NAME);
+                PinnedDirs.copyFile(source, dest, RESIDENT_JAR_NAME);
             }
         }
         return hasCliJar;
@@ -200,7 +199,7 @@ public final class HookInstallWorkflow {
             if (!source.isRegularFile(CLI_JAR_NAME)) {
                 throw new HookInstallException(CLI_JAR_NAME + " disappeared from " + jarsDir, null);
             }
-            PinnedDirs.copyFile(source, dest, CLI_JAR_NAME, MAX_JAR_BYTES);
+            PinnedDirs.copyFile(source, dest, CLI_JAR_NAME);
         }
         return cliJarDest;
     }

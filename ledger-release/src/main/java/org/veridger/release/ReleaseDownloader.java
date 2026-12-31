@@ -28,23 +28,18 @@ import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.release.ReleaseDownloadException.Reason;
 
 /**
- * Downloads release assets over {@link HttpClient} with manual redirect validation, strict byte caps, and one time limit for
- * the whole download ({@link ResponseDeadline}). Every hop (initial URL and every redirect target) must match the configured
+ * Downloads release assets over {@link HttpClient} with manual redirect validation and one time limit for the whole
+ * download ({@link ResponseDeadline}). Every hop (initial URL and every redirect target) must match the configured
  * scheme, port, userinfo absence, and host allowlist. File downloads stream into a sibling temporary file created with
  * {@code CREATE_NEW} inside the pinned folder of the target ({@link PinnedDirectory}) and atomically replace the target on
- * success, deleting the temporary file on any error or size overflow.
+ * success, deleting the temporary file on any error. They have no size limit: a release may grow, and its files are checked by the
+ * digests of its signed list. Only what is read into memory has one.
  */
 public final class ReleaseDownloader implements AutoCloseable {
 
     /** Default allowlist of HTTPS release asset hosts. */
     public static final Set<String> DEFAULT_ALLOWED_HOSTS = Set.of(
             "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com");
-
-    /**
-     * The largest server JAR of a release that is taken: the admin console downloads one, and the host updater installs one, up to
-     * this size. The server installers of {@code deploy/} name the same number.
-     */
-    public static final long MAX_SERVER_JAR_BYTES = 256L * 1024L * 1024L;
 
     /** Default maximum number of redirect hops followed per download. */
     public static final int DEFAULT_MAX_REDIRECTS = 5;
@@ -117,23 +112,19 @@ public final class ReleaseDownloader implements AutoCloseable {
     }
 
     /**
-     * Downloads an asset to {@code target} through a sibling temporary file created with {@code CREATE_NEW},
-     * enforcing {@code maxBytes} against both {@code Content-Length} and the streamed body. The temporary file
-     * is deleted on any failure or overflow, and local filesystem failures raise {@link TargetWriteException}.
+     * Downloads an asset of any size to {@code target} through a sibling temporary file created with {@code CREATE_NEW}. The
+     * temporary file is deleted on any failure, and local filesystem failures raise {@link TargetWriteException}.
      *
      * <p>The target is refused before anything is requested when it is no path that {@link PathGuards#userPath} accepts, when
      * a folder above it is missing or is a link or a junction, or when it exists as anything but a regular file.
      */
-    public void downloadToFile(URI url, Path target, long maxBytes)
+    public void downloadToFile(URI url, Path target)
             throws ReleaseDownloadException, TargetWriteException {
         Objects.requireNonNull(target, "target");
-        if (maxBytes < 0) {
-            throw new IllegalArgumentException("maxBytes must not be negative");
-        }
         String name = requireTargetName(target);
         try (PinnedDirectory folder = pinFolder(target)) {
             requireReplaceable(folder, name);
-            downloadInto(folder, name, url, maxBytes);
+            downloadInto(folder, name, url);
         } catch (ReleaseDownloadException | TargetWriteException failure) {
             throw failure;
         } catch (IOException closeFailure) {
@@ -141,10 +132,10 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private void downloadInto(PinnedDirectory folder, String name, URI url, long maxBytes)
+    private void downloadInto(PinnedDirectory folder, String name, URI url)
             throws ReleaseDownloadException, TargetWriteException {
-        try (InputStream body = openOkBody(url, maxBytes)) {
-            writeAtomic(body, folder, name, maxBytes);
+        try (InputStream body = openOkBody(url, Long.MAX_VALUE)) {
+            writeAtomic(body, folder, name);
         } catch (ReleaseDownloadException | TargetWriteException failure) {
             throw failure;
         } catch (IOException closeFailure) {
@@ -347,10 +338,10 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private static void writeAtomic(InputStream body, PinnedDirectory folder, String name, long maxBytes)
+    private static void writeAtomic(InputStream body, PinnedDirectory folder, String name)
             throws ReleaseDownloadException, TargetWriteException {
         try {
-            folder.writeAtomic(name, NewFileMode.WORLD_READABLE_AS_MASKED, out -> copyStream(body, out, maxBytes));
+            folder.writeAtomic(name, NewFileMode.WORLD_READABLE_AS_MASKED, out -> copyStream(body, out));
         } catch (ReleaseDownloadException | TargetWriteException failure) {
             throw failure;
         } catch (IOException notReplaced) {
@@ -358,20 +349,14 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private static void copyStream(InputStream body, OutputStream out, long maxBytes)
+    private static void copyStream(InputStream body, OutputStream out)
             throws ReleaseDownloadException, TargetWriteException {
         byte[] buffer = new byte[STREAM_BUFFER_SIZE];
-        long total = 0L;
         while (true) {
             int read = readNext(body, buffer);
             if (read == -1) {
                 return;
             }
-            if (read > maxBytes - total) {
-                throw new ReleaseDownloadException(Reason.SIZE_LIMIT_EXCEEDED,
-                        "release asset exceeded maximum allowed size while streaming");
-            }
-            total += read;
             try {
                 out.write(buffer, 0, read);
             } catch (IOException writeFailure) {

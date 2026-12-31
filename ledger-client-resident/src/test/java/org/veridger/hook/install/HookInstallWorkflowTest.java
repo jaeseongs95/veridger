@@ -196,20 +196,20 @@ class HookInstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6942")
     @Test
-    @DisplayName("a JAR over the size limit is refused; the installed one stays and no part of the new one is left")
-    void oversizedJarKeepsTheInstalledOne() throws Exception {
+    @DisplayName("a JAR has no size limit: one beyond the 128 MiB of earlier versions replaces the installed one")
+    void aJarHasNoSizeLimit() throws Exception {
+        long beyond = 128L * 1024 * 1024 + 1;
         Path jarsDir = seedJars(false);
         HookInstallEnvironment env = quietEnvironment();
         HookInstallOptions options = HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude"));
-        InstallResult installed = workflow(env).execute(options, new RecordingOutput());
+        workflow(env).execute(options, new RecordingOutput());
         try (RandomAccessFile jar = new RandomAccessFile(jarsDir.resolve("ledger-client-hook.jar").toFile(), "rw")) {
-            jar.setLength(128L * 1024 * 1024 + 1);
+            jar.setLength(beyond);
         }
 
-        assertThatThrownBy(() -> workflow(env).execute(options, new RecordingOutput()))
-                .isInstanceOf(FileSystemException.class).hasMessageContaining("larger than");
+        InstallResult installed = workflow(env).execute(options, new RecordingOutput());
 
-        assertThat(installed.hookJar()).hasContent("client-jar");
+        assertThat(installed.hookJar()).hasSize(beyond);
         assertThat(PinnedDirs.requireParent(installed.hookJar())).isDirectoryNotContaining("glob:**.tmp");
     }
 

@@ -115,8 +115,8 @@ public final class GitHubReleaseClient implements ReleaseClient {
     }
 
     @Override
-    public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
-        jars.downloadToFile(url, target, maxBytes);
+    public void downloadToFile(URI url, Path target) throws IOException {
+        jars.downloadToFile(url, target);
     }
 
     private static String sanitizeHtmlUrl(@Nullable String raw) {

@@ -212,7 +212,7 @@ class ReleaseDownloaderTest {
                 Duration.ofMillis(600))) {
             URI slow = URI.create(baseUrl + "/trickle");
             assertDownloadReason(() -> downloader.downloadBytes(slow, 10_000), Reason.TIMEOUT);
-            assertDownloadReason(() -> downloader.downloadToFile(slow, dir.resolve("slow.jar"), 10_000), Reason.TIMEOUT);
+            assertDownloadReason(() -> downloader.downloadToFile(slow, dir.resolve("slow.jar")), Reason.TIMEOUT);
             assertThat(dir).isEmptyDirectory();
         }
     }
@@ -260,7 +260,7 @@ class ReleaseDownloaderTest {
             String linked = "symbolic link or reparse point";
             Map<Path, String> reasons = Map.of(link.resolve("a.jar"), linked, link, linked,
                     link.resolve("../a.jar"), "steps back over a link");
-            reasons.forEach((target, reason) -> assertThatThrownBy(() -> downloader.downloadToFile(url, target, 128))
+            reasons.forEach((target, reason) -> assertThatThrownBy(() -> downloader.downloadToFile(url, target))
                         .as(target.toString())
                         .isInstanceOf(TargetWriteException.class)
                         .cause().isNotInstanceOf(NoSuchFileException.class).hasMessageContaining(reason));
@@ -278,7 +278,7 @@ class ReleaseDownloaderTest {
         HttpClient unreachable = new StubFixedResponseClient(500, Map.of(), new byte[0]);
         try (ReleaseDownloader downloader = new ReleaseDownloader(unreachable, Set.of("github.com"), true, 0,
                 Waits.STUCK)) {
-            assertThatThrownBy(() -> downloader.downloadToFile(URI.create("https://github.com/a.jar"), Path.of(target), 128))
+            assertThatThrownBy(() -> downloader.downloadToFile(URI.create("https://github.com/a.jar"), Path.of(target)))
                     .isInstanceOf(TargetWriteException.class)
                     .hasMessage("download target is not a plain file path");
         }
@@ -293,10 +293,10 @@ class ReleaseDownloaderTest {
             assertThat(downloader.downloadBytes(URI.create(baseUrl + "/empty"), 0)).isEmpty();
 
             Path target = dir.resolve("artifact.jar");
-            downloader.downloadToFile(URI.create(baseUrl + "/ok"), target, PAYLOAD.length);
+            downloader.downloadToFile(URI.create(baseUrl + "/ok"), target);
             assertThat(target).hasBinaryContent(PAYLOAD);
 
-            downloader.downloadToFile(URI.create(baseUrl + "/empty"), target, 128);
+            downloader.downloadToFile(URI.create(baseUrl + "/empty"), target);
             assertThat(target).hasBinaryContent(new byte[0]);
 
             try (Stream<Path> entries = Files.list(dir)) {
@@ -430,34 +430,38 @@ class ReleaseDownloaderTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7114")
     @Test
-    @DisplayName("Enforces byte caps on Content-Length and chunked streams and cleans up temporary files")
-    void enforcesSizeCapsAndCleansUpTempFiles(@TempDir Path dir) throws Exception {
+    @DisplayName("Enforces byte caps on what is read into memory, takes a file of any length, and leaves no part of a file that broke off")
+    void capsOnlyWhatIsReadIntoMemory(@TempDir Path dir) throws Exception {
+        Path target = dir.resolve("big.jar");
+        Objects.requireNonNull(server).createContext("/broken-off", ex -> {
+            ex.sendResponseHeaders(200, PAYLOAD.length + 1L);
+            ex.getResponseBody().write(PAYLOAD);
+            ex.close();
+        });
         try (ReleaseDownloader downloader = loopbackDownloader(2)) {
-            Path target = dir.resolve("big.jar");
-
             assertDownloadReason(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), 8),
                     Reason.SIZE_LIMIT_EXCEEDED);
-            assertDownloadReason(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), target, 8),
-                    Reason.SIZE_LIMIT_EXCEEDED);
-            assertThat(target).doesNotExist();
-            assertThat(dir).isEmptyDirectory();
-
             assertDownloadReason(() -> downloader.downloadBytes(URI.create(baseUrl + "/chunked-big"), 8),
                     Reason.SIZE_LIMIT_EXCEEDED);
-            assertDownloadReason(() -> downloader.downloadToFile(URI.create(baseUrl + "/chunked-big"), target, 8),
-                    Reason.SIZE_LIMIT_EXCEEDED);
-            assertThat(target).doesNotExist();
-            assertThat(dir).isEmptyDirectory();
 
-            // An existing target stays untouched when a replacement download exceeds maxBytes.
+            assertDownloadReason(() -> downloader.downloadToFile(URI.create(baseUrl + "/broken-off"), target),
+                    Reason.NETWORK_ERROR);
+            assertThat(dir).isEmptyDirectory();
             Files.writeString(target, "keep", StandardCharsets.UTF_8);
-            assertDownloadReason(() -> downloader.downloadToFile(URI.create(baseUrl + "/chunked-big"), target, 8),
-                    Reason.SIZE_LIMIT_EXCEEDED);
+            assertDownloadReason(() -> downloader.downloadToFile(URI.create(baseUrl + "/broken-off"), target),
+                    Reason.NETWORK_ERROR);
             assertThat(target).hasContent("keep");
             try (Stream<Path> entries = Files.list(dir)) {
                 assertThat(entries.map(p -> p.getFileName().toString())).containsExactly("big.jar");
             }
         }
+
+        // the length that a server names refuses no file: the digest of the signed list decides about it
+        HttpClient terabyte = new StubFixedResponseClient(200, Map.of("Content-Length", List.of("1099511627776")), PAYLOAD);
+        try (ReleaseDownloader downloader = new ReleaseDownloader(terabyte, Set.of("github.com"), true, 2, Waits.STUCK)) {
+            downloader.downloadToFile(URI.create("https://github.com/large.jar"), target);
+        }
+        assertThat(target).hasBinaryContent(PAYLOAD);
 
         // Server declaring a smaller Content-Length than the actual body is still capped while streaming.
         HttpClient liarStub = new StubFixedResponseClient(200,
@@ -475,12 +479,12 @@ class ReleaseDownloaderTest {
     void reportsTargetWriteExceptionsDistinctly(@TempDir Path dir) throws Exception {
         try (ReleaseDownloader downloader = loopbackDownloader(2)) {
             Path directoryTarget = Files.createDirectory(dir.resolve("already-a-dir"));
-            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), directoryTarget, 128))
+            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), directoryTarget))
                     .isInstanceOf(TargetWriteException.class)
                     .isNotInstanceOf(ReleaseDownloadException.class);
 
             Path missingParentTarget = dir.resolve("missing-parent/file.jar");
-            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), missingParentTarget, 128))
+            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), missingParentTarget))
                     .isInstanceOf(TargetWriteException.class)
                     .isNotInstanceOf(ReleaseDownloadException.class);
         }
@@ -503,7 +507,7 @@ class ReleaseDownloaderTest {
         });
 
         try (ReleaseDownloader downloader = loopbackDownloader(0)) {
-            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/counted"), target, 128))
+            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/counted"), target))
                     .isInstanceOf(TargetWriteException.class).hasMessage("download target is not a regular file");
         }
         assertThat(requests).hasValue(0);
@@ -549,8 +553,6 @@ class ReleaseDownloaderTest {
                         .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("maxBytes must be between 0 and ");
                 assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), Integer.MAX_VALUE))
                         .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("maxBytes must be between 0 and ");
-                assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), Path.of("a.jar"), -1))
-                        .isInstanceOf(IllegalArgumentException.class).hasMessage("maxBytes must not be negative");
             }
         }
     }

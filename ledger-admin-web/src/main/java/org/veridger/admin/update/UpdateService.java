@@ -31,7 +31,6 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.release.ChecksumMismatchException;
 import org.veridger.release.ChecksumVerifier;
-import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.UpdateState;
@@ -520,7 +519,7 @@ public final class UpdateService {
 
     private void downloadToFile(ReleaseAsset asset, Path file) throws ApplyFailure {
         try {
-            releases.downloadToFile(asset.downloadUrl(), file, ReleaseDownloader.MAX_SERVER_JAR_BYTES);
+            releases.downloadToFile(asset.downloadUrl(), file);
         } catch (TargetWriteException e) {
             throw new ApplyFailure(ERROR_STAGING, "could not write " + asset.name() + " to disk", e);
         } catch (IOException e) {

@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
@@ -53,6 +54,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.release.ChecksumVerifier;
@@ -93,29 +95,45 @@ class HostUpdateApplyServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7189")
     @Test
-    @DisplayName("a staged JAR that is missing, or larger than a JAR may be, stops the update before a service is stopped, with its "
-            + "name and the reason")
-    void refusesAMissingOrOversizedStagedJar(@TempDir Path root) throws Exception {
-        Fixture missing = new Fixture(root.resolve("missing"), "17.0.2", true);
-        missing.stageRelease("17.0.3");
-        Files.delete(missing.stagedDir.resolve(DeployLayout.MCP_JAR));
+    @DisplayName("a staged JAR that is missing stops the update before a service is stopped, with its name and the reason")
+    void refusesAMissingStagedJar(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Files.delete(fixture.stagedDir.resolve(DeployLayout.MCP_JAR));
 
-        Fixture oversized = new Fixture(root.resolve("oversized"), "17.0.2", true);
-        oversized.stageRelease("17.0.3");
-        Path jar = oversized.stagedDir.resolve(DeployLayout.MCP_JAR);
-        Files.delete(jar);
-        try (FileChannel sparse = FileChannel.open(jar, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
-                StandardOpenOption.SPARSE)) {
-            assertThat(sparse.write(ByteBuffer.wrap(new byte[1]), HostUpdateApplyOptions.MAX_JAR_BYTES)).isOne();
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+        assertThat(fixture.readStatus().detail()).contains("Missing or unsafe staged jar: " + DeployLayout.MCP_JAR);
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
+        assertThat(fixture.events).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8386")
+    @Test
+    @DisplayName("a server JAR has no size limit: one beyond the 256 MiB of earlier versions is copied whole")
+    void aServerJarHasNoSizeLimit(@TempDir Path root) throws Exception {
+        long beyond = 256L * 1024 * 1024 + 1;
+        try (FileChannel sparse = FileChannel.open(root.resolve(DeployLayout.MCP_JAR), StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE, StandardOpenOption.SPARSE)) {
+            assertThat(sparse.write(ByteBuffer.wrap(new byte[1]), beyond - 1)).isOne();
+        }
+        AtomicLong copied = new AtomicLong();
+        DigestedCopy copy = new DigestedCopy(new OutputStream() {
+            @Override
+            public void write(int value) {
+                copied.incrementAndGet();
+            }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) {
+                copied.addAndGet(length);
+            }
+        });
+
+        try (PinnedDirectory folder = PinnedDirectory.open(root)) {
+            copy.copy(folder, DeployLayout.MCP_JAR);
         }
 
-        for (Fixture fixture : List.of(missing, oversized)) {
-            assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
-            assertThat(fixture.readStatus().detail())
-                    .contains("Missing, oversized, or unsafe staged jar: " + DeployLayout.MCP_JAR);
-            assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
-            assertThat(fixture.events).isEmpty();
-        }
+        assertThat(copied).hasValue(beyond);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7190")
