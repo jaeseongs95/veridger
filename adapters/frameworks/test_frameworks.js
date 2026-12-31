@@ -85,6 +85,13 @@ const EACH = [
   "test.each([[1.5, 2.5, 3]])('numbers %i, %f, %p end', veridgerCase('SHOP-TC-UNIT-0109', () => { throw new Error('off by one'); }));"
 ].join('\n');
 
+// The positions of an array row and the number of a row, which only Vitest fills into a name; the last one fails.
+const POSITIONS = [
+  "veridgerKind('UNIT');",
+  "test.each([[1, 2]])('adds $0 and $1', veridgerCase('SHOP-TC-UNIT-0201', () => {}));",
+  "test.for([['a', { name: 'n' }]])('row $# is $1.name', veridgerCase('SHOP-TC-UNIT-0202', () => { throw new Error('off by one'); }));"
+].join('\n');
+
 const FRAMEWORKS = {
   jest: {
     header: `const { veridgerCase, veridgerKind } = require('${PACKAGE}/veridger-sdk.js');\n`,
@@ -215,3 +222,13 @@ test('the Jest reporter records what a real run of every supported version did',
 
 test('the Vitest reporter records what a real run of every supported version did', veridgerCase('PG_LEDGER_MCP-TC-INT-10348',
   (t) => checkVersions(t, 'vitest')));
+
+test('the Vitest reporter keeps the result of every test case whose name a position or a row number filled in',
+  veridgerCase('PG_LEDGER_MCP-TC-INT-NEWV01', async (t) => {
+    for (const version of versionsOf('vitest')) {
+      await t.test(version, () => {
+        const ran = run('vitest', install(version), { 'each.test.js': POSITIONS });
+        assert.deepStrictEqual(ran.outcomes, { 'SHOP-TC-UNIT-0201': 'PASS', 'SHOP-TC-UNIT-0202': 'FAIL' }, ran.output);
+      });
+    }
+  }));
