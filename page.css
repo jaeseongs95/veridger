@@ -14,11 +14,9 @@ html{scroll-padding-top:var(--bar,60px)}
 .links{display:flex;gap:6px 22px}.head .cta{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;background:#fff;color:#2c388f;font-weight:700}.links a[aria-current]{box-shadow:inset 0 -3px 0 #fff}.bar a{text-decoration:none}.links a{padding-block:10px}.bar a:hover{text-decoration:underline}
 .intro{padding-block:clamp(20px,3vw,44px) clamp(22px,2.6vw,36px)}
 .intro p{color:var(--on-2);font-size:clamp(17px,1.5vw,19px);max-width:41em;margin-top:16px}
-
-.intro .stack{font-size:15px;color:var(--on-2);margin-top:14px;font-weight:560}
 .get{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.get a{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:10px;text-decoration:none;font-weight:650;font-size:16px;background:var(--accent);color:light-dark(#fff,#0d0d0f)}
-.intro .get a{color:#fff;border:1.5px solid rgb(255 255 255/.45);background:none;font-weight:600}.intro .get .cta{background:#fff;color:#2c388f;border-color:#fff;font-weight:700;padding-inline:26px}.intro .get .plain{border-color:transparent;padding-inline:10px;text-decoration:underline;font-weight:500}.get a:hover{opacity:.88}
-[data-device=phone] .intro .stack{font-size:13.5px}[data-device=phone] .intro .get a{flex:1;justify-content:center;padding:0 10px;white-space:nowrap}[data-device=phone] .intro .get .plain{flex:1 0 100%;min-height:44px;margin-block:-4px -10px}
+.intro .get{margin-top:24px}.intro .get a{color:#fff;border:1.5px solid rgb(255 255 255/.45);background:none;font-weight:600}.intro .get .cta{background:#fff;color:#2c388f;border-color:#fff;font-weight:700;padding-inline:26px}.intro .get .plain{border-color:transparent;padding-inline:10px;text-decoration:underline;font-weight:500}.get a:hover{opacity:.88}
+
 .pick button{background:none;border:0;border-radius:8px;padding:0 14px;font-size:14px;color:var(--muted)}
 
 .rules{margin-top:32px;border-top:2px solid var(--ink)}
@@ -48,21 +46,12 @@ dialog div{overflow:auto;text-align:center}dialog img{display:block;margin-inlin
 [data-device=tablet] .rules{display:grid;grid-template-columns:1fr 1fr;column-gap:40px;border:0}[data-device=tablet] .rules li{display:block;border:0;border-top:2px solid var(--ink);padding:16px 0 26px}[data-device=tablet] .rules li>*{display:block;margin-top:6px}
 [data-device=tablet] .reel figure{flex:none;scroll-snap-align:start}
 .reel{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:24px;padding-bottom:14px;align-items:flex-start}.reel figure{flex:none;scroll-snap-align:start}
-[data-device=phone] .rules li{display:block;padding:16px 0}[data-device=phone] .rules li>*{display:block;margin-top:4px}
+
 [data-device=tablet] .reel{margin-inline:-32px;padding-inline:32px;scroll-padding-inline:32px}[data-device=tablet] .reel .tablet,[data-device=tablet] .reel .desktop{width:min(82vw,1000px)}[data-device=tablet] .reel .phone{width:270px}
 .turn{display:flex;gap:10px;margin-top:10px}.turn button{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 20px;min-height:48px}
 
-/* Phone: one thing at a time, tabs at the bottom like the admin web, and free scrolling */
-[data-device=phone] body{padding-bottom:64px;font-size:16px}
-[data-device=phone] .tabs{position:fixed;inset:auto 0 0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line)}
-.tabs a{display:grid;justify-items:center;gap:3px;padding:8px 0 9px;font-size:13px;line-height:1.2;color:var(--muted);text-decoration:none}.tabs a[aria-current]{color:var(--accent);font-weight:650}.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-[data-device=phone] .top,[data-device=phone] .head{padding:0}[data-device=phone] .bar{padding:5px 12px 5px 16px;gap:0 6px}[data-device=phone] .links{display:none}[data-device=phone] .bar{flex-wrap:nowrap}[data-device=phone] .head .cta{padding:0 14px;font-size:15px}@media(max-height:480px){[data-device=phone] .bar{padding-block:0}}
-[data-device=phone] .intro{padding:14px 16px 22px}[data-device=phone] h1{font-size:28px;line-height:1.28}[data-device=phone] .intro p{font-size:16px;margin-top:12px}
-[data-device=phone] .band{padding:44px 16px}[data-device=phone] h2{font-size:25px}[data-device=phone] .lead{font-size:16px}
-[data-device=phone] .pick{display:flex}[data-device=phone] .pick button{flex:1;min-width:0;padding:0 6px}
-[data-device=phone] .reel{gap:14px;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}[data-device=phone] .reel .phone{width:min(70vw,300px)}[data-device=phone] .reel .tablet,[data-device=phone] .reel .desktop{width:88vw}[data-device=phone] .turn button{flex:1}
 
-[data-device=phone] footer{padding:24px 16px 28px}
+.tabs a{display:grid;justify-items:center;gap:3px;padding:8px 0 9px;font-size:13px;line-height:1.2;color:var(--muted);text-decoration:none}.tabs a[aria-current]{color:var(--accent);font-weight:650}.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* A scene is one window high below the bar, and its content stands in the middle of it. Without motion the sections simply follow each other. */
 :root{--view:calc(100vh - var(--bar,60px))}
@@ -82,28 +71,27 @@ dialog div{overflow:auto;text-align:center}dialog img{display:block;margin-inlin
 .scene figure button{display:inline-block;width:auto;max-width:100%}
 .scene figure{height:calc(var(--box) + 52px)}.scene{--box:max(260px,calc(var(--view) - 230px))}
 .scene figure img{width:auto;max-width:100%;height:auto;max-height:var(--box);border:0;box-shadow:0 30px 70px -24px rgb(0 0 0/.7)}
-[data-device=phone] .scene{padding:44px 16px}[data-device=phone] .scene figure{height:auto}[data-device=phone] .scene figure img{max-height:none}[data-device=phone] #panel-phone img{width:min(72vw,300px)}
-[data-device=phone] .kinds{display:flex}[data-device=phone] .kinds button{flex:1;padding:0 6px;font-size:15px}
+
 /* The first scene: what it is, and the product next to it */
 #hero{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:center;padding-block:clamp(28px,4vw,56px)}.live:not([data-device=phone]) #hero{display:grid;align-content:center;padding-block:20px}
 #hero .intro{padding:0}#hero h1{font-size:clamp(28px,2.75vw,42px)}
 .peek button{width:auto;max-width:100%;margin-inline:auto}.peek img{width:auto;max-width:100%;max-height:calc(var(--view) - 60px);border:0;border-radius:12px;box-shadow:0 30px 70px -20px rgb(0 0 20/.6)}
 [data-device=tablet] #hero{padding-inline:32px}@media(max-width:999px){[data-device=tablet] #hero{grid-template-columns:minmax(0,1fr);gap:36px}[data-device=tablet] #hero h1{font-size:40px}[data-device=tablet] .peek img{max-height:calc(var(--view) - 480px)}}
-[data-device=phone] #hero{display:block;padding:20px 16px 36px}[data-device=phone] .peek{margin-top:24px}[data-device=phone] .peek img{max-height:none}
+
 /* The rules: an opening with their names, then a scene for each */
 .names{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 40px;margin-top:clamp(24px,5vh,48px)}.names a{display:flex;gap:16px;align-items:baseline;padding:clamp(14px,2.6vh,24px) 0;border-top:2px solid var(--ink);color:var(--ink);text-decoration:none;font-size:clamp(19px,1.7vw,23px);font-weight:680}.names a:hover{color:var(--accent);border-color:currentcolor}.names b{color:var(--accent);font-variant-numeric:tabular-nums}
-.names+.lead{margin-top:clamp(18px,3vh,32px)}[data-device=phone] .names{display:none}
+.names+.lead{margin-top:clamp(18px,3vh,32px)}
 /* Shown only where the system asks for less motion */
 .motion{background:none;border:1.5px dashed rgb(255 255 255/.55);border-radius:10px;padding:0 18px;min-height:46px;font-size:15px}.motion:hover{border-style:solid;border-color:#fff}
 /* The page moves on like a gear: page.js puts a stop at every section and rule, and the browser's own scroll snapping rests on the next one. */
 body{position:relative}
 .stop{position:absolute;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none}
 html.live{scroll-snap-type:y mandatory}html.live.glide{scroll-snap-type:none}.live .stop{scroll-snap-align:start;scroll-snap-stop:always}
-html[data-device=phone]{scroll-padding-bottom:64px}
+
 /* One tooth for each stop at the edge of the window; the lit one is where the page stands */
 .teeth{position:fixed;z-index:9;right:8px;top:calc(50% + var(--bar,60px)/2);transform:translateY(-50%);display:grid;gap:7px;justify-items:end;padding:12px 7px;border-radius:14px;background:rgb(18 22 58/.78);pointer-events:none}
 .teeth i{display:block;width:9px;height:3px;border-radius:2px;background:rgb(255 255 255/.42);transition:width .22s cubic-bezier(.3,1.8,.5,1),background .15s}.teeth .long{width:15px}.teeth .on{width:26px;background:#fff}
-[data-device=tablet] .teeth{right:2px;padding:9px 4px;gap:6px}[data-device=tablet] .teeth i{width:4px}[data-device=tablet] .teeth .long{width:8px}[data-device=tablet] .teeth .on{width:13px}[data-device=tablet] .teeth.off,[data-device=phone] .teeth{display:none}
+[data-device=tablet] .teeth{right:2px;padding:9px 4px;gap:6px}[data-device=tablet] .teeth i{width:4px}[data-device=tablet] .teeth .long{width:8px}[data-device=tablet] .teeth .on{width:13px}[data-device=tablet] .teeth.off{display:none}
 
 [data-device] .rules.pairs{display:block;border:0;margin:0}[data-device] .pairs li{display:block;border:0;padding:0}
 [data-device]:not([data-device=phone]) .pairs li>.wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(28px,4.5vw,64px);align-items:center;margin-top:clamp(56px,9vh,96px)}
@@ -112,11 +100,10 @@ html[data-device=phone]{scroll-padding-bottom:64px}
 .pairs figure button{width:auto;max-width:100%;margin-inline:auto}.pairs img{width:max(400px,calc((var(--view) - 48px)*1.439));max-width:100%;height:auto;aspect-ratio:1180/820}
 .pairs .wrap>div>*{display:block;margin-top:10px}.pairs .no{color:var(--accent);font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}.pairs h3{font-size:clamp(26px,2.2vw,32px);line-height:1.28;letter-spacing:-.015em}.pairs p{font-size:18px}
 [data-device=tablet] .pairs h3{font-size:24px}[data-device=tablet] .pairs p{font-size:16px}
-[data-device=phone] .pairs{border-top:2px solid var(--ink);margin-top:26px}[data-device=phone] .pairs li{padding:16px 0;border-bottom:1px solid var(--line)}[data-device=phone] .pairs :is(figure,.no){display:none}[data-device=phone] .pairs .wrap>div>*{margin-top:4px}[data-device=phone] .pairs h3{font-size:18px;letter-spacing:0;margin-top:0}[data-device=phone] .pairs p{font-size:16px}
 
 @media(max-width:999px){[data-device=tablet]:not([data-device=phone]) .pairs li:nth-child(n)>.wrap{grid-template-columns:minmax(0,1fr);gap:28px;align-content:center}[data-device=tablet]:not([data-device=phone]) .pairs li:nth-child(n) figure{order:0}[data-device=tablet] .pairs h3{font-size:28px}[data-device=tablet] .pairs p{font-size:18px}}
 
-.part>.pick{align-self:start}[data-device=phone] .part>.pick{align-self:stretch}
+.part>.pick{align-self:start}
 [data-device=tablet].live .reel :is(.tablet,.desktop){width:min(82vw,max(420px,calc((var(--view) - 403px)*1.439)))}[data-device=tablet].live .reel .desktop{width:min(82vw,max(420px,calc((var(--view) - 403px)*1.779)))}/* Upright, the three layouts differ in height: the strip keeps the height of the tallest, so nothing moves when the layout changes */
 [data-device=tablet].live .reel{--slim:min(230px,max(140px,calc((var(--view) - 403px)*.462)));min-height:calc(var(--slim)*2.164 + 110px)}[data-device=tablet].live .reel .phone{width:var(--slim)}
 /* The gallery on the desktop: ten screens on the left, one capture that fits the window on the right */
@@ -127,8 +114,6 @@ html.moves{scroll-behavior:smooth}
 
 @media(max-width:1319px){[data-device=desktop] .teeth{display:none}}
 
-/* An enlarged capture takes the whole phone. The phone capture fits its width, the wider ones keep their size and move under the finger. */
-[data-device=phone] dialog{width:100vw;height:100vh;height:100dvh;max-height:none;border-radius:0}[data-device=phone] dialog div{flex:1;overscroll-behavior:contain}[data-device=phone] dialog button{min-height:52px}[data-device=phone] dialog img[width="390"]{width:100%;height:auto}
 
 /* An upright tablet is as narrow as a page of a book and twice as high as wide lines need: larger type, and rows in place of columns */
 @media(max-width:999px){
@@ -160,12 +145,11 @@ html.moves{scroll-behavior:smooth}
 @media(max-width:999px){[data-device] .cases,[data-device] .choices{grid-template-columns:minmax(0,1fr)}
 [data-device=tablet] .cases li{display:grid;grid-template-columns:200px 1fr 1fr;gap:28px;align-items:start}[data-device=tablet] .cases .with{padding-top:0;border:0}[data-device=tablet] .cases p{font-size:17px}[data-device=tablet] .cases h3{font-size:22px}
 [data-device=tablet] .choices{gap:36px}[data-device=tablet] .choices dl{display:grid;grid-template-columns:64px 1fr;gap:8px 12px;margin-top:12px}[data-device=tablet] .choices dt{margin:0;font-size:16px;line-height:1.75}[data-device=tablet] .choices dd{font-size:17px}[data-device=tablet] .choices h3{font-size:23px}
-[data-device=tablet] .path,[data-device=phone] .path{grid-template-columns:minmax(0,1fr);gap:0}.path li{padding:4px 0 28px 58px}.path li:not(:last-child)::before{top:42px;bottom:6px;left:17px;right:auto;width:2px;height:auto}.path li:not(:last-child)::after{top:auto;bottom:6px;left:13px;right:auto;transform:rotate(135deg)}
+[data-device=tablet] .path{grid-template-columns:minmax(0,1fr);gap:0}.path li{padding:4px 0 28px 58px}.path li:not(:last-child)::before{top:42px;bottom:6px;left:17px;right:auto;width:2px;height:auto}.path li:not(:last-child)::after{top:auto;bottom:6px;left:13px;right:auto;transform:rotate(135deg)}
 [data-device=tablet] .title{font-size:30px}[data-device=tablet] .path h3{font-size:23px}[data-device=tablet] .path p,[data-device=tablet] .proof p{font-size:18px}[data-device=tablet] .docs{grid-template-columns:1fr 1fr}[data-device=tablet] .docs a{font-size:20px;padding:24px 0}}
-[data-device=phone] .cases{gap:14px;margin-top:22px}[data-device=phone] .cases li{padding:18px;gap:12px}[data-device=phone] .cases h3{font-size:19px}[data-device=phone] .choices{gap:28px;margin-top:22px}[data-device=phone] .choices dt{margin-top:10px}
-[data-device=phone] .path{margin-top:22px}[data-device=phone] .path li:last-child{padding-bottom:4px}[data-device=phone] .path h3{font-size:18px}[data-device=phone] .proof{padding:18px}[data-device=phone] .docs{grid-template-columns:minmax(0,1fr);margin-top:22px}[data-device=phone] .docs a{padding:14px 0;font-size:17px}
+
 @media(max-width:1100px){[data-device=tablet].live .reel{min-height:calc(var(--slim)*2.164 + 118px)}}
-/* Four choices: two by two where there is room, one above the other on phones and upright tablets */
+/* Four choices: two by two where there is room, one above the other on upright tablets */
 [data-device] .choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vh,40px) 40px}
 [data-device=desktop] .choices dl,[data-device=tablet] .choices dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin-top:10px}[data-device=desktop] .choices dt{margin:0;font-size:15px;line-height:1.7}[data-device=desktop] .choices dd{font-size:16px}[data-device=desktop] .choices li{padding-top:14px}
 @media(max-width:999px){[data-device] .choices{grid-template-columns:minmax(0,1fr);gap:28px}}
@@ -190,5 +174,59 @@ html.moves{scroll-behavior:smooth}
 .to::before{left:calc(50% - 1px);right:auto;top:0;bottom:2px;width:2px;height:auto}
 .to::after{left:calc(50% - 4.5px);right:auto;top:auto;bottom:3px;border-width:0 2px 2px 0}
 }
-[data-device=tablet] .to{font-size:16px}[data-device=phone] .flow{column-gap:10px}[data-device=phone] .box{padding:12px}[data-device=phone] .box h3{font-size:16px}[data-device=phone] .box p{font-size:14px;line-height:1.55}
+[data-device=tablet] .to{font-size:16px}
 @media(min-width:1000px){[data-device=tablet] .to{font-size:14px}[data-device=tablet] .flow .box p{font-size:15px}}
+
+/* ---- Phone. One hand and a small window: every section has its own ground, what belongs together stands in one card, and the next thing always shows at the lower edge.
+   The page scrolls freely. Steps of 8 px; reading text 16 px, labels 14 px; everything to press is at least 48 px high. */
+:root[data-device=phone]{--bg:light-dark(#f7f7fa,#0e0e11);--soft:light-dark(#e4e6ee,#1b1b22);--card:light-dark(#fff,#202028);--edge:light-dark(#d0d2dc,#3b3b47);--muted:light-dark(#53535c,#bcbcc6);--accent:light-dark(#2050cc,#9fbcff);--dock:56px}
+[data-device=phone] .soft{--card:light-dark(#fff,#2a2a33);--edge:light-dark(#c6c8d4,#454552)}
+html[data-device=phone]{scroll-padding-bottom:var(--dock)}
+[data-device=phone] body{padding-bottom:var(--dock);line-height:1.5}
+[data-device=phone] :is(.links,.names,.pairs figure,.pairs .no){display:none}
+/* The two fixed bars: thin, and not of the colour of any section */
+[data-device=phone] :is(.top,.head){padding:0}[data-device=phone] .bar{flex-wrap:nowrap;gap:0;padding:0 6px 0 16px}[data-device=phone] .bar>b{font-size:17px}[data-device=phone] .bar img{width:26px;height:26px}
+[data-device=phone] .bar .lang a{min-height:48px;padding-inline:12px}[data-device=phone] .head .cta{min-height:48px;padding:0 12px;font-size:15px;border:6px solid transparent;border-radius:16px;background-clip:padding-box}
+[data-device=phone] .tabs{position:fixed;inset:auto 0 0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:light-dark(#fff,#1c2150);border-top:1px solid light-dark(#b4b6c4,#4c5494)}
+[data-device=phone] .tabs a{min-height:calc(var(--dock) - 1px);padding:0;gap:1px;align-content:center;font-size:14px;color:light-dark(#53535c,#c9cff5)}[data-device=phone] .tabs a[aria-current]{color:light-dark(#2050cc,#fff)}
+/* Sections */
+[data-device=phone] :is(.band,.scene){padding:32px 16px}[data-device=phone] main>section+section{border-top:1px solid var(--edge)}
+[data-device=phone] h2{font-size:24px;line-height:1.3}[data-device=phone] .lead{font-size:16px;margin-top:8px}[data-device=phone] .part+.part{margin-top:32px}
+[data-device=phone] :is(.cases li,.pairs,.choices li,.path,.proof,.box:not(.main),.tiles button){background:var(--card);border:1px solid var(--edge);border-radius:12px}
+[data-device=phone] :is(.cases,.pairs,.choices,.path,.flow,.tiles,.docs,.kinds){margin-top:16px}[data-device=phone] :is(.cases,.choices,.tiles){gap:8px}
+[data-device=phone] :is(.cases,.pairs,.choices,.path,.proof) h3{font-size:18px;line-height:24px}
+/* The first section */
+[data-device=phone] #hero{display:block;padding:16px 16px 24px}[data-device=phone] #hero h1{font-size:26px;line-height:1.3}[data-device=phone] .intro p{font-size:16px;margin-top:12px}
+[data-device=phone] .get{gap:8px;margin-top:16px}[data-device=phone] .get a{min-height:48px}[data-device=phone] .intro .get a{flex:1 1 auto;justify-content:center;padding:0 12px;white-space:nowrap}
+[data-device=phone] .peek{margin-top:16px}[data-device=phone] .peek img{max-height:none}
+/* The word of an agent and what the ledger adds, side by side */
+[data-device=phone] .cases li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px;padding:16px}[data-device=phone] .cases h3{grid-column:1/-1}
+[data-device=phone] .cases .with{padding:0 0 0 12px;border:0;border-inline-start:2px solid var(--accent)}
+@media(max-width:339px){[data-device=phone] .cases li{grid-template-columns:minmax(0,1fr)}}
+/* The six rules: one list */
+[data-device=phone] .rules.pairs{margin-top:16px;padding:0 16px;counter-reset:rule}[data-device=phone] .pairs li{padding:12px 0;counter-increment:rule}[data-device=phone] .pairs li+li{border-top:1px solid var(--edge)}
+[data-device=phone] .pairs .wrap>div>*{margin-top:4px}[data-device=phone] .pairs .wrap>div>h3{margin:0;letter-spacing:0}[data-device=phone] .pairs h3::before{content:counter(rule);color:var(--accent);margin-inline-end:8px;font-variant-numeric:tabular-nums}
+[data-device=phone] .pairs p{font-size:16px}[data-device=phone] .pairs small{font-size:14px}
+/* The three layouts: the capture leaves room for the start of the next section */
+[data-device=phone] .scene{--box:clamp(340px,calc(var(--view) - var(--dock) - 250px),540px)}[data-device=phone] .scene figure{height:auto}[data-device=phone] .scene figure img{width:100%;max-height:none}[data-device=phone] #panel-phone img{width:calc(var(--box)*.462)}
+[data-device=phone] .kinds{display:flex}[data-device=phone] .kinds button{flex:1;min-width:0;min-height:48px;padding:0 4px}[data-device=phone] .scene figcaption{margin:8px 0}
+/* The ten screens: cards to choose from, each with the top of its capture, in place of a strip to swipe through */
+[data-device=phone] .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}[data-device=phone] .tiles button{display:block;padding:0;overflow:hidden;text-align:start;font-weight:600;line-height:24px}[data-device=phone] .tiles span{display:block;padding:8px 10px;border-top:1px solid var(--edge)}
+.tiles img{display:block;width:100%;height:auto;aspect-ratio:10/7;object-fit:cover;object-position:0 0;background:#fafafa}
+/* The design choices: the label beside its text */
+[data-device=phone] .choices li{padding:16px}[data-device=phone] .choices dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;margin-top:8px}[data-device=phone] .choices dt{margin:0;line-height:24px}
+/* The structure in one window */
+[data-device=phone] .title{font-size:20px;line-height:1.35}[data-device=phone] .flow{column-gap:8px;grid-template-rows:auto 40px auto 24px auto 24px auto}[data-device=phone] .flow .box{padding:8px 12px}[data-device=phone] .box h3{font-size:16px;line-height:24px}[data-device=phone] .box p{font-size:14px;line-height:20px;margin-top:0}
+/* The four steps on one line, in one card */
+[data-device=phone] .path{grid-template-columns:minmax(0,1fr);gap:0;padding:16px}[data-device=phone] .path li{padding:4px 0 16px 44px}[data-device=phone] .path li:last-child{padding-bottom:0}[data-device=phone] .path b{width:32px;height:32px;font-size:15px}[data-device=phone] .path p{margin-top:0}
+[data-device=phone] .path li:not(:last-child)::before{top:36px;bottom:2px;left:15px}[data-device=phone] .path li:not(:last-child)::after{bottom:2px;left:11px}
+[data-device=phone] .proof{margin-top:8px;padding:16px 16px 4px}[data-device=phone] .proof p+p{margin-top:0}[data-device=phone] .proof a{display:flex;align-items:center;min-height:48px}
+/* Getting started */
+[data-device=phone] .docs{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px}[data-device=phone] .docs a{padding:12px 0;font-size:16px;line-height:24px}
+[data-device=phone] footer{padding:8px 16px;line-height:48px}[data-device=phone] footer a{padding-block:16px;white-space:nowrap}
+/* An enlarged capture takes the whole phone. The phone capture fits its width, the wider ones keep their size and move under the finger. */
+[data-device=phone] dialog{width:100vw;height:100vh;height:100dvh;max-height:none;border-radius:0}[data-device=phone] dialog div{flex:1;overscroll-behavior:contain}[data-device=phone] dialog button{min-height:48px;outline-offset:-4px}[data-device=phone] dialog img[width="390"]{width:100%;height:auto}
+.walk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;border-top:1px solid var(--edge);text-align:center;line-height:20px}.walk button{align-self:center}.walk p{min-height:80px;align-content:center;padding:8px 0;font-size:14px;color:var(--muted)}.walk b{display:block;font-size:16px;line-height:24px;color:var(--ink)}
+/* On its side the phone is low and wide */
+@media(max-height:480px){:root[data-device=phone]{--dock:49px}[data-device=phone] .tabs a{grid-auto-flow:column;justify-content:center;align-items:center;gap:6px}}
+@media(min-width:560px){[data-device=phone] .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}

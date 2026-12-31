@@ -12,7 +12,7 @@ const template = () => root.dataset.device;
 let section = '';
 $('other').onclick = () => { $('other').hash = section === 'hero' ? '' : section; };
 
-// ---- The captures: phone and tablet swipe through one layout, the desktop picks a screen from a list and a layout above it
+// ---- The captures: the desktop picks a screen from a list and a layout above it, the tablet swipes through one layout, and the phone picks from ten small pictures
 const sizes = { phone: [390, 844], tablet: [1180, 820], desktop: [1366, 768] };
 const ko = lang() === 'ko', names = ko ? { phone: '휴대전화', tablet: '태블릿', desktop: '데스크톱' } : { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 // The page brings the ten screens with their names and texts. From here on they are drawn for the template and the layout.
@@ -25,7 +25,10 @@ const figure = (s, d) => {
 function gallery() {
   const d = picked || template();
   for (const b of $('pick').children) b.setAttribute('aria-pressed', b.dataset.d === d);
-  if (template() === 'desktop') {
+  $('pick').hidden = template() === 'phone'; // the section above has just shown the three layouts
+  if (template() === 'phone') {
+    $('shots').innerHTML = `<div class="tiles">${screens.map((s, i) => `<button type="button" data-walk="${i}" aria-label="${s.name}, ${ko ? '크게 보기' : 'enlarge'}"><img src="${base}shots/${s.id}-phone-${lang()}.webp" width="390" height="844" loading="lazy" alt=""><span>${s.name}</span></button>`).join('')}</div>`;
+  } else if (template() === 'desktop') {
     $('shots').innerHTML = `<div class="list" role="group">${screens.map((s, i) => `<button type="button" data-i="${i}" aria-pressed="${i === screen}">${s.name}</button>`).join('')}</div>
       ${figure(screens[screen], d)}<figcaption>${screens[screen].text}</figcaption></figure>`;
   } else {
@@ -49,9 +52,21 @@ $('shots').onclick = e => {
   if (!b) return;
   if (b.dataset.i) { screen = +b.dataset.i; gallery(); document.querySelector(`.list [data-i="${screen}"]`).focus({ preventScroll: true }); }
   else if (b.dataset.by) turn(+b.dataset.by);
+  else if (b.dataset.walk) walk(+b.dataset.walk);
   else enlarge(b.querySelector('img'));
 };
-function enlarge(img) { $('large-img').src = img.src; $('large-img').alt = img.alt; $('large-img').width = +img.getAttribute('width'); $('large-img').height = +img.getAttribute('height'); $('large').showModal(); }
+function draw(src, alt, w, h) { const i = $('large-img'); i.src = src; i.alt = alt; i.width = w; i.height = h; i.parentElement.scrollTo(0, 0); if (!$('large').open) $('large').showModal(); }
+function enlarge(img) { $('walk').hidden = true; draw(img.src, img.alt, +img.getAttribute('width'), +img.getAttribute('height')); }
+// On a phone the enlarged screens lead on to each other, and the last one to the first
+let step = 0;
+function walk(i) {
+  step = (i + screens.length) % screens.length;
+  const s = screens[step];
+  $('walk').hidden = false; $('walk-name').textContent = `${s.name} ${step + 1}/${screens.length}`; $('walk-text').textContent = s.text;
+  draw(`${base}shots/${s.id}-phone-${lang()}.webp`, s.alt, ...sizes.phone);
+}
+$('back').onclick = () => walk(step - 1);
+$('forth').onclick = () => walk(step + 1);
 $('shots').onkeydown = e => { if (e.target.classList.contains('reel') && /^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); turn(e.key === 'ArrowLeft' ? -1 : 1); } };
 $('shut').onclick = () => $('large').close();
 $('large').onclick = e => { if (e.target === $('large')) $('large').close(); };
