@@ -4,10 +4,10 @@ package org.veridger.application.support;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -118,37 +118,39 @@ public final class TestBeans {
             StorageKeys.class);
 
     /**
-     * The other parts of the product that each subject is connected with, listed here once. A part that the test stands in for is
-     * left out.
+     * The parts of the product that a class is connected with, listed here once; the parts of a part follow from its own entry.
      */
     private static final Map<Class<?>, List<Class<?>>> PARTS = Map.ofEntries(
             Map.entry(AdrReadService.class, List.of(Cursors.class)),
             Map.entry(AttachmentKeys.class, List.of(PrivateFiles.class)),
             Map.entry(AttachmentRekey.class, List.of(StorageKeys.class)),
             Map.entry(AttentionService.class, List.of(Cursors.class)),
+            Map.entry(AuthorizeRequests.class, List.of(LedgerJson.class)),
             Map.entry(BatchLockPlanner.class, List.of(BatchMilestonePins.class)),
+            Map.entry(CaseResultPages.class, List.of(Cursors.class)),
             Map.entry(CatalogService.class, List.of(Cursors.class)),
             Map.entry(CiOidcExchangeService.class, List.of(CiOidcExchangeSteps.class, ExchangeRateLimitConfiguration.class)),
             Map.entry(CiTokenService.class, List.of(OwnerAuditWriter.class)),
             Map.entry(ConsoleTestCaseOperation.class, List.of(CaseMilestones.class)),
             Map.entry(CorrectOperation.class, List.of(WriteTools.class)),
-            Map.entry(DetailScreens.class, List.of(TestsCards.class, TestsCardItems.class, RecordTexts.class)),
+            Map.entry(DetailScreens.class, List.of(TestsCards.class)),
             Map.entry(DetailService.class, List.of(LinkedRecords.class, IssueObservations.class)),
             Map.entry(HistoryRedaction.class, List.of(LedgerJson.class)),
             Map.entry(HistoryService.class, List.of(Cursors.class)),
             Map.entry(HttpOidcKeySource.class, List.of(LedgerJson.class)),
             Map.entry(LinkOperation.class, List.of(WriteTools.class)),
             Map.entry(ListService.class, List.of(Cursors.class)),
-            Map.entry(MilestoneOrderBackfill.class, List.of(MilestoneOrderNumbering.class, LedgerJson.class)),
+            Map.entry(MilestoneOrderBackfill.class, List.of(MilestoneOrderNumbering.class)),
             Map.entry(MilestoneOrderNumbering.class, List.of(LedgerJson.class)),
-            Map.entry(MilestoneScreens.class, List.of(MilestoneService.class, MilestoneCloseGuard.class)),
+            Map.entry(MilestoneScreens.class, List.of(MilestoneService.class)),
             Map.entry(MilestoneService.class, List.of(MilestoneCloseGuard.class)),
             Map.entry(MilestoneWorkspaceScreens.class, List.of(MilestoneCasesTab.class, Cursors.class,
-                                                               MilestoneReleaseChecks.class)),
+                MilestoneReleaseChecks.class)),
+            Map.entry(NewLinks.class, List.of(TestTags.class)),
             Map.entry(OAuthAdminService.class, List.of(LedgerJson.class)),
-            Map.entry(OAuthConsentService.class, List.of(LedgerJson.class, AuthorizeRequests.class, ConsentGrants.class)),
+            Map.entry(OAuthConsentService.class, List.of(AuthorizeRequests.class, ConsentGrants.class)),
             Map.entry(OAuthPruner.class, List.of(OAuthPruneService.class)),
-            Map.entry(OAuthScreens.class, List.of(LedgerJson.class, SigningKeysTab.class, CiCredentialsTab.class)),
+            Map.entry(OAuthScreens.class, List.of(SigningKeysTab.class, CiCredentialsTab.class)),
             Map.entry(OAuthSettingService.class, List.of(LedgerJson.class)),
             Map.entry(OAuthTokenPolicyService.class, List.of(OwnerAuditWriter.class)),
             Map.entry(OidcJwtVerifier.class, List.of(LedgerJson.class)),
@@ -157,27 +159,29 @@ public final class TestBeans {
             Map.entry(RecordCaseOperation.class, List.of(WriteTools.class)),
             Map.entry(RecordVerificationOperation.class, List.of(WriteTools.class)),
             Map.entry(SaveOperation.class, List.of(WriteTools.class, NewItemIds.class)),
+            Map.entry(ScopeLinkChange.class, List.of(CaseMilestones.class)),
             Map.entry(SearchService.class, List.of(Cursors.class)),
+            Map.entry(SigningKeysTab.class, List.of(LedgerJson.class)),
+            Map.entry(TestCaseReads.class, List.of(CaseRows.class)),
             Map.entry(TestCaseSaveOperation.class, List.of(WriteTools.class, TestMilestones.class, TestTags.class,
-                                                           CaseMilestones.class)),
-            Map.entry(TestCaseScreens.class, List.of(Cursors.class, CaseRows.class, TestCaseViews.class,
-                                                     CaseResultPages.class)),
+                CaseMilestones.class)),
+            Map.entry(TestCaseScreens.class, List.of(CaseRows.class, TestCaseViews.class, CaseResultPages.class)),
             Map.entry(TestIngestSteps.class, List.of(TestResultRows.class)),
-            Map.entry(TestLinkOperation.class, List.of(WriteTools.class, NewLinks.class, TestTags.class,
-                                                       LinkSubjects.class, CaseMilestones.class, ScopeLinkChange.class,
-                                                       TestMilestones.class)),
-            Map.entry(TestReadService.class, List.of(Cursors.class, TestCaseReads.class, CaseRows.class,
-                                                     TestRunReads.class, TestStandingReads.class, LinkReads.class,
-                                                     TestCheckReads.class)),
+            Map.entry(TestLinkOperation.class, List.of(WriteTools.class, NewLinks.class, LinkSubjects.class,
+                ScopeLinkChange.class, TestMilestones.class)),
+            Map.entry(TestReadService.class, List.of(Cursors.class, TestCaseReads.class, TestRunReads.class,
+                TestStandingReads.class, TestCheckReads.class)),
             Map.entry(TestResultsOperation.class, List.of(WriteTools.class, CaseMilestones.class, TestRuns.class,
-                                                          TestIngestRoom.class, TestResultRows.class)),
+                TestIngestRoom.class, TestResultRows.class)),
             Map.entry(TestRunScreens.class, List.of(Cursors.class)),
             Map.entry(TestScreens.class, List.of(Cursors.class, TestCaseViews.class)),
+            Map.entry(TestStandingReads.class, List.of(LinkReads.class, CaseRows.class)),
             Map.entry(TestSyncOperation.class, List.of(WriteTools.class, CaseMilestones.class, TestIngestRoom.class)),
-            Map.entry(TestsCards.class, List.of(TestsCardItems.class, RecordTexts.class)),
+            Map.entry(TestsCardItems.class, List.of(RecordTexts.class)),
+            Map.entry(TestsCards.class, List.of(TestsCardItems.class)),
             Map.entry(TransitionOperation.class, List.of(WriteTools.class)),
             Map.entry(UploadService.class, List.of(LedgerJson.class, StorageKeys.class, KeptAttachments.class,
-                                                   AttachmentReaders.class)));
+                AttachmentReaders.class)));
 
     /** The container of these parts of the product, with these objects standing in for everything else that they ask for. */
     public static AnnotationConfigApplicationContext context(List<?> given, List<Class<?>> parts) {
@@ -214,10 +218,18 @@ public final class TestBeans {
      * part of the product holds anything that a close would end.
      */
     public static <T> T assemble(Class<T> subject, List<?> given) {
-        List<Class<?>> parts = Stream.<Class<?>>concat(PARTS.getOrDefault(subject, List.of()).stream()
-                .filter(part -> given.stream().noneMatch(part::isInstance)), Stream.of(subject)).toList();
-        try (AnnotationConfigApplicationContext context = context(given, parts)) {
+        Set<Class<?>> parts = new LinkedHashSet<>();
+        addWithParts(subject, given, parts);
+        try (AnnotationConfigApplicationContext context = context(given, List.copyOf(parts))) {
             return context.getBean(subject);
+        }
+    }
+
+    /** The part and what it is connected with, but nothing of a part that the test stands in for. */
+    private static void addWithParts(Class<?> part, List<?> given, Set<Class<?>> parts) {
+        if (parts.add(part)) {
+            PARTS.getOrDefault(part, List.of()).stream().filter(next -> given.stream().noneMatch(next::isInstance))
+                    .forEach(next -> addWithParts(next, given, parts));
         }
     }
 }

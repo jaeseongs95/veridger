@@ -619,6 +619,8 @@ class TestOperationsBoundaryTest {
     @DisplayName("a value of a control character is refused for that character in every field of a test scope, a milestone and a staged "
             + "file, not taken for one that was left out")
     void aControlCharacterIsNoMissingValue() {
+        TestMilestones milestones = TestBeans.assemble(TestMilestones.class, List.of(mock(ProjectAttributeService.class),
+                mock(MilestoneRepository.class)));
         TestLinkOperation scope = TestBeans.assemble(TestLinkOperation.class, List.of(mock(WriteGate.class),
                 mock(ReceiptService.class), mock(Rows.class), mock(HistoryWriter.class), CLOCK,
                 mock(ProjectAttributeService.class), mock(MilestoneRepository.class), mock(TestScopeRepository.class),

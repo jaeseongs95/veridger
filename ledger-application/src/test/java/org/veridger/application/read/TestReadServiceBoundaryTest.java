@@ -94,14 +94,11 @@ class TestReadServiceBoundaryTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        CaseRows caseRows = TestBeans.assemble(CaseRows.class, List.of(cases, linkedTests, scopes, tags,
-                mock(LinkRepository.class), mock(EntityLookupRepository.class), mock(RecordEvidence.class)));
-        LinkReads linkReads = TestBeans.assemble(LinkReads.class, List.of(scopes, testGate, lookup,
-                mock(IssueCaseRepository.class), mock(SpecRepository.class), mock(TaskRepository.class),
-                mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class)));
-        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
         TestReadService service = TestBeans.assemble(TestReadService.class, List.of(projects, milestones, cases, tags,
-                standings, runs, mock(CoverageReads.class), mock(PurposeChecks.class), mock(RecordChecks.class)));
+                standings, runs, linkedTests, scopes, testGate, lookup, mock(LinkRepository.class),
+                mock(IssueCaseRepository.class), mock(SpecRepository.class), mock(TaskRepository.class),
+                mock(PurposeRepository.class), mock(CoverageReads.class), mock(PurposeChecks.class), mock(RecordChecks.class),
+                mock(RecordEvidence.class)));
         return new Harness(service, projects, milestones, cases, linkedTests, tags, runs, standings, scopes,
                 testGate, lookup);
     }

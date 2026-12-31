@@ -99,6 +99,7 @@ class TestScreensBoundaryTest {
         TestRunRepository runs = mock(TestRunRepository.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
         ConsoleTestService consoleTests = mock(ConsoleTestService.class);
         when(choices.projectName(anyString())).thenReturn("Project Alpha");
         when(choices.codes(CodeGroup.TEST_CASE_KIND)).thenReturn(List.of());

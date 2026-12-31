@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
 import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
@@ -57,8 +56,7 @@ class OAuthTokenPolicyServiceTest {
         ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L);
         Clock fixedClock = Clock.fixed(NOW, ZoneOffset.UTC);
-        OwnerAuditWriter audit = TestBeans.assemble(OwnerAuditWriter.class, List.of(auditRepository, ids, fixedClock));
-        service = TestBeans.assemble(OAuthTokenPolicyService.class, List.of(repository, fixedClock));
+        service = TestBeans.assemble(OAuthTokenPolicyService.class, List.of(repository, auditRepository, ids, fixedClock));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0912")
