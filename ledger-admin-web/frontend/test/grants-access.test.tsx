@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The session grants page: the dialogs that change permissions and what their forms send.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { Device } from "@/lib/types";
 import { dialog, type Opened, openPage, openRow, type PageData, sample, settled, takeAction } from "./page";
@@ -26,7 +26,15 @@ const NAMES: Record<string, RegExp> = {
   rule_propose: /^Propose work rules/,
   test_sync: /^Manage and sync test cases/,
 };
-const PRESET = { id: "p1", name: "Docs writer", description: "Writes documents", scopes: ["read", "verify"], defaultExpiryDays: 30, version: 3, hasSensitiveScopes: true };
+const PRESET = {
+  id: "p1",
+  name: "Docs writer",
+  description: "Writes documents",
+  scopes: ["read", "verify"],
+  defaultExpiryDays: 30,
+  version: 3,
+  hasSensitiveScopes: true,
+};
 
 /** The page with a session chosen, with every kind of permission to choose from. */
 async function session(change: (props: Record<string, unknown>) => Record<string, unknown> = () => ({})): Promise<PageData> {
@@ -35,7 +43,10 @@ async function session(change: (props: Record<string, unknown>) => Record<string
 }
 
 /** The same page as the server shows it when it refuses a form. */
-const refused = (page: PageData, extra: Record<string, unknown>): PageData => ({ ...page, props: { ...page.props, formErrorDetail: "Some entries need a change.", ...extra } });
+const refused = (page: PageData, extra: Record<string, unknown>): PageData => ({
+  ...page,
+  props: { ...page.props, formErrorDetail: "Some entries need a change.", ...extra },
+});
 
 const box = (form: HTMLElement, token: string) => within(form).getByRole<HTMLInputElement>("checkbox", { name: NAMES[token] });
 const button = (within_: HTMLElement, name: string | RegExp) => within(within_).getByRole<HTMLButtonElement>("button", { name });
@@ -43,7 +54,8 @@ const button = (within_: HTMLElement, name: string | RegExp) => within(within_).
 const danger = () => screen.getByRole("button", { name: "Danger zone" });
 
 /** Opens a tab of a grant form: the session and its terms, or the permissions. */
-const tab = async (user: Opened["user"], form: HTMLElement, name: "Session" | "Scopes") => user.click(within(form).getByRole("tab", { name: new RegExp(`^${name}`) }));
+const tab = async (user: Opened["user"], form: HTMLElement, name: "Session" | "Scopes") =>
+  user.click(within(form).getByRole("tab", { name: new RegExp(`^${name}`) }));
 
 test(
   "deleting a session asks again with the focus on Cancel, stays off until its name is typed, and sends the name and the page to come back to",
@@ -84,19 +96,22 @@ test(
   }),
 );
 
-test("the permission editor leads to the revocation of its project, and Cancel there gives the focus back to the editor button", veridgerCase("PG_LEDGER_MCP-TC-INT-10546", async () => {
-  const { sent, user } = await openPage(await session());
-  const edit = await editPermissions(user, PROJECT);
-  const editor = await dialog("Edit project permissions");
-  await waitFor(() => expect(editor.contains(document.activeElement)).toBe(true));
-  await user.click(button(editor, "Revoke all permissions on this project…"));
-  const asked = await dialog(`Revoke the permissions of ${LABEL} on ${PROJECT}?`);
-  expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  await waitFor(() => expect(document.activeElement).toBe(button(asked, "Cancel")));
-  await user.click(button(asked, "Cancel"));
-  await waitFor(() => expect(document.activeElement).toBe(edit));
-  expect(sent).toEqual([]);
-}));
+test(
+  "the permission editor leads to the revocation of its project, and Cancel there gives the focus back to the editor button",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10546", async () => {
+    const { sent, user } = await openPage(await session());
+    const edit = await editPermissions(user, PROJECT);
+    const editor = await dialog("Edit project permissions");
+    await waitFor(() => expect(editor.contains(document.activeElement)).toBe(true));
+    await user.click(button(editor, "Revoke all permissions on this project…"));
+    const asked = await dialog(`Revoke the permissions of ${LABEL} on ${PROJECT}?`);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(button(asked, "Cancel")));
+    await user.click(button(asked, "Cancel"));
+    await waitFor(() => expect(document.activeElement).toBe(edit));
+    expect(sent).toEqual([]);
+  }),
+);
 
 test("an editor with an unsaved change asks before the revocation takes its place", veridgerCase("PG_LEDGER_MCP-TC-INT-10547", async () => {
   const { user } = await openPage(await session());
@@ -198,11 +213,15 @@ test(
     expect(opened.sent[0]!.form.shown).toBe((clients.props.clientShown as Record<string, string>)["oc_f2bdab331650344c6a0389b8"]);
 
     const codes = await sample("codes");
-    const code = (codes.props.codes as { group: string; code: string; nameKo: string; state: string }[]).find((one) => one.state === "ACTIVE")!;
+    const code = (codes.props.codes as { group: string; code: string; nameKo: string; state: string }[]).find(
+      (one) => one.state === "ACTIVE",
+    )!;
     const versions = { ...(codes.props.codeVersions as Record<string, number>), [`${code.group}/${code.code}`]: 7 };
     opened = await openPage(codes, { props: { codes: [code], codeVersions: versions, groups: [code.group] } });
     const act = async (name: string) => {
-      await opened.user.click(within(screen.getByRole("row", { name: new RegExp(code.nameKo) })).getByRole("button", { name: "More actions" }));
+      await opened.user.click(
+        within(screen.getByRole("row", { name: new RegExp(code.nameKo) })).getByRole("button", { name: "More actions" }),
+      );
       await opened.user.click(await screen.findByRole("menuitem", { name }));
     };
     await act("Edit");
@@ -222,7 +241,10 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-INT-10246", async () => {
     const page = await session();
     const { sent, answer, user } = await openPage(page);
-    answer(() => ({ status: 400, page: refused(page, { fieldErrors: { authorScopes: "Choose a permission." }, authorGrantForm: { author: SESSION } }) }));
+    answer(() => ({
+      status: 400,
+      page: refused(page, { fieldErrors: { authorScopes: "Choose a permission." }, authorGrantForm: { author: SESSION } }),
+    }));
     await user.click(screen.getByRole("button", { name: "Add project" }));
     const form = await dialog("Add project permissions");
     await user.type(within(form).getByRole("textbox", { name: "Note" }), "typed note");
@@ -244,7 +266,10 @@ test(
     const page = await session();
     const { sent, answer, user } = await openPage(page);
     let release = () => {};
-    answer(() => new Promise((resolve) => (release = () => resolve({ status: 400, page: refused(page, { fieldErrors: { alias: "Too long." } }) }))));
+    answer(
+      () =>
+        new Promise((resolve) => (release = () => resolve({ status: 400, page: refused(page, { fieldErrors: { alias: "Too long." } }) }))),
+    );
     await user.click(screen.getByRole("button", { name: "Edit alias" }));
     const form = await dialog("Edit alias");
     const save = button(form, "Save");
@@ -258,42 +283,48 @@ test(
   }),
 );
 
-test("a refused alias keeps what was typed and moves the focus to it with the sentence of its error", veridgerCase("PG_LEDGER_MCP-TC-INT-10548", async () => {
-  const page = await session();
-  const { answer, user } = await openPage(page);
-  answer(() => ({ status: 400, page: refused(page, { fieldErrors: { alias: "Too long." } }) }));
-  await user.click(screen.getByRole("button", { name: "Edit alias" }));
-  const form = await dialog("Edit alias");
-  const input = within(form).getByRole("textbox", { name: "Session alias" });
-  await user.clear(input);
-  await user.type(input, "typed");
-  await user.click(button(form, "Save"));
-  await waitFor(() => expect(document.activeElement).toBe(input));
-  expect((input as HTMLInputElement).value).toBe("typed");
-  expect(input.getAttribute("aria-invalid")).toBe("true");
-  expect(document.getElementById(input.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toBe("Too long.");
-}));
+test(
+  "a refused alias keeps what was typed and moves the focus to it with the sentence of its error",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10548", async () => {
+    const page = await session();
+    const { answer, user } = await openPage(page);
+    answer(() => ({ status: 400, page: refused(page, { fieldErrors: { alias: "Too long." } }) }));
+    await user.click(screen.getByRole("button", { name: "Edit alias" }));
+    const form = await dialog("Edit alias");
+    const input = within(form).getByRole("textbox", { name: "Session alias" });
+    await user.clear(input);
+    await user.type(input, "typed");
+    await user.click(button(form, "Save"));
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect((input as HTMLInputElement).value).toBe("typed");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toBe("Too long.");
+  }),
+);
 
-test("a new session is typed in with its host, and a pasted host and ID fills both inputs", veridgerCase("PG_LEDGER_MCP-TC-INT-10549", async () => {
-  const { sent, user } = await openPage(await session());
-  await user.click(screen.getByRole("button", { name: "Give permission" }));
-  const form = await dialog("Grant session access");
-  const id = within(form).getByRole("textbox", { name: "Session ID" });
-  await user.click(id);
-  await user.paste("claude:abc-123");
-  expect((id as HTMLInputElement).value).toBe("abc-123");
-  expect((within(form).getByRole("combobox", { name: "Host" }) as HTMLSelectElement).value).toBe("claude");
-  await user.selectOptions(within(form).getByRole("combobox", { name: "Host" }), "custom");
-  await user.type(within(form).getByRole("textbox", { name: "Custom host" }), "myhost");
-  await user.click(button(form, "+30d"));
-  await tab(user, form, "Scopes");
-  await user.click(box(form, "read"));
-  await user.click(button(form, "Grant permissions"));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.url).toBe("/grants/author");
-  expect(sent[0]!.form).toMatchObject({ host: "custom", customHost: "myhost", sessionId: "abc-123", scopes: "read", project: "STUDIO" });
-  expect(sent[0]!.form.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-}));
+test(
+  "a new session is typed in with its host, and a pasted host and ID fills both inputs",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10549", async () => {
+    const { sent, user } = await openPage(await session());
+    await user.click(screen.getByRole("button", { name: "Give permission" }));
+    const form = await dialog("Grant session access");
+    const id = within(form).getByRole("textbox", { name: "Session ID" });
+    await user.click(id);
+    await user.paste("claude:abc-123");
+    expect((id as HTMLInputElement).value).toBe("abc-123");
+    expect((within(form).getByRole("combobox", { name: "Host" }) as HTMLSelectElement).value).toBe("claude");
+    await user.selectOptions(within(form).getByRole("combobox", { name: "Host" }), "custom");
+    await user.type(within(form).getByRole("textbox", { name: "Custom host" }), "myhost");
+    await user.click(button(form, "+30d"));
+    await tab(user, form, "Scopes");
+    await user.click(box(form, "read"));
+    await user.click(button(form, "Grant permissions"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.url).toBe("/grants/author");
+    expect(sent[0]!.form).toMatchObject({ host: "custom", customHost: "myhost", sessionId: "abc-123", scopes: "read", project: "STUDIO" });
+    expect(sent[0]!.form.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  }),
+);
 
 test("revoking everything of a session sends its author and no project", veridgerCase("PG_LEDGER_MCP-TC-INT-10550", async () => {
   const { sent, user } = await openPage(await session());
@@ -305,30 +336,35 @@ test("revoking everything of a session sends its author and no project", veridge
   expect(sent[0]!.form).toMatchObject({ author: SESSION, project: "" });
 }));
 
-test("a saved preset fills the choice and the expiry, and the choice can be saved as a preset without losing what was typed", veridgerCase("PG_LEDGER_MCP-TC-INT-10551", async () => {
-  const { sent, user } = await openPage(await session(() => ({ presets: [PRESET] })));
-  await user.click(screen.getByRole("button", { name: "Add project" }));
-  const form = await dialog("Add project permissions");
-  await tab(user, form, "Scopes");
-  // the saved presets are one choice, however many there are
-  await user.selectOptions(within(form).getByRole("combobox", { name: "Saved presets" }), "p1");
-  expect(box(form, "verify").checked).toBe(true);
-  expect(within(form).getByText('Applied preset "Docs writer".')).toBeTruthy();
-  await tab(user, form, "Session");
-  // the expiry is picked in the time of the browser
-  expect((within(form).getByLabelText("Expires (empty: never)") as HTMLInputElement).value, "the preset fills the expiry too").not.toBe("");
-  await tab(user, form, "Scopes");
-  await user.click(button(form, "Help for Verify"));
-  await user.click(button(form, "Save current selection as preset"));
-  const preset = await dialog("New permission preset");
-  await user.type(within(preset).getByRole("textbox", { name: "Preset name" }), "Saved one");
-  await user.click(button(preset, "Save preset"));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.url).toBe("/grants/presets");
-  expect(sent[0]!.form).toMatchObject({ name: "Saved one", scopes: ["read", "verify"] });
-  const back = await dialog("Add project permissions");
-  expect(box(back, "verify").checked).toBe(true);
-}));
+test(
+  "a saved preset fills the choice and the expiry, and the choice can be saved as a preset without losing what was typed",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10551", async () => {
+    const { sent, user } = await openPage(await session(() => ({ presets: [PRESET] })));
+    await user.click(screen.getByRole("button", { name: "Add project" }));
+    const form = await dialog("Add project permissions");
+    await tab(user, form, "Scopes");
+    // the saved presets are one choice, however many there are
+    await user.selectOptions(within(form).getByRole("combobox", { name: "Saved presets" }), "p1");
+    expect(box(form, "verify").checked).toBe(true);
+    expect(within(form).getByText('Applied preset "Docs writer".')).toBeTruthy();
+    await tab(user, form, "Session");
+    // the expiry is picked in the time of the browser
+    expect((within(form).getByLabelText("Expires (empty: never)") as HTMLInputElement).value, "the preset fills the expiry too").not.toBe(
+      "",
+    );
+    await tab(user, form, "Scopes");
+    await user.click(button(form, "Help for Verify"));
+    await user.click(button(form, "Save current selection as preset"));
+    const preset = await dialog("New permission preset");
+    await user.type(within(preset).getByRole("textbox", { name: "Preset name" }), "Saved one");
+    await user.click(button(preset, "Save preset"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.url).toBe("/grants/presets");
+    expect(sent[0]!.form).toMatchObject({ name: "Saved one", scopes: ["read", "verify"] });
+    const back = await dialog("Add project permissions");
+    expect(box(back, "verify").checked).toBe(true);
+  }),
+);
 
 test("a saved preset is edited with its version and deleted after a question", veridgerCase("PG_LEDGER_MCP-TC-INT-10552", async () => {
   const { sent, user } = await openPage(await session(() => ({ presets: [PRESET] })));
@@ -346,20 +382,26 @@ test("a saved preset is edited with its version and deleted after a question", v
   ]);
 }));
 
-test("the permissions that narrow the list are chosen in a dialog and go into the address", veridgerCase("PG_LEDGER_MCP-TC-INT-10553", async () => {
-  const { sent, user } = await openPage(await session());
-  await user.click(screen.getByRole("button", { name: /^Permission/ }));
-  const form = await dialog("Permission filter");
-  await user.click(within(form).getByRole("checkbox", { name: "Verify" }));
-  await user.click(button(form, "Apply"));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.method).toBe("GET");
-  expect(sent[0]!.url).toContain("scope=verify");
-}));
+test(
+  "the permissions that narrow the list are chosen in a dialog and go into the address",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10553", async () => {
+    const { sent, user } = await openPage(await session());
+    await user.click(screen.getByRole("button", { name: /^Permission/ }));
+    const form = await dialog("Permission filter");
+    await user.click(within(form).getByRole("checkbox", { name: "Verify" }));
+    await user.click(button(form, "Apply"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.method).toBe("GET");
+    expect(sent[0]!.url).toContain("scope=verify");
+  }),
+);
 
 /** Opens the editor of the permissions on a project from its row; gives the button of the row that has the focus again later. */
 async function editPermissions(user: Opened["user"], project: string): Promise<HTMLElement> {
-  const row = screen.getAllByRole("button", { name: new RegExp(project) }).find((one) => one.getAttribute("aria-haspopup") === "dialog")!.closest("tr, li") as HTMLElement;
+  const row = screen
+    .getAllByRole("button", { name: new RegExp(project) })
+    .find((one) => one.getAttribute("aria-haspopup") === "dialog")!
+    .closest("tr, li") as HTMLElement;
   // the only action of a row stands as its own button; the button that opened the editor gets the focus back
   const opener = within(row).queryByRole("button", { name: "Edit" }) ?? within(row).getByRole("button", { name: "More actions" });
   await takeAction(user, row, "Edit");
@@ -367,30 +409,39 @@ async function editPermissions(user: Opened["user"], project: string): Promise<H
 }
 
 describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
-  test("a list without sessions says how to begin, and one without a match offers to reset the filters", veridgerCase("PG_LEDGER_MCP-TC-INT-10554", async () => {
-    await openPage("grants", { device, props: { rows: [], sessionTotal: 0, matchingCount: 0 } });
-    expect(screen.getByText("No session has permissions yet.")).toBeTruthy();
-    await openPage("grants", { device, props: { rows: [], matchingCount: 0 } });
-    expect(screen.getByText("No session matches the filters.")).toBeTruthy();
-  }));
+  test(
+    "a list without sessions says how to begin, and one without a match offers to reset the filters",
+    veridgerCase("PG_LEDGER_MCP-TC-INT-10554", async () => {
+      await openPage("grants", { device, props: { rows: [], sessionTotal: 0, matchingCount: 0 } });
+      expect(screen.getByText("No session has permissions yet.")).toBeTruthy();
+      await openPage("grants", { device, props: { rows: [], matchingCount: 0 } });
+      expect(screen.getByText("No session matches the filters.")).toBeTruthy();
+    }),
+  );
 
-  test("the chosen session shows what it holds, with the actions that take it away folded", veridgerCase("PG_LEDGER_MCP-TC-INT-10555", async () => {
-    const { user } = await openPage(await session(), { device });
-    expect(danger().getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("menuitem", { name: "Delete session…" })).toBeNull();
-    const shown = await openRow(user, new RegExp(PROJECT));
-    expect(within(shown).getByRole("button", { name: `Edit the permissions on ${PROJECT}` })).toBeTruthy();
-  }));
+  test(
+    "the chosen session shows what it holds, with the actions that take it away folded",
+    veridgerCase("PG_LEDGER_MCP-TC-INT-10555", async () => {
+      const { user } = await openPage(await session(), { device });
+      expect(danger().getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByRole("menuitem", { name: "Delete session…" })).toBeNull();
+      const shown = await openRow(user, new RegExp(PROJECT));
+      expect(within(shown).getByRole("button", { name: `Edit the permissions on ${PROJECT}` })).toBeTruthy();
+    }),
+  );
 });
 
-test("on a phone the link back to the list keeps the narrowing and leaves the focus on the row of the session", veridgerCase("PG_LEDGER_MCP-TC-INT-10556", async () => {
-  const page = await session(() => ({ listHref: "/grants?host=claude&limit=50" }));
-  const list = await sample("grants");
-  const rows = list.props.rows as { author: string }[];
-  const chosen = { ...rows[0]!, author: SESSION, alias: LABEL, label: LABEL, href: `/grants?session=${SESSION}&limit=50` };
-  const { sent, answer, user } = await openPage(page, { device: "phone" });
-  answer(() => ({ page: { ...list, props: { ...list.props, rows: [chosen, ...rows] } } }));
-  await user.click(screen.getByRole("link", { name: "Sessions" }));
-  await waitFor(() => expect(sent[0]!.url).toContain("host=claude"));
-  await waitFor(() => expect(document.activeElement?.textContent).toContain(LABEL));
-}));
+test(
+  "on a phone the link back to the list keeps the narrowing and leaves the focus on the row of the session",
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10556", async () => {
+    const page = await session(() => ({ listHref: "/grants?host=claude&limit=50" }));
+    const list = await sample("grants");
+    const rows = list.props.rows as { author: string }[];
+    const chosen = { ...rows[0]!, author: SESSION, alias: LABEL, label: LABEL, href: `/grants?session=${SESSION}&limit=50` };
+    const { sent, answer, user } = await openPage(page, { device: "phone" });
+    answer(() => ({ page: { ...list, props: { ...list.props, rows: [chosen, ...rows] } } }));
+    await user.click(screen.getByRole("link", { name: "Sessions" }));
+    await waitFor(() => expect(sent[0]!.url).toContain("host=claude"));
+    await waitFor(() => expect(document.activeElement?.textContent).toContain(LABEL));
+  }),
+);

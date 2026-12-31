@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The status of a staged update on /updates: how often it is asked, what is told, and when the page loads anew.
 import { router } from "@inertiajs/react";
-import { act, screen } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { act, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { dialog, type Opened, openPage, sample } from "./page";
 
@@ -17,7 +17,8 @@ afterEach(() => {
 
 const HELP = "Downloading and verifying the release in the background. This page refreshes automatically.";
 const RESTARTING = "Services are restarting. Waiting for the admin web to come back online…";
-const unread = (status: number) => `The update status could not be read (HTTP ${status}). Trying again less often; you can also load the page again.`;
+const unread = (status: number) =>
+  `The update status could not be read (HTTP ${status}). Trying again less often; you can also load the page again.`;
 
 /** The waits that the page asked for before its next question, and the question itself, which the test sends. */
 function polls() {
@@ -170,7 +171,9 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1322", async () => {
     const data = await sample("updates");
     const update = data.props.update as Record<string, unknown>;
-    const page = await openPage(data, { props: { update: { ...update, availability: "UPDATE_AVAILABLE", latestVersion: "18.9.0", canApply: true } } });
+    const page = await openPage(data, {
+      props: { update: { ...update, availability: "UPDATE_AVAILABLE", latestVersion: "18.9.0", canApply: true } },
+    });
     let fail: (reason: Error) => void = () => {};
     page.answer(() => new Promise((_, reject) => (fail = reject)));
     const quiet = router.on("networkError", () => false);
@@ -200,17 +203,19 @@ test(
   }),
 );
 
-test("an answer about the update that comes after its page was left loads nothing anew", veridgerCase("PG_LEDGER_MCP-TC-CLI-1734", async () => {
-  const timer = polls();
-  let answer!: (response: Response) => void;
-  vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-  const page = await openStaging();
-  const asked = timer.run();
-  const sessions = await sample("sessions");
-  page.answer(() => ({ page: sessions }));
-  await act(async () => router.visit("/sessions"));
-  await screen.findByRole("heading", { level: 1, name: "Admin sessions" });
-  const reload = watchReload();
+test(
+  "an answer about the update that comes after its page was left loads nothing anew",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1734", async () => {
+    const timer = polls();
+    let answer!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const page = await openStaging();
+    const asked = timer.run();
+    const sessions = await sample("sessions");
+    page.answer(() => ({ page: sessions }));
+    await act(async () => router.visit("/sessions"));
+    await screen.findByRole("heading", { level: 1, name: "Admin sessions" });
+    const reload = watchReload();
 
   await act(async () => {
     answer(new Response(JSON.stringify({ state: "PENDING", currentVersion: "15.0.2" }), { status: 200 }));

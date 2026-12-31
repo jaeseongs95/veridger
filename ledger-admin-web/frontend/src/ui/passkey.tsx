@@ -7,7 +7,17 @@ import { Button, type Look } from "./button";
 import { Notice } from "./status";
 
 /** Runs a passkey ceremony and tells why it did not end. */
-export function PasskeyButton({ children, run, look = "secondary", className }: { children: string; run: () => Promise<void>; look?: Look; className?: string }) {
+export function PasskeyButton({
+  children,
+  run,
+  look = "secondary",
+  className,
+}: {
+  children: string;
+  run: () => Promise<void>;
+  look?: Look;
+  className?: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(passkeysSupported() ? null : "passkey.unsupported");
   const press = async () => {
@@ -24,7 +34,14 @@ export function PasskeyButton({ children, run, look = "secondary", className }: 
   };
   return (
     <div className="grid gap-3">
-      <Button look={look} icon={<KeyRound />} disabled={busy || !passkeysSupported()} aria-busy={busy} onClick={press} className={className}>
+      <Button
+        look={look}
+        icon={<KeyRound />}
+        disabled={busy || !passkeysSupported()}
+        aria-busy={busy}
+        onClick={press}
+        className={className}
+      >
         {busy ? t("passkey.busy") : children}
       </Button>
       {/* the words of a button that cannot be pressed are not told when they change */}

@@ -58,7 +58,10 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
       const request = new AbortController();
       pending.current.request = request;
       try {
-        const answered = await candidatesAt(href("/milestones/workspace/candidates", { project, milestoneId: milestone.id, kind, q }), request.signal);
+        const answered = await candidatesAt(
+          href("/milestones/workspace/candidates", { project, milestoneId: milestone.id, kind, q }),
+          request.signal,
+        );
         if (request.signal.aborted) return;
         setFound(answered);
       } catch (failure) {
@@ -70,7 +73,16 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
     }, 300);
   };
   const title = t("milestones.link.title", label("entity", kind));
-  const answered = found === null ? t("milestones.link.start") : found === "signedOut" ? "" : found === "failed" ? t("milestones.link.failed") : found.length === 0 ? t("milestones.link.none") : t("milestones.link.found", found.length);
+  const answered =
+    found === null
+      ? t("milestones.link.start")
+      : found === "signedOut"
+        ? ""
+        : found === "failed"
+          ? t("milestones.link.failed")
+          : found.length === 0
+            ? t("milestones.link.none")
+            : t("milestones.link.found", found.length);
   const status = late ? t("ui.find.busy") : answered;
   return (
     <Dialog open onClose={onClose} title={title}>

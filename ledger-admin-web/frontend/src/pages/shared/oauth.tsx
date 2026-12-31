@@ -61,7 +61,9 @@ export default function OAuthPage() {
                   <ChevronDown aria-hidden="true" />
                 </Button>
               }
-              actions={all.filter((one) => !inSight.includes(one)).map((one) => ({ label: one.count === undefined ? one.label : `${one.label} ${one.count}`, href: one.href }))}
+              actions={all
+                .filter((one) => !inSight.includes(one))
+                .map((one) => ({ label: one.count === undefined ? one.label : `${one.label} ${one.count}`, href: one.href }))}
             />
           </div>
         ) : (

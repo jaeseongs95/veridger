@@ -36,7 +36,12 @@ export function StateChange({ code, onSaved }: { code: CommonCode; onSaved: () =
   );
   const error = form.error("stateConfirmReactivation");
   return (
-    <Form form={form} save={t(retiring ? "codes.modal.deactivateSubmit" : "codes.modal.reactivateSubmit")} look={retiring ? "danger" : "primary"} blocked={!retiring && !form.data.confirmReactivation}>
+    <Form
+      form={form}
+      save={t(retiring ? "codes.modal.deactivateSubmit" : "codes.modal.reactivateSubmit")}
+      look={retiring ? "danger" : "primary"}
+      blocked={!retiring && !form.data.confirmReactivation}
+    >
       <Facts
         items={[
           [t("codes.group"), label("codeGroup", code.group)],

@@ -11,17 +11,25 @@ import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { Section } from "@/ui/layout";
-import { Parts } from "@/ui/parts";
-import { Notice, Status } from "@/ui/status";
 import { Markdown } from "@/ui/markdown";
 import { TextBox } from "@/ui/more";
+import { Parts } from "@/ui/parts";
+import { Notice, Status } from "@/ui/status";
 import { Code, CopyButton, CopyText, Evidence, None, TextLink, Time } from "@/ui/text";
 import { useFileButtons } from "../file-buttons";
 import { AttachedFiles } from "../files";
 import type { AttachedFile, Change, Deliverable, ItemKind, ItemPage, VerificationState } from "./types";
 
 /** The session that did something: its name, the id as help. An id without a name is long and takes more lines. */
-export function Who({ id, at, className = "max-w-full" }: { id: string | null | undefined; at?: string | number | null; className?: string }) {
+export function Who({
+  id,
+  at,
+  className = "max-w-full",
+}: {
+  id: string | null | undefined;
+  at?: string | number | null;
+  className?: string;
+}) {
   const names = useNames();
   if (!id) return <None />;
   return (
@@ -150,7 +158,8 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
   const files = useFileButtons<Deliverable>((one) => `#${one.id}`);
   const [open, setOpen] = useState<Deliverable | null>(null);
   const kind = (one: Deliverable) => names.code("DELIVERABLE_KIND", one.kind);
-  const check = (one: Deliverable) => (one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />);
+  const check = (one: Deliverable) =>
+    one.checkResult ? <Status state={one.checkResult}>{label("checkResult", one.checkResult)}</Status> : <None />;
   const title = (one: Deliverable) => one.summary || one.deliverableRef;
   return (
     <>
@@ -167,7 +176,13 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
           { key: "kind", header: t("deliverables.kind"), cell: kind },
           { key: "check", header: t("deliverables.check"), cell: check },
           files.column,
-          { key: "by", header: t("deliverables.by"), hidden: stacked, desktopOnly: true, cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" /> },
+          {
+            key: "by",
+            header: t("deliverables.by"),
+            hidden: stacked,
+            desktopOnly: true,
+            cell: (one) => <Who id={one.by} at={one.at} className="max-w-40" />,
+          },
           {
             key: "at",
             header: t("deliverables.recordedAt"),
@@ -180,7 +195,12 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
             ),
           },
         ]}
-        item={(one) => ({ title: title(one), subtitle: `#${one.id}`, status: check(one), facts: [kind(one), <Time key="at" at={one.at} />] })}
+        item={(one) => ({
+          title: title(one),
+          subtitle: `#${one.id}`,
+          status: check(one),
+          facts: [kind(one), <Time key="at" at={one.at} />],
+        })}
         actions={sheet ? files.actions : undefined}
         empty={null}
       />
@@ -202,14 +222,21 @@ export function Deliverables({ items }: { items: Deliverable[] }) {
 export function RecentChanges({ changes, entity, id, projectId }: { changes: Change[]; entity: ItemKind; id: string; projectId: string }) {
   const { changeTotal = 0 } = useProps<{ changeTotal?: number }>();
   return (
-    <Section quiet title={t("item.recent")} actions={<ButtonLink href={href("/history", { project: projectId, entity, entityId: id })}>{t("item.fullHistory")}</ButtonLink>}>
+    <Section
+      quiet
+      title={t("item.recent")}
+      actions={<ButtonLink href={href("/history", { project: projectId, entity, entityId: id })}>{t("item.fullHistory")}</ButtonLink>}
+    >
       {changeTotal > changes.length && <p className="text-sm text-muted">{t("verificationCard.recentOf", changes.length, changeTotal)}</p>}
       {changes.length === 0 ? (
         <p className="text-muted">{t("item.noChanges")}</p>
       ) : (
         <ol className="space-y-4 border-l pl-5">
           {changes.map((change) => (
-            <li key={change.id} className="relative before:absolute before:top-2 before:-left-[25px] before:size-2 before:rounded-full before:bg-control">
+            <li
+              key={change.id}
+              className="relative before:absolute before:top-2 before:-left-[25px] before:size-2 before:rounded-full before:bg-control"
+            >
               <p className="flex flex-wrap gap-x-2">
                 <span className="font-medium">{label("historyOp", change.op)}</span>
                 <span className="text-muted">
@@ -254,7 +281,9 @@ export function Verification({ state, id }: { state: VerificationState; id: stri
           {[state.latest, ...earlier].map((one) => (
             <li key={one.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
               <RecordLink entity="verification" id={one.id} />
-              <Status state={one.retracted ? "neutral" : one.result}>{one.retracted ? t("verification.retracted") : label("verificationResult", one.result)}</Status>
+              <Status state={one.retracted ? "neutral" : one.result}>
+                {one.retracted ? t("verification.retracted") : label("verificationResult", one.result)}
+              </Status>
               <span className="text-muted">{t("verifications.checks.summary", one.passed, one.items)}</span>
               <span className="ml-auto text-sm text-muted">
                 <Who id={one.performedBy} at={one.recordedAt} className="max-w-48" /> · <Time at={one.recordedAt} />

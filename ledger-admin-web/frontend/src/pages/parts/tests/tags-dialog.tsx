@@ -13,10 +13,10 @@ import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { FooterPlace } from "@/ui/dialog-footer";
 import type { DialogState } from "@/ui/dialog-state";
-import { useLeaveGuard } from "@/ui/leave-guard";
 import { Field, Input } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, LeaveButton, usePageForm } from "@/ui/form";
+import { useLeaveGuard } from "@/ui/leave-guard";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Code } from "@/ui/text";
@@ -42,17 +42,44 @@ interface Props extends Refusal, Flash {
 /** The tags of one page of the dialog. */
 const PAGE_TAGS = 25;
 
-function NewTag({ onCancel, onSaved, focus }: { /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void; onSaved: () => void; focus: boolean }) {
+function NewTag({
+  onCancel,
+  onSaved,
+  focus,
+}: {
+  /** Closes the form; without it, Cancel closes the dialog. */ onCancel?: () => void;
+  onSaved: () => void;
+  focus: boolean;
+}) {
   const page = useProps<Props>();
   const { newTag, choice, listHref, fieldErrors } = page;
-  const form = usePageForm("/tests/tags", { code: newTag.code ?? "", name: newTag.name ?? "" }, { onSaved, hidden: { project: choice.selected, operationKey: newTag.operationKey, returnTo: listHref }, quiet: true });
+  const form = usePageForm(
+    "/tests/tags",
+    { code: newTag.code ?? "", name: newTag.name ?? "" },
+    { onSaved, hidden: { project: choice.selected, operationKey: newTag.operationKey, returnTo: listHref }, quiet: true },
+  );
   const taken = page.formErrorCode === "DUPLICATE_KEY";
   const wrong = (field: "code" | "name") =>
-    !newTag.failed ? undefined : taken && newTag[`${field}Taken`] ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken") : fieldErrors?.[field];
+    !newTag.failed
+      ? undefined
+      : taken && newTag[`${field}Taken`]
+        ? t(field === "code" ? "tests.tags.codeTaken" : "tests.tags.nameTaken")
+        : fieldErrors?.[field];
   return (
     <Form form={form} save={t("tests.tags.add")} extra={onCancel && <LeaveButton then={onCancel} />}>
       <Field label={t("tests.tags.code")} hint={t("tests.tags.codeHelp")} error={wrong("code")}>
-        {(control) => <Input {...control} {...form.bind("code")} ref={focus ? takeFocus : undefined} required maxLength={32} pattern="[A-Z][A-Z0-9_]{0,31}" autoCapitalize="characters" spellCheck={false} />}
+        {(control) => (
+          <Input
+            {...control}
+            {...form.bind("code")}
+            ref={focus ? takeFocus : undefined}
+            required
+            maxLength={32}
+            pattern="[A-Z][A-Z0-9_]{0,31}"
+            autoCapitalize="characters"
+            spellCheck={false}
+          />
+        )}
       </Field>
       <Field label={t("tests.tags.name")} hint={t("tests.tags.nameHelp")} error={wrong("name")}>
         {(control) => <Input {...control} {...form.bind("name")} required maxLength={200} />}
@@ -81,7 +108,14 @@ function AddTag() {
       </Button>
     );
   }
-  return <NewTag key={added} focus={asked} onSaved={() => setAdded((before) => before + 1)} onCancel={tags.length > 0 ? () => setOpen(false) : undefined} />;
+  return (
+    <NewTag
+      key={added}
+      focus={asked}
+      onSaved={() => setAdded((before) => before + 1)}
+      onCancel={tags.length > 0 ? () => setOpen(false) : undefined}
+    />
+  );
 }
 
 /** `replaced`: what another renaming would take away is told there, as every form tells its dialog. */
@@ -95,10 +129,20 @@ function Rename({ tag, onDone, replaced }: { tag: Tag; onDone: () => void; repla
     {
       onSaved: onDone,
       quiet: true,
-      hidden: { project: choice.selected, code: tag.code, expectedVersion: tag.version, operationKey: refused?.operationKey ?? tag.renameOperationKey, returnTo: listHref },
+      hidden: {
+        project: choice.selected,
+        code: tag.code,
+        expectedVersion: tag.version,
+        operationKey: refused?.operationKey ?? tag.renameOperationKey,
+        returnTo: listHref,
+      },
     },
   );
-  const error = !refused ? undefined : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken ? t("tests.tags.nameTaken") : fieldErrors?.name;
+  const error = !refused
+    ? undefined
+    : page.formErrorCode === "DUPLICATE_KEY" && refused.nameTaken
+      ? t("tests.tags.nameTaken")
+      : fieldErrors?.name;
   const changed = form.changed || !!form.refusal;
   useLayoutEffect(() => {
     replaced.set(tag.code, { changed, busy: form.busy });
@@ -133,7 +177,14 @@ function TagRow({ tag, hidden, renaming, onRename, onRenamed, replaced }: RowPro
     setAsking(false);
     postOnce(
       "/tests/tags/state",
-      { project: choice.selected ?? "", code: tag.code, state: active ? "RETIRED" : "ACTIVE", expectedVersion: String(tag.version), operationKey: tag.stateOperationKey, returnTo: listHref },
+      {
+        project: choice.selected ?? "",
+        code: tag.code,
+        state: active ? "RETIRED" : "ACTIVE",
+        expectedVersion: String(tag.version),
+        operationKey: tag.stateOperationKey,
+        returnTo: listHref,
+      },
       { preserveScroll: true, preserveState: true },
     );
   };
@@ -163,7 +214,10 @@ function TagRow({ tag, hidden, renaming, onRename, onRenamed, replaced }: RowPro
           <Button ref={renameButton} aria-label={`${t("tests.tags.rename")}: ${tag.name}`} onClick={onRename}>
             {t("tests.tags.rename")}
           </Button>
-          <Button aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`} onClick={() => (active ? setAsking(true) : change())}>
+          <Button
+            aria-label={`${t(active ? "tests.tags.retire" : "tests.tags.restore")}: ${tag.name}`}
+            onClick={() => (active ? setAsking(true) : change())}
+          >
             {t(active ? "tests.tags.retire" : "tests.tags.restore")}
           </Button>
         </span>

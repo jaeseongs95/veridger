@@ -30,7 +30,8 @@ export interface Readiness {
 /** The records of a milestone and how far each is checked. */
 export const coverageHref = (project: string | null, milestone: string) => href("/coverage", { project, milestone });
 
-export const workspaceHref = (project: string | null, milestoneId: string, query: Query = {}) => href("/milestones/workspace", { milestoneId, project, ...query });
+export const workspaceHref = (project: string | null, milestoneId: string, query: Query = {}) =>
+  href("/milestones/workspace", { milestoneId, project, ...query });
 
 /** What is left of a milestone, one text for each kind that has something left. */
 export const leftParts = (m: Readiness): string[] =>

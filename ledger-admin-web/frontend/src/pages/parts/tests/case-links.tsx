@@ -44,16 +44,30 @@ interface Props extends Refusal {
 const base = (id: string) => `/tests/${encodeURIComponent(id)}`;
 /** A link form is one line above its list, starting where the list does; on a phone its input takes the whole width. */
 const LINE = "flex max-w-full flex-wrap items-end gap-2";
-const unlink = (address: string, fields: Record<string, string>) => postOnce(address, { ...fields, remove: "true" }, { preserveScroll: true, preserveState: true });
+const unlink = (address: string, fields: Record<string, string>) =>
+  postOnce(address, { ...fields, remove: "true" }, { preserveScroll: true, preserveState: true });
 
 function LinkMilestone() {
   const { testCase, availableMilestones, milestoneLinkOperationKey } = useProps<Props>();
   // no milestone is chosen for the person: one press of the button would link the first of the list by mistake
-  const form = usePageForm(`${base(testCase.id)}/milestones`, { milestoneId: "" }, { hidden: { operationKey: milestoneLinkOperationKey }, quiet: true });
+  const form = usePageForm(
+    `${base(testCase.id)}/milestones`,
+    { milestoneId: "" },
+    { hidden: { operationKey: milestoneLinkOperationKey }, quiet: true },
+  );
   return (
     <Form form={form} save={t("milestones.link")} look="secondary" blocked={!form.data.milestoneId} className={LINE}>
       <Field label={t("tests.cases.addMilestone")} className="w-full sm:w-64">
-        {(control) => <Select {...control} {...form.bind("milestoneId")} options={[{ value: "", label: t("tests.cases.chooseMilestone") }, ...availableMilestones.map((one) => ({ value: one.id, label: one.name }))]} />}
+        {(control) => (
+          <Select
+            {...control}
+            {...form.bind("milestoneId")}
+            options={[
+              { value: "", label: t("tests.cases.chooseMilestone") },
+              ...availableMilestones.map((one) => ({ value: one.id, label: one.name })),
+            ]}
+          />
+        )}
       </Field>
     </Form>
   );
@@ -92,7 +106,12 @@ export function CaseMilestones() {
     />
   );
   return (
-    <Section id="case-milestones" quiet title={t("tests.cases.milestones")} description={testCase.milestones.length > 1 && t("tests.cases.newestFirst")}>
+    <Section
+      id="case-milestones"
+      quiet
+      title={t("tests.cases.milestones")}
+      description={testCase.milestones.length > 1 && t("tests.cases.newestFirst")}
+    >
       {page.milestoneFormFailed && page.formErrorDetail && (
         <Notice tone="bad" alert>
           {page.formErrorDetail}
@@ -156,11 +175,16 @@ function useSpecSearch(typed: string, project: string) {
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(href("/api/search", { q: text, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
+        const response = await fetch(href("/api/search", { q: text, project }), {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: request.signal,
+        });
         if (!response.ok) throw new Error(`the search answered ${response.status}`);
         const { items, more } = (await response.json()) as { items: Found[]; more: boolean };
         // an answer that was read after a newer search began belongs to the old text
-        if (!request.signal.aborted) setAnswer({ text, specs: items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5), more });
+        if (!request.signal.aborted)
+          setAnswer({ text, specs: items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5), more });
       } catch (failure) {
         // a search that a newer one replaced is no failure
         if (request.signal.aborted) return;
@@ -237,7 +261,13 @@ export function CaseSpecs() {
   const unlinkCell = (spec: Spec) => (
     <Unlink
       name={spec.id}
-      onClick={() => unlink(`${base(testCase.id)}/specs`, { specId: spec.id, linkNo: String(spec.linkNo), operationKey: page.specUnlinkOperationKeys[`${spec.id}#${spec.linkNo}`] ?? "" })}
+      onClick={() =>
+        unlink(`${base(testCase.id)}/specs`, {
+          specId: spec.id,
+          linkNo: String(spec.linkNo),
+          operationKey: page.specUnlinkOperationKeys[`${spec.id}#${spec.linkNo}`] ?? "",
+        })
+      }
     />
   );
   return (
@@ -257,10 +287,21 @@ export function CaseSpecs() {
           { key: "id", header: t("col.id"), cell: (spec) => <Code>{spec.id}</Code> },
           { key: "title", header: t("col.title"), main: true, cell: title },
           { key: "status", header: t("common.status"), essential: true, cell: status },
-          { key: "item", header: t("tests.cases.specItem"), wrap: true, hidden: !caseSpecs.some((spec) => spec.itemText), cell: (spec) => spec.itemText },
+          {
+            key: "item",
+            header: t("tests.cases.specItem"),
+            wrap: true,
+            hidden: !caseSpecs.some((spec) => spec.itemText),
+            cell: (spec) => spec.itemText,
+          },
           { key: "unlink", header: t("ui.actions"), align: "end", essential: true, cell: unlinkCell },
         ]}
-        item={(spec) => ({ title: title(spec), subtitle: spec.id, status: status(spec), facts: phone ? [spec.itemText, unlinkCell(spec)] : [spec.itemText] })}
+        item={(spec) => ({
+          title: title(spec),
+          subtitle: spec.id,
+          status: status(spec),
+          facts: phone ? [spec.itemText, unlinkCell(spec)] : [spec.itemText],
+        })}
         empty={<p className="text-muted">{t("tests.cases.noSpecs")}</p>}
       />
     </Section>

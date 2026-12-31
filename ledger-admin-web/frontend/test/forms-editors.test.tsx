@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The forms that edit settings: what they show, what they keep and what they send.
-import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { label } from "@/lib/labels";
 import { t } from "@/lib/i18n";
+import { label } from "@/lib/labels";
 import { dialog, discardDialog, headAction, held, openPage, openPart, rowAction, sample, settled, withProps } from "./page";
 
 veridgerKind("CLI");
@@ -105,7 +105,10 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1555", async () => {
     const page = await sample("project-attributes");
     const { user, sent, answer } = await openPage(page);
-    answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "The name is refused.", fieldErrors: { nameKo: "Refused." } }) }));
+    answer(() => ({
+      status: 400,
+      page: withProps(page, { formErrorDetail: "The name is refused.", fieldErrors: { nameKo: "Refused." } }),
+    }));
 
     await rowAction(user, "kind", t("attrs.edit"));
     const editor = await dialog(t("attrs.modal.editTitle"));
@@ -196,83 +199,109 @@ test(
   }),
 );
 
-test("an empty list of projects offers to add the first one", veridgerCase("PG_LEDGER_MCP-TC-CLI-1726", async () => {
-  const page = await sample("projects");
-  const { user } = await openPage(withProps(page, { projects: [] }));
+test(
+  "an empty list of projects offers to add the first one",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1726", async () => {
+    const page = await sample("projects");
+    const { user } = await openPage(withProps(page, { projects: [] }));
 
-  expect(screen.getByText(t("projects.none"))).toBeTruthy();
-  await user.click(screen.getAllByRole("button", { name: t("projects.add") }).at(-1)!);
-  expect(await dialog(t("projects.add"))).toBeTruthy();
-}));
+    expect(screen.getByText(t("projects.none"))).toBeTruthy();
+    await user.click(screen.getAllByRole("button", { name: t("projects.add") }).at(-1)!);
+    expect(await dialog(t("projects.add"))).toBeTruthy();
+  }),
+);
 
-test("the codes of a group are searched in the browser and the search can be reset", veridgerCase("PG_LEDGER_MCP-TC-CLI-1727", async () => {
-  const { user, sent } = await openPage("codes");
-  const search = screen.getByRole("textbox", { name: t("codes.search.label") });
+test(
+  "the codes of a group are searched in the browser and the search can be reset",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1727", async () => {
+    const { user, sent } = await openPage("codes");
+    const search = screen.getByRole("textbox", { name: t("codes.search.label") });
 
-  await user.type(search, "no such code");
-  expect(screen.getByText(t("common.noMatch"))).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: t("common.resetFilters") }));
-  expect(screen.queryByText(t("common.noMatch"))).toBeNull();
-  expect(screen.getByRole("table").textContent).toContain(label("codeState", "ACTIVE"));
-  expect(sent).toHaveLength(0);
-}));
+    await user.type(search, "no such code");
+    expect(screen.getByText(t("common.noMatch"))).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: t("common.resetFilters") }));
+    expect(screen.queryByText(t("common.noMatch"))).toBeNull();
+    expect(screen.getByRole("table").textContent).toContain(label("codeState", "ACTIVE"));
+    expect(sent).toHaveLength(0);
+  }),
+);
 
-test("what is wrong with a choice or a group of choices describes its boxes and takes the focus to them", veridgerCase("PG_LEDGER_MCP-TC-CLI-1735", async () => {
-  const WRONG = "This choice is not possible.";
-  const described = (element: Element) => element.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
-  /** Sends the form of `box` with its button, and the server refuses the field `field`. */
-  async function refuse(opened: Awaited<ReturnType<typeof openPage>>, page: Awaited<ReturnType<typeof sample>>, box: HTMLElement, send: string, field: string) {
-    opened.answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "Refused.", fieldErrors: { [field]: WRONG } }) }));
-    await opened.user.click(within(box).getByRole("button", { name: send }));
-    await within(box).findByText(WRONG);
-    await settled();
-  }
-  function expectWrong(boxes: HTMLElement[]) {
-    expect(boxes.length).toBeGreaterThan(0);
-    for (const one of boxes) {
-      expect(one.getAttribute("aria-invalid")).toBe("true");
-      expect(described(one)).toContain(WRONG);
+test(
+  "what is wrong with a choice or a group of choices describes its boxes and takes the focus to them",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1735", async () => {
+    const WRONG = "This choice is not possible.";
+    const described = (element: Element) =>
+      element
+        .getAttribute("aria-describedby")!
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent);
+    /** Sends the form of `box` with its button, and the server refuses the field `field`. */
+    async function refuse(
+      opened: Awaited<ReturnType<typeof openPage>>,
+      page: Awaited<ReturnType<typeof sample>>,
+      box: HTMLElement,
+      send: string,
+      field: string,
+    ) {
+      opened.answer(() => ({ status: 400, page: withProps(page, { formErrorDetail: "Refused.", fieldErrors: { [field]: WRONG } }) }));
+      await opened.user.click(within(box).getByRole("button", { name: send }));
+      await within(box).findByText(WRONG);
+      await settled();
     }
-  }
+    function expectWrong(boxes: HTMLElement[]) {
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const one of boxes) {
+        expect(one.getAttribute("aria-invalid")).toBe("true");
+        expect(described(one)).toContain(WRONG);
+      }
+    }
 
-  // one box of its own: the confirmation that a code comes back
-  const codes = await sample("codes");
-  const [code, ...others] = codes.props.codes as { code: string; group: string; state: string }[];
-  const retired = withProps(codes, { codes: [{ ...code, state: "INACTIVE" }, ...others] });
-  let opened = await openPage(retired);
-  await rowAction(opened.user, code!.code, t("codes.reactivate"));
-  let box = await dialog(t("codes.modal.reactivateTitle"));
-  await opened.user.click(within(box).getByRole("checkbox", { name: t("codes.confirmReactivation") }));
-  await refuse(opened, retired, box, t("codes.modal.reactivateSubmit"), "stateConfirmReactivation");
-  const confirmation = within(box).getByRole("checkbox", { name: t("codes.confirmReactivation") });
-  expectWrong([confirmation]);
-  expect(document.activeElement).toBe(confirmation);
+    // one box of its own: the confirmation that a code comes back
+    const codes = await sample("codes");
+    const [code, ...others] = codes.props.codes as { code: string; group: string; state: string }[];
+    const retired = withProps(codes, { codes: [{ ...code, state: "INACTIVE" }, ...others] });
+    let opened = await openPage(retired);
+    await rowAction(opened.user, code!.code, t("codes.reactivate"));
+    let box = await dialog(t("codes.modal.reactivateTitle"));
+    await opened.user.click(within(box).getByRole("checkbox", { name: t("codes.confirmReactivation") }));
+    await refuse(opened, retired, box, t("codes.modal.reactivateSubmit"), "stateConfirmReactivation");
+    const confirmation = within(box).getByRole("checkbox", { name: t("codes.confirmReactivation") });
+    expectWrong([confirmation]);
+    expect(document.activeElement).toBe(confirmation);
 
-  // a group of boxes: the phases of a rule
-  const rules = await sample("rules");
-  opened = await openPage(rules);
-  await headAction(opened.user, t("rules.draft.addTitle"));
-  box = await dialog(t("rules.draft.addTitle"));
-  await opened.user.type(within(box).getByRole("textbox", { name: t("col.title") }), "A rule");
-  await refuse(opened, rules, box, t("rules.draft.apply"), "phases");
-  const phases = within(within(box).getByRole("group", { name: t("rules.field.phases") })).getAllByRole("checkbox");
-  expectWrong(phases);
-  expect(document.activeElement).toBe(phases[0]);
+    // a group of boxes: the phases of a rule
+    const rules = await sample("rules");
+    opened = await openPage(rules);
+    await headAction(opened.user, t("rules.draft.addTitle"));
+    box = await dialog(t("rules.draft.addTitle"));
+    await opened.user.type(within(box).getByRole("textbox", { name: t("col.title") }), "A rule");
+    await refuse(opened, rules, box, t("rules.draft.apply"), "phases");
+    const phases = within(within(box).getByRole("group", { name: t("rules.field.phases") })).getAllByRole("checkbox");
+    expectWrong(phases);
+    expect(document.activeElement).toBe(phases[0]);
 
-  // the permissions of a new grant, behind their tab
-  const grants = await sample("grants-session");
-  opened = await openPage(grants);
-  await opened.user.click(screen.getByRole("button", { name: "Add project" }));
-  box = await dialog("Add project permissions");
-  opened.answer(() => ({ status: 400, page: withProps(grants, { formErrorDetail: "Refused.", fieldErrors: { authorScopes: WRONG }, authorGrantForm: grants.props.authorGrantForm }) }));
-  await opened.user.click(within(box).getByRole("button", { name: "Grant permissions" }));
-  await settled();
-  await openPart(opened.user, t("grants.scopes"));
-  const scopes = within(box).getByRole("group", { name: t("grants.scopes") });
-  expect(described(scopes)).toContain(WRONG);
-  expectWrong(within(scopes).getAllByRole("checkbox"));
+    // the permissions of a new grant, behind their tab
+    const grants = await sample("grants-session");
+    opened = await openPage(grants);
+    await opened.user.click(screen.getByRole("button", { name: "Add project" }));
+    box = await dialog("Add project permissions");
+    opened.answer(() => ({
+      status: 400,
+      page: withProps(grants, {
+        formErrorDetail: "Refused.",
+        fieldErrors: { authorScopes: WRONG },
+        authorGrantForm: grants.props.authorGrantForm,
+      }),
+    }));
+    await opened.user.click(within(box).getByRole("button", { name: "Grant permissions" }));
+    await settled();
+    await openPart(opened.user, t("grants.scopes"));
+    const scopes = within(box).getByRole("group", { name: t("grants.scopes") });
+    expect(described(scopes)).toContain(WRONG);
+    expectWrong(within(scopes).getAllByRole("checkbox"));
 
-  // the projects of a connection, whose choices are made elsewhere: the group tells what is wrong
-  await openPage("oauth-consent", { props: { fieldErrors: { projectScopes: WRONG } } });
-  expect(described(screen.getByRole("group", { name: t("oauth.consent.projectScopesToggle") }))).toContain(WRONG);
-}));
+    // the projects of a connection, whose choices are made elsewhere: the group tells what is wrong
+    await openPage("oauth-consent", { props: { fieldErrors: { projectScopes: WRONG } } });
+    expect(described(screen.getByRole("group", { name: t("oauth.consent.projectScopesToggle") }))).toContain(WRONG);
+  }),
+);

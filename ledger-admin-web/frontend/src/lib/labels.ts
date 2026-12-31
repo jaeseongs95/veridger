@@ -138,7 +138,10 @@ export function unnamedSession(author: string): string {
 export function namesOf(app: AppInfo) {
   const codes = new Map(app.codes.map((code) => [`${code.group}\n${code.code}`, localName(code.nameKo, code.nameEn, code.code)]));
   const latest = (author: string, before: (session: AppInfo["sessions"][number]) => boolean) =>
-    app.sessions.filter((session) => session.author === author && before(session)).sort((a, b) => a.number - b.number).at(-1)?.alias ?? unnamedSession(author);
+    app.sessions
+      .filter((session) => session.author === author && before(session))
+      .sort((a, b) => a.number - b.number)
+      .at(-1)?.alias ?? unnamedSession(author);
   return {
     code: (group: string, code: string | null | undefined) => (code ? (codes.get(`${group}\n${code}`) ?? code) : ""),
     project: (id: string | null | undefined) => (id ? (app.projects[id] ?? id) : ""),

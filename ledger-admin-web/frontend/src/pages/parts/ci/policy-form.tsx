@@ -24,9 +24,23 @@ export function PolicyForm({ onSaved }: { onSaved: () => void }) {
     },
     { onSaved, hidden: { policyId: policyForm.policyId ?? "", version: policyForm.version ?? "" } },
   );
-  const text = (name: "label" | "issuer" | "audience" | "subjectPattern" | "refClaim" | "commitClaim", key: string, max: number, options: { error?: string; hint?: string; optional?: boolean; url?: boolean } = {}) => (
+  const text = (
+    name: "label" | "issuer" | "audience" | "subjectPattern" | "refClaim" | "commitClaim",
+    key: string,
+    max: number,
+    options: { error?: string; hint?: string; optional?: boolean; url?: boolean } = {},
+  ) => (
     <Field label={t(key)} hint={options.hint} error={form.error(options.error ?? name)}>
-      {(control) => <Input {...control} {...form.bind(name)} type={options.url ? "url" : "text"} required={!options.optional} maxLength={max} spellCheck={false} />}
+      {(control) => (
+        <Input
+          {...control}
+          {...form.bind(name)}
+          type={options.url ? "url" : "text"}
+          required={!options.optional}
+          maxLength={max}
+          spellCheck={false}
+        />
+      )}
     </Field>
   );
   return (

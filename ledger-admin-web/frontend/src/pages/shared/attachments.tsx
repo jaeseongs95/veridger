@@ -11,7 +11,11 @@ import { LimitSection, type Settings, StorageSection } from "../parts/records/st
 const COMMANDS = [
   { name: "attachments.commands.check", command: "ledger-server-tool attachments-check", warning: null },
   // this one deletes files, which the page says beside it
-  { name: "attachments.commands.purge", command: "ledger-server-tool attachments-check --purge-orphans", warning: "attachments.commands.purge.warning" },
+  {
+    name: "attachments.commands.purge",
+    command: "ledger-server-tool attachments-check --purge-orphans",
+    warning: "attachments.commands.purge.warning",
+  },
 ] as const;
 
 export default function AttachmentsPage() {

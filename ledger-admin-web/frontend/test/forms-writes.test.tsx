@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a write promises: it is asked for before it destroys, sent once, and a refusal or a failure leaves the person where they were.
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import app from "./app.json";
-import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, settled, takeAction, withProps } from "./page";
+import {
+  dialog,
+  discardDialog,
+  headAction,
+  held,
+  type Opened,
+  openPage,
+  type Reply,
+  rowAction,
+  sample,
+  settled,
+  takeAction,
+  withProps,
+} from "./page";
 
 veridgerKind("CLI");
 
@@ -174,7 +187,9 @@ test(
       await waitFor(() => expect(within(policy).queryByRole("alert"), how).not.toBeNull());
       expect(value.isConnected, how).toBe(true);
       expect(value.value, how).toBe("3");
-      await waitFor(() => expect(within(policy).getByRole("button", { name: t("sessions.policy.save") }), how).toHaveProperty("disabled", false));
+      await waitFor(() =>
+        expect(within(policy).getByRole("button", { name: t("sessions.policy.save") }), how).toHaveProperty("disabled", false),
+      );
     }
   }),
 );
@@ -198,11 +213,18 @@ test(
   "the first field in the order of the page that refused a completion takes the focus",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1673", async () => {
     const page = await sample("issue");
-    const shown = withProps(page, { ruleCheckWarning: { missing: [{ ruleId: "COMMON-R-0001", verNo: 1, title: "A rule" }] }, ruleCheckCompletion: "RESOLVED" });
+    const shown = withProps(page, {
+      ruleCheckWarning: { missing: [{ ruleId: "COMMON-R-0001", verNo: 1, title: "A rule" }] },
+      ruleCheckCompletion: "RESOLVED",
+    });
     const { user, answer } = await openPage(shown);
     answer(() => ({
       status: 400,
-      page: withProps(shown, { formErrorDetail: "Refused.", formErrorCode: "TESTS_INCOMPLETE", fieldErrors: { rulesWaivedReason: "Say why.", testsWaivedReason: "Say why." } }),
+      page: withProps(shown, {
+        formErrorDetail: "Refused.",
+        formErrorCode: "TESTS_INCOMPLETE",
+        fieldErrors: { rulesWaivedReason: "Say why.", testsWaivedReason: "Say why." },
+      }),
     }));
 
     await headAction(user, t("status.openSheet"));
@@ -210,7 +232,9 @@ test(
     await user.selectOptions(within(change).getByRole("combobox", { name: t("status.to") }), "RESOLVED");
     await user.click(within(change).getByRole("button", { name: t("status.submit") }));
 
-    await waitFor(() => expect(document.activeElement).toBe(within(change).getByRole("textbox", { name: new RegExp(`^${t("status.tests.waiver")}`) })));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(change).getByRole("textbox", { name: new RegExp(`^${t("status.tests.waiver")}`) })),
+    );
   }),
 );
 
@@ -218,7 +242,8 @@ test(
   "revoking the selected connections can be asked for only while one is selected",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1528", async () => {
     const { user, sent } = await openPage("oauth-connections");
-    const revoke = () => screen.getByRole<HTMLButtonElement>("button", { name: (name) => name.startsWith(t("oauth.families.revokeSelected")) });
+    const revoke = () =>
+      screen.getByRole<HTMLButtonElement>("button", { name: (name) => name.startsWith(t("oauth.families.revokeSelected")) });
     const row = () => screen.getByRole("checkbox", { name: t("oauth.families.selectRow", "fam-1") });
 
     expect(revoke().disabled).toBe(true);
@@ -302,7 +327,12 @@ test(
     const opener = screen.getByRole("button", { name: t("codes.modal.addTitle") });
     answer(() => ({
       headers: { "x-inertia": "true", "content-type": "application/json" },
-      body: JSON.stringify({ errors: {}, version: "test", ...saved, props: { errors: {}, ...saved.props, app: { ...app, device: "desktop", csrf: "new-token" } } }),
+      body: JSON.stringify({
+        errors: {},
+        version: "test",
+        ...saved,
+        props: { errors: {}, ...saved.props, app: { ...app, device: "desktop", csrf: "new-token" } },
+      }),
     }));
 
     await user.click(opener);
@@ -331,7 +361,9 @@ test(
     const signals: AbortSignal[] = [];
     const asked = vi.spyOn(globalThis, "fetch").mockImplementation((_, init) => {
       signals.push(init!.signal!);
-      return new Promise((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+      return new Promise((_resolve, reject) =>
+        init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+      );
     });
     const errors = vi.spyOn(console, "error");
     const { user } = await openPage("ms-tasks");
@@ -366,23 +398,27 @@ test(
   }),
 );
 
-test("a dialog with unsaved input asks before Escape or its close button throws the input away", veridgerCase("PG_LEDGER_MCP-TC-CLI-1728", async () => {
-  const { user } = await openPage("codes");
-  await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
-  const editor = await dialog(t("codes.modal.addTitle"));
-  await user.type(within(editor).getByRole("textbox", { name: t("codes.code") }), "ZZZ");
+test(
+  "a dialog with unsaved input asks before Escape or its close button throws the input away",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1728", async () => {
+    const { user } = await openPage("codes");
+    await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
+    const editor = await dialog(t("codes.modal.addTitle"));
+    await user.type(within(editor).getByRole("textbox", { name: t("codes.code") }), "ZZZ");
 
   await user.keyboard("{Escape}");
 
   expect((await confirmation()).textContent).toContain(t("modal.dirtyMessage"));
 }));
 
-test("a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it", veridgerCase("PG_LEDGER_MCP-TC-CLI-1729", async () => {
-  const { user, sent } = await openPage("oauth-connections", { props: { stepUpVerified: true } });
-  // what ends every connection waits in the menu of the tools of the list
-  await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, t("oauth.families.revokeAllOpen"));
-  const all = await dialog(t("oauth.confirm.revokeAllTitle"));
-  const reason = within(all).getByRole("textbox", { name: t("oauth.confirm.revokeAllReason") });
+test(
+  "a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1729", async () => {
+    const { user, sent } = await openPage("oauth-connections", { props: { stepUpVerified: true } });
+    // what ends every connection waits in the menu of the tools of the list
+    await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, t("oauth.families.revokeAllOpen"));
+    const all = await dialog(t("oauth.confirm.revokeAllTitle"));
+    const reason = within(all).getByRole("textbox", { name: t("oauth.confirm.revokeAllReason") });
 
   await user.type(reason, "leaked");
   fireEvent.keyDown(reason, { key: "Enter", isComposing: true });
@@ -392,16 +428,21 @@ test("a form of one field is sent only with the exact name typed, and Enter that
   expect(sent[0]!.form).toMatchObject({ reason: "leaked" });
 }));
 
-test("an answer to words that were typed on is left alone, also when it comes although its request was ended", veridgerCase("PG_LEDGER_MCP-TC-CLI-1733", async () => {
-  const read: ((items: unknown[]) => void)[] = [];
-  const asked = vi.spyOn(globalThis, "fetch").mockImplementation(
-    () => Promise.resolve({ ok: true, json: () => new Promise((resolve) => read.push((items) => resolve({ items, more: false }))) } as Response),
-  );
-  const hit = (title: string) => ({ entity: "issue", id: "STUDIO-I-0002", title, state: "VERIFIED" });
-  const { user } = await openPage("issues");
-  fireEvent.keyDown(document.body, { key: "/" });
-  const box = within(await dialog(t("ui.find")));
-  const input = box.getByRole("combobox", { name: t("ui.find") });
+test(
+  "an answer to words that were typed on is left alone, also when it comes although its request was ended",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1733", async () => {
+    const read: ((items: unknown[]) => void)[] = [];
+    const asked = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        json: () => new Promise((resolve) => read.push((items) => resolve({ items, more: false }))),
+      } as Response),
+    );
+    const hit = (title: string) => ({ entity: "issue", id: "STUDIO-I-0002", title, state: "VERIFIED" });
+    const { user } = await openPage("issues");
+    fireEvent.keyDown(document.body, { key: "/" });
+    const box = within(await dialog(t("ui.find")));
+    const input = box.getByRole("combobox", { name: t("ui.find") });
 
   await user.type(input, "old");
   await waitFor(() => expect(read).toHaveLength(1));

@@ -12,8 +12,8 @@ import { Field, FieldGroup, Input } from "@/ui/field";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
 import { Entry, EntryCard } from "../entry";
-import { ConsentChoice, ConsentProject, type ProjectChoiceProps } from "../parts/oauth/consent-projects";
 import { ConsentDecision, PresetDialog, useSingleSubmit } from "../parts/oauth/consent-actions";
+import { ConsentChoice, ConsentProject, type ProjectChoiceProps } from "../parts/oauth/consent-projects";
 import { RequestFacts, type RequestProps } from "../parts/oauth/request";
 
 interface ConsentForm {
@@ -60,7 +60,10 @@ export default function OAuthConsentPage() {
     props.projects.filter((project) => !first.has(project.id) && `${project.displayName} ${project.id}`.toLowerCase().includes(query)),
     10,
   );
-  const listed = [...props.projects.filter((project) => first.has(project.id)), ...props.projects.filter((project) => !first.has(project.id))];
+  const listed = [
+    ...props.projects.filter((project) => first.has(project.id)),
+    ...props.projects.filter((project) => !first.has(project.id)),
+  ];
   const visible = (id: string) => first.has(id) || chosenProject(id) || others.shown.some((project) => project.id === id);
   // the project whose permissions are being chosen in the popup
   const [picking, setPicking] = useState<string | null>(null);
@@ -102,10 +105,26 @@ export default function OAuthConsentPage() {
           {t("oauth.consent.projectsTitle")}
         </h2>
         <Notice tone="warn">{t("oauth.consent.verifyWarning")}</Notice>
-        <form id="oauth-consent-form" method="post" action="/oauth/authorize/consent" onKeyDown={holdComposingEnter} onSubmit={once} className="space-y-4">
+        <form
+          id="oauth-consent-form"
+          method="post"
+          action="/oauth/authorize/consent"
+          onKeyDown={holdComposingEnter}
+          onSubmit={once}
+          className="space-y-4"
+        >
           {fields}
           <Field label={t("oauth.consent.authorLabel")} hint={t("oauth.consent.authorHint")} error={fieldErrors.author}>
-            {(control) => <Input {...control} name="author" value={author} onChange={(event) => setAuthor(event.target.value)} spellCheck={false} required />}
+            {(control) => (
+              <Input
+                {...control}
+                name="author"
+                value={author}
+                onChange={(event) => setAuthor(event.target.value)}
+                spellCheck={false}
+                required
+              />
+            )}
           </Field>
           <Field label={t("oauth.consent.noteLabel")} hint={t("oauth.consent.noteHint")} error={fieldErrors.note}>
             {(control) => <Input {...control} name="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} />}
@@ -113,12 +132,21 @@ export default function OAuthConsentPage() {
           {props.projects.length === 0 && <p className="text-muted">{t("oauth.consent.projectsNone")}</p>}
           <Notice>
             {t("oauth.consent.keepsGrants")}{" "}
-            <a href="/grants" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline">
+            <a
+              href="/grants"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline"
+            >
               {t("oauth.consent.revokeHere")}
             </a>
           </Notice>
           {props.projects.length > 0 && (
-            <FieldGroup className="grid-cols-[minmax(0,1fr)] gap-2 [&>legend]:sr-only" legend={t("oauth.consent.projectScopesToggle")} error={fieldErrors.projectScopes}>
+            <FieldGroup
+              className="grid-cols-[minmax(0,1fr)] gap-2 [&>legend]:sr-only"
+              legend={t("oauth.consent.projectScopesToggle")}
+              error={fieldErrors.projectScopes}
+            >
               <p className="text-sm text-muted">{t("oauth.consent.projectsHint")}</p>
               {props.projects.length > 8 && (
                 // no name, so it is not sent; Enter here must not send the form, which would approve
@@ -138,7 +166,13 @@ export default function OAuthConsentPage() {
                   .filter((project) => visible(project.id))
                   .map((project) => (
                     <li key={project.id}>
-                      <ConsentProject project={project} value={of(project.id)} scopes={props.scopes} providedPresets={props.providedPresets} onOpen={() => setPicking(project.id)} />
+                      <ConsentProject
+                        project={project}
+                        value={of(project.id)}
+                        scopes={props.scopes}
+                        providedPresets={props.providedPresets}
+                        onOpen={() => setPicking(project.id)}
+                      />
                     </li>
                   ))}
               </ul>
@@ -160,7 +194,12 @@ export default function OAuthConsentPage() {
             providedPresets={props.providedPresets}
             presets={props.presets}
             value={of(picked.id)}
-            onChange={(tokens) => setChosen((before) => [...before.filter((one) => !one.startsWith(`${picked.id}:`)), ...tokens.map((token) => `${picked.id}:${token}`)])}
+            onChange={(tokens) =>
+              setChosen((before) => [
+                ...before.filter((one) => !one.startsWith(`${picked.id}:`)),
+                ...tokens.map((token) => `${picked.id}:${token}`),
+              ])
+            }
             onSavePreset={() => {
               setPicking(null);
               setPresetFor(picked.id);

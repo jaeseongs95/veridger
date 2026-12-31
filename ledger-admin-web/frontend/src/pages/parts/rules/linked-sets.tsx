@@ -32,7 +32,14 @@ function LinkForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
   return (
     <Form form={form} save={t("rules.linkedSets.linkBtn")}>
       <Field label={t("rules.linkedSets.setField")} error={form.error("setCode")}>
-        {(control) => <Select {...control} {...form.bind("setCode")} required options={availableSharedSets.map((set) => ({ value: set.setCode, label: `${set.setCode} — ${set.name}` }))} />}
+        {(control) => (
+          <Select
+            {...control}
+            {...form.bind("setCode")}
+            required
+            options={availableSharedSets.map((set) => ({ value: set.setCode, label: `${set.setCode} — ${set.name}` }))}
+          />
+        )}
       </Field>
       <Field label={t("rules.field.sortOrder")} error={form.error("sortOrder")} optional>
         {(control) => <Input {...control} {...form.bind("sortOrder")} type="number" inputMode="numeric" min={0} max={999999} />}
@@ -43,7 +50,11 @@ function LinkForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
 
 function OrderForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
   const { setOrderForm, linkedSets } = useProps<Props>();
-  const form = usePageForm(`${space.path}/sets/reorder`, { orderedCodes: setOrderForm.orderedCodes }, { onSaved, hidden: { shown: setOrderForm.shown } });
+  const form = usePageForm(
+    `${space.path}/sets/reorder`,
+    { orderedCodes: setOrderForm.orderedCodes },
+    { onSaved, hidden: { shown: setOrderForm.shown } },
+  );
   const codes = form.data.orderedCodes.split(",").filter(Boolean);
   const move = (from: number, to: number) => {
     const next = [...codes];
@@ -53,15 +64,27 @@ function OrderForm({ space, onSaved }: { space: Space; onSaved: () => void }) {
   return (
     <Form form={form} save={t("rules.linkedSets.reorderBtn")}>
       <FieldGroup className="[&>legend]:sr-only" legend={t("rules.linkedSets.title")} error={form.error("orderedCodes")}>
-      <ol className="divide-y rounded-lg border">
-        {codes.map((code, index) => (
-          <li key={code} className="flex items-center gap-2 py-1 pr-1 pl-3">
-            <span className="min-w-0 flex-1 truncate">{linkedSets.find((set) => set.setCode === code)?.name ?? code}</span>
-            <Button look="ghost" label={t("rules.linkedSets.up", code)} icon={<ArrowUp />} disabled={index === 0} onClick={() => move(index, index - 1)} />
-            <Button look="ghost" label={t("rules.linkedSets.down", code)} icon={<ArrowDown />} disabled={index === codes.length - 1} onClick={() => move(index, index + 1)} />
-          </li>
-        ))}
-      </ol>
+        <ol className="divide-y rounded-lg border">
+          {codes.map((code, index) => (
+            <li key={code} className="flex items-center gap-2 py-1 pr-1 pl-3">
+              <span className="min-w-0 flex-1 truncate">{linkedSets.find((set) => set.setCode === code)?.name ?? code}</span>
+              <Button
+                look="ghost"
+                label={t("rules.linkedSets.up", code)}
+                icon={<ArrowUp />}
+                disabled={index === 0}
+                onClick={() => move(index, index - 1)}
+              />
+              <Button
+                look="ghost"
+                label={t("rules.linkedSets.down", code)}
+                icon={<ArrowDown />}
+                disabled={index === codes.length - 1}
+                onClick={() => move(index, index + 1)}
+              />
+            </li>
+          ))}
+        </ol>
       </FieldGroup>
     </Form>
   );

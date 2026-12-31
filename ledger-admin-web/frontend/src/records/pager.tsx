@@ -33,7 +33,8 @@ function useRowsOfTheWindow(paging: Paging, shown: number, sizes: number[] | und
     if (!sizes?.length || paging.number !== 1 || reread.has(props) || new URLSearchParams(url.split("?", 2)[1]).has("limit")) return;
     if (flashKey || flashWarningKey || dialogRefused || Object.keys(errors ?? {}).length > 0) return;
     const chosen = chosenRows();
-    const wanted = chosen !== null && sizes.includes(chosen) ? chosen : fittingRows(nav.current?.previousElementSibling, sizes, paging.limit);
+    const wanted =
+      chosen !== null && sizes.includes(chosen) ? chosen : fittingRows(nav.current?.previousElementSibling, sizes, paging.limit);
     // a list that is shown whole stays so
     if (wanted === null || wanted === paging.limit || !(paging.nextHref || shown > wanted)) return;
     reread.add(props);
@@ -72,7 +73,11 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
       )}
       {(paging.previousHref || paging.nextHref) &&
         steps.map((step) =>
-          step.href ? <ButtonLink key={step.rel} keep rel={step.rel} href={step.href} label={step.label} icon={step.icon} /> : <Button key={step.rel} label={step.label} icon={step.icon} disabled />,
+          step.href ? (
+            <ButtonLink key={step.rel} keep rel={step.rel} href={step.href} label={step.label} icon={step.icon} />
+          ) : (
+            <Button key={step.rel} label={step.label} icon={step.icon} disabled />
+          ),
         )}
     </nav>
   );
