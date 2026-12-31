@@ -406,16 +406,22 @@ class ServiceAccountSystemTest {
                 }
             }
             Path source = Files.writeString(work.resolve("UpdaterCaches.java"), """
+                    import java.nio.file.Files;
                     import java.nio.file.Path;
+                    import org.veridger.attestation.Sha256Hex;
                     import org.veridger.servertool.deploy.AotStart;
                     import org.veridger.servertool.deploy.HostCommandThreads;
                     import org.veridger.servertool.deploy.SystemHostCommands;
+                    import org.veridger.servertool.deploy.TrainingDriver;
 
                     class UpdaterCaches {
                         public static void main(String[] args) throws Exception {
                             AotStart.reset(Path.of(args[0]));
                             var commands = new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
-                            var incomplete = AotStart.build(commands, Path.of(args[0]), Path.of(args[1]), args[2]);
+                            var driver = Path.of(args[1], "drivers", "postgresql.jar");
+                            var trusted = new TrainingDriver(driver, Sha256Hex.of(Files.readAllBytes(driver)),
+                                    "org.postgresql.Driver");
+                            var incomplete = AotStart.build(commands, Path.of(args[0]), Path.of(args[1]), args[2], trusted);
                             System.out.println("user " + System.getProperty("user.name") + ", without a cache " + incomplete);
                             System.exit(incomplete.isEmpty() ? 0 : 1);
                         }

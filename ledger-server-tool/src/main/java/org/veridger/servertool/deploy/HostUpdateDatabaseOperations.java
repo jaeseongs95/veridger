@@ -4,6 +4,7 @@ package org.veridger.servertool.deploy;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Injectable boundary for the database steps executed by {@link HostUpdateApplyService}, defaulting to
@@ -28,4 +29,12 @@ public interface HostUpdateDatabaseOperations {
 
     /** Applies schema migrations for {@code candidate}, recording logs inside {@code backup}. */
     void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException;
+
+    /**
+     * The JDBC driver that the host keeps for its schema updates, which only an administrator can change, or null where the host
+     * was not provisioned with one.
+     */
+    default @Nullable TrainingDriver trainingDriver(Path lib) {
+        return null;
+    }
 }

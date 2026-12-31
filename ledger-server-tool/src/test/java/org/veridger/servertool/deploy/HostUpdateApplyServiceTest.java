@@ -893,6 +893,11 @@ class HostUpdateApplyServiceTest {
 
             HostUpdateDatabaseOperations db = new HostUpdateDatabaseOperations() {
                 @Override
+                public TrainingDriver trainingDriver(Path l) {
+                    return new TrainingDriver(l.resolve("driver.jar"), "ab".repeat(32), "org.example.Driver");
+                }
+
+                @Override
                 public Plan plan(Path l, Path candidate, Path e) throws IOException {
                     if (planFailure != null) {
                         throw planFailure;
