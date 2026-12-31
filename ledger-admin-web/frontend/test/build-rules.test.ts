@@ -17,7 +17,7 @@ const takesAnotherCase = otherCase !== root && existsSync(otherCase);
 
 test.runIf(takesAnotherCase)(
   "the alias of the sources has the case of the disk when the folder is typed in another one",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY03", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8830", () => {
   // Node keeps the case that a file is asked for in, as the start of Vite from such a folder does
   const config = pathToFileURL(join(otherCase, "vite.config.ts")).href;
   const alias = execFileSync(
@@ -33,7 +33,7 @@ test.runIf(takesAnotherCase)(
 
 test(
   "the lint refuses what the browsers of the build targets do not have",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY04", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8831", () => {
   const folder = mkdtempSync(join(tmpdir(), "veridger-lint-"));
   try {
     mkdirSync(join(folder, "src"));

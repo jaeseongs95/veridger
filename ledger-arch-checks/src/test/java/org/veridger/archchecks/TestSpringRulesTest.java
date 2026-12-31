@@ -89,7 +89,7 @@ class TestSpringRulesTest {
                 Arguments.of("PSA: beans start no threads", ArchitectureRules.beansStartNoThreads(all)));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8822")
     @ParameterizedTest(name = "{0}")
     @MethodSource("rules")
     @DisplayName("the rule of the principles of Spring holds in the test code of every module")
@@ -97,7 +97,7 @@ class TestSpringRulesTest {
         rule.check(testCode().that(DescribedPredicate.describe("are no planted sample", type -> !isSample(type))));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8823")
     @ParameterizedTest(name = "{0}")
     @MethodSource("rules")
     @DisplayName("the rule reads the test code: it finds the planted sample that breaks it and nothing else")
@@ -108,7 +108,7 @@ class TestSpringRulesTest {
                 .allMatch(violation -> SAMPLE_PACKAGES.stream().anyMatch(violation::contains));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWQ03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8824")
     @Test
     @DisplayName("no test code of a module that uses Spring retries or polls with a sleep of its own")
     void testsOfSpringModulesMakeNoWaitByHand() throws IOException {

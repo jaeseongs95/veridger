@@ -299,7 +299,7 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS206")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8837")
     @Test
     @DisplayName("content that comes in small pieces is written to a new file in pieces of 1 MiB, so that few writes wait "
             + "for the disk")

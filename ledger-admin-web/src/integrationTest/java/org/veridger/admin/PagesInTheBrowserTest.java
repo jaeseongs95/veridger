@@ -1608,7 +1608,7 @@ class PagesInTheBrowserTest {
         return browser.evaluate("document.querySelector('th[data-column=\"" + column + "\"]').getBoundingClientRect().toJSON()");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10773")
     @Test
     @Tag("opened-parts-phone")
     @DisplayName("the walk of the opened parts stays on the page when closing a part brought back the state before it, and loads the "

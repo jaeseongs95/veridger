@@ -528,7 +528,7 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS205")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8836")
     @Test
     @DisplayName("the installer stops the two Windows services side by side, and starts them side by side")
     void stopsAndStartsWindowsServicesSideBySide() throws IOException, InterruptedException {
