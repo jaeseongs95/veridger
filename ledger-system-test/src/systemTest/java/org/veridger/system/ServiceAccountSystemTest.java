@@ -64,6 +64,27 @@ class ServiceAccountSystemTest {
     private static final Pattern DIAGNOSTIC = Pattern.compile(".*\\.(args|xml|log)");
     private static final int DIAGNOSTIC_LINES = 150;
 
+    /**
+     * Prints the owner of a folder. The MCP server closes the folder of its signing keys to everybody else, administrators
+     * included, so it is opened as a backup opens it, which gives the right to read the owner with the backup privilege
+     * (17). The script has no double quote, which would not reach PowerShell.
+     */
+    private static final String OWNER_OF_A_CLOSED_FOLDER = String.join("; ",
+            "$n = Add-Type -PassThru -Name N -Namespace W -MemberDefinition ("
+                    + "'[DllImport({0}ntdll.dll{0})] public static extern int RtlAdjustPrivilege(int p, bool e, bool t, out bool w);"
+                    + " [DllImport({0}kernel32.dll{0}, CharSet=CharSet.Unicode)] public static extern Microsoft.Win32.SafeHandles"
+                    + ".SafeFileHandle CreateFileW(string n, uint a, uint s, System.IntPtr p, uint d, uint f, System.IntPtr t);"
+                    + " [DllImport({0}advapi32.dll{0})] public static extern int GetSecurityInfo(System.Runtime.InteropServices"
+                    + ".SafeHandle h, int k, int i, out System.IntPtr o, System.IntPtr g, System.IntPtr d, System.IntPtr s,"
+                    + " out System.IntPtr sd);' -f [char]34)",
+            "$was = $false",
+            "[void]$n::RtlAdjustPrivilege(17, $true, $false, [ref]$was)",
+            "$h = $n::CreateFileW('%s', 0x20000, 7, 0, 3, 0x02000000, 0)",
+            "$o = [IntPtr]::Zero",
+            "$sd = [IntPtr]::Zero",
+            "[void]$n::GetSecurityInfo($h, 1, 1, [ref]$o, 0, 0, 0, [ref]$sd)",
+            "(New-Object System.Security.Principal.SecurityIdentifier($o)).Translate([System.Security.Principal.NTAccount]).Value");
+
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @TempDir
@@ -317,8 +338,10 @@ class ServiceAccountSystemTest {
             awaitHealthy(adminPort);
         }
 
-        void assertSigningKeysBelongToTheMcpServer() throws IOException {
-            assertThat(Files.getOwner(signingKeys()).getName()).isEqualToIgnoringCase("NT SERVICE\\" + name);
+        void assertSigningKeysBelongToTheMcpServer() throws IOException, InterruptedException {
+            assertThat(tool("powershell.exe", "-NoProfile", "-Command",
+                    OWNER_OF_A_CLOSED_FOLDER.formatted(signingKeys().toString().replace("'", "''"))).strip())
+                    .isEqualToIgnoringCase("NT SERVICE\\" + name);
         }
 
         /**
