@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    if: false
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: build the modules and their tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -177,7 +177,7 @@ jobs:
   # What the ledger job runs and syncs is built here, beside the groups: a failure of it is a job of its own and keeps no
   # group from its tests. That job may ask for the OIDC token of the run, so it builds nothing. main publishes nothing.
   windows-group:
-    if: false
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: build
     name: check group ${{ matrix.group }} (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
