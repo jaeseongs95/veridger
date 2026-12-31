@@ -41,7 +41,7 @@ class OAuthFilterFailureTest {
         this.json = json;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10742")
     @Test
     @DisplayName("An unexpected failure behind the token and revocation filters is the internal error problem")
     void anUnexpectedFailureIsTheInternalErrorProblem() {
@@ -59,7 +59,7 @@ class OAuthFilterFailureTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10743")
     @Test
     @DisplayName("A stored public key that cannot be read makes the key set answer the integrity violation")
     void aBrokenPublicKeyIsAnIntegrityViolation() {

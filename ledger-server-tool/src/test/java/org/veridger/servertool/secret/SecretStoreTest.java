@@ -288,7 +288,7 @@ class SecretStoreTest {
         assertThat(updaterEntry.permissions()).isEqualTo(serviceEntry.permissions());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWV02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8799")
     @Test
     @DisplayName("a secret directory that a store makes on the way to the folder of a use does not let the host updater read it: "
             + "only the folder of the use and its secrets do, as prepare-host makes them")

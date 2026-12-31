@@ -294,7 +294,7 @@ class WindowsPlatformTest {
         assertThatThrownBy(this::prepare).isSameAs(broken);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWV01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8798")
     @Test
     @DisplayName("settings that lost the mark of the installer still name the account of their installation: another account is refused")
     void settingsWithoutTheMarkStillNameTheirAccount() throws IOException {

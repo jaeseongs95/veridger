@@ -164,7 +164,7 @@ class CiWorkflowTest {
                 .isEqualTo("${{ github.ref != 'refs/heads/main' && 'deps-' || '' }}");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWT01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8797")
     @Test
     @DisplayName("every upload of files replaces what an earlier attempt of the run left under its name, so the jobs that failed or were cancelled can be run again")
     void aRunAgainReplacesItsUploads() {
