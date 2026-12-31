@@ -25,9 +25,18 @@ public final class HeldTransaction implements AutoCloseable {
     }
 
     public static HeldTransaction open(DataSource dataSource) throws SQLException {
-        Connection connection = dataSource.getConnection();
+        return on(dataSource.getConnection());
+    }
+
+    /** A transaction on a connection that the test opened; closing the transaction closes it. */
+    public static HeldTransaction on(Connection connection) throws SQLException {
         connection.setAutoCommit(false);
         return new HeldTransaction(connection);
+    }
+
+    /** The connection of the transaction, for code that takes one; it is not for the test to commit on. */
+    public Connection connection() {
+        return connection;
     }
 
     /** A statement of this transaction. */

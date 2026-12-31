@@ -41,7 +41,7 @@ import org.veridger.commandline.testing.StoredSecrets;
 import org.veridger.database.driver.DriverRegistrationFile;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
-import org.veridger.servertool.support.CommitRefusingDataSource;
+import org.veridger.testplatform.database.CommitRefusingDataSource;
 import org.veridger.servertool.support.PostgresDriverJar;
 import org.veridger.servertool.support.TestLedgerDatabase;
 import org.veridger.testing.OwnerOnlyFiles;
