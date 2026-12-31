@@ -264,7 +264,7 @@ class TestScopeMoveTest {
         assertThat(drops.countOfMilestone(milestoneId(s, TARGET))).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10753")
     @Test
     @DisplayName("two sessions that move one scope at the same time go one after the other: the second waits, moves it on from "
             + "the first target, and every case is in the scope or in its taken-out list")
@@ -286,7 +286,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).contains(notLater, onlyOld).doesNotContain(stays);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10754")
     @Test
     @DisplayName("of two sessions that move one scope to the same milestone at the same time only the first moves it; the second "
             + "waits and is refused because nothing changes")
@@ -307,7 +307,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(onlyOld);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10755")
     @Test
     @DisplayName("a move that meets a link being added to the scope waits for it, carries the new link to the target and lists its "
             + "case that the target does not have")
@@ -326,7 +326,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(added);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10756")
     @Test
     @DisplayName("a link added to the milestone that a scope is being moved from waits for the move and is refused, so no scope "
             + "reads two milestones")
@@ -345,7 +345,7 @@ class TestScopeMoveTest {
         assertThat(members(s, task)).containsExactly(stays);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10757")
     @Test
     @DisplayName("a move that meets the unlinking of a case from the target milestone waits for it and lists the case")
     void aMoveSeesACaseUnlinkedMeanwhile(Scenario s) throws Exception {
@@ -361,7 +361,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(leaves);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10758")
     @Test
     @DisplayName("a case unlinked from the target milestone while a scope is moved there waits for the move and is then listed as "
             + "taken out of the moved scope")
@@ -378,7 +378,7 @@ class TestScopeMoveTest {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(leaves);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10759")
     @Test
     @DisplayName("a move that meets the close of its target milestone waits for it and is refused with MILESTONE_NOT_ACTIVE; the "
             + "scope stays as it was")
@@ -398,7 +398,7 @@ class TestScopeMoveTest {
         assertThat(members(s, task)).containsExactly(one);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWU08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10760")
     @Test
     @DisplayName("the close of a milestone that a scope is being moved into waits for the move, and the closed milestone has the "
             + "scope with its cases")
