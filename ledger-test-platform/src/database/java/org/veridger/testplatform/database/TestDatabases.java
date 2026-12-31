@@ -555,11 +555,24 @@ public final class TestDatabases {
         @Getter(AccessLevel.PACKAGE)
         private final String currentTemplate;
 
+        private final List<String> versionTemplates = new ArrayList<>();
+
+        /** Creates an empty template of a version under the isolated prefix and returns its name. */
+        String addVersionTemplate(int version, String digest) {
+            String name = baseName + "_tpv" + version + "_" + digest;
+            createDatabase(name);
+            versionTemplates.add(name);
+            return name;
+        }
+
         /** Closes the pool of the isolated databases and drops every database of the fixture, also when one of them fails. */
         @Override
         public void close() {
             List<Runnable> steps = new ArrayList<>();
             steps.add(isolated::shutDown);
+            for (String name : versionTemplates) {
+                steps.add(() -> dropDatabase(name));
+            }
             for (String name : List.of(oldCopy, youngCopy, otherTemplate, currentTemplate, baseName)) {
                 steps.add(() -> dropDatabase(name));
             }
@@ -598,13 +611,6 @@ public final class TestDatabases {
             }
             throw failure;
         }
-    }
-
-    /** Creates an empty stale version template database for sweep tests and returns its name. */
-    String createStaleVersionTemplate(int version) {
-        String stale = settings.baseDatabase() + "_tpv" + version + "_000000000000";
-        createDatabase(stale);
-        return stale;
     }
 
     /** Creates a database whose name matches {@link DatabaseSettings#PLAIN_NAME}. */

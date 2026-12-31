@@ -70,7 +70,7 @@ class HookClientRecoveryTest {
 
         AtomicInteger staleCalls = new AtomicInteger();
         HttpServer staleServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        try (SleepingProcess exiting = new SleepingProcess(SleepingProcess.UNTIL_ENDED)) {
+        try (SleepingProcess exiting = new SleepingProcess()) {
             staleServer.createContext("/call", exchange -> {
                 try (exchange) {
                     staleCalls.incrementAndGet();
@@ -118,7 +118,7 @@ class HookClientRecoveryTest {
 
         // Cases 1 and 2: a program of this build and one of another build that end when they are asked to over HTTP /stop
         for (String build : List.of(thisBuild, "other-build-xyz")) {
-            try (SleepingProcess resident = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
+            try (SleepingProcess resident = new SleepingProcess();
                     StopServer server = new StopServer(200, resident::end)) {
                 assertStopEnds(setup, resident, server.port(), build);
                 assertThat(server.requests()).as(build).isEqualTo(1);
@@ -126,7 +126,7 @@ class HookClientRecoveryTest {
         }
 
         // Case 3: Unreachable live resident is forcibly destroyed when /stop fails
-        try (SleepingProcess unreachable = new SleepingProcess(SleepingProcess.UNTIL_ENDED)) {
+        try (SleepingProcess unreachable = new SleepingProcess()) {
             assertStopEnds(setup, unreachable, StopServer.closedPort(), thisBuild);
         }
 
@@ -137,7 +137,7 @@ class HookClientRecoveryTest {
                 setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), HookClient.CALL_BUDGET_MILLIS, Ticker.SYSTEM);
         for (int status : new int[] {200, 500}) {
             HookClient client = status == 200 ? waiting : HookClient.of(setup.environment());
-            try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
+            try (SleepingProcess stubborn = new SleepingProcess();
                     StopServer server = new StopServer(status, () -> { })) {
                 assertStopEnds(setup, client, stubborn, server.port(), thisBuild);
                 assertThat(server.requests()).as("status " + status).isEqualTo(1);

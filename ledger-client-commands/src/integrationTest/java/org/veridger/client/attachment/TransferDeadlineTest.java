@@ -5,9 +5,14 @@ package org.veridger.client.attachment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -15,7 +20,9 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -28,6 +35,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
+import org.veridger.client.support.SilentBody;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
@@ -73,15 +81,22 @@ class TransferDeadlineTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9703")
     @Test
     @DisplayName("a refusal whose body stops flowing is still told as the refusal with its status")
-    void aStalledRefusalIsToldInTime() throws IOException {
-        try (TransferTestServer server = TransferTestServer.start(
-                _ -> Reply.stalled(403, "{\"code\":".getBytes(StandardCharsets.UTF_8)))) {
-            assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> call(server.url()))
-                    .isInstanceOfSatisfying(FailureException.class, failure -> {
-                        assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
-                        assertThat(failure.arguments()).containsExactly(server.url(), "403", "-");
-                    }));
-        }
+    void aStalledRefusalIsToldInTime() throws IOException, InterruptedException {
+        // the head is there without a network, so the time of the call can only run out on the silent body
+        HttpResponse<InputStream> head = mock();
+        when(head.statusCode()).thenReturn(403);
+        when(head.body()).thenReturn(new SilentBody("{\"code\":"));
+        HttpClient answering = mock(HttpClient.class);
+        doReturn(head).when(answering).send(any(), any());
+        TransferHttp refused = new TransferHttp(JsonMapper.builder().build(), answering, TransferHttp.busyWaits());
+        URI base = URI.create("http://127.0.0.1:1");
+        HttpRequest request = TransferHttp.request(base).timeout(LIMIT).GET().build();
+
+        assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> refused.send(request, base).close())
+                .isInstanceOfSatisfying(FailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
+                    assertThat(failure.arguments()).containsExactly(base.toString(), "403", "-");
+                }));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9706")

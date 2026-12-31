@@ -19,7 +19,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -249,11 +248,19 @@ class OAuthTokenCacheTest {
         OAuthTokenCache cache = plainCache();
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<OAuthTokenCache.Locked> second;
+            AtomicReference<@Nullable Thread> asking = new AtomicReference<>();
             OAuthTokenCache.Locked first = cache.lock(RESOURCE, RESOURCE, ISSUER);
             try (first) {
-                second = pool.submit(() -> cache.lock(RESOURCE, RESOURCE, ISSUER));
+                second = pool.submit(() -> {
+                    asking.set(Thread.currentThread());
+                    return cache.lock(RESOURCE, RESOURCE, ISSUER);
+                });
 
-                assertThatThrownBy(() -> second.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                Waits.untilOrFail("the second holder waits for the lock", Waits.STUCK, () -> {
+                    Thread thread = asking.get();
+                    return thread != null && OAuthAccessTokenProviderTest.waitsForAFileLock(thread);
+                });
+                assertThat(second).isNotDone();
             }
             // released at the end of the try; this close finds it released and does nothing
             first.close();
@@ -300,8 +307,9 @@ class OAuthTokenCacheTest {
                 }
             });
             waiting.start();
-            waiting.join(300);
-            assertThat(waiting.isAlive()).isTrue();
+            // an earlier interrupt would hit the file work before the wait and end it in another way
+            Waits.untilOrFail("the thread waits for the lock", Waits.STUCK,
+                    () -> OAuthAccessTokenProviderTest.waitsForAFileLock(waiting));
 
             waiting.interrupt();
             waiting.join(Waits.STUCK.toMillis());

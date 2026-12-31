@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -14,11 +15,14 @@ import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
@@ -32,13 +36,15 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
@@ -46,11 +52,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.stubbing.Answer;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
+import org.veridger.client.support.SilentBody;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.Calls;
@@ -63,6 +71,11 @@ import tools.jackson.databind.json.JsonMapper;
 /** Boundary, metadata fallback, expiry, normalization, and error-path tests for {@link OAuthAccessTokenProvider}. */
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderBoundaryTest {
+
+    /** How long one request of an impatient provider may take. */
+    private static final Duration REQUEST_TIME = Duration.ofSeconds(2);
+    /** The server that {@link #inMemory} plays; nothing is connected to it. */
+    private static final String IN_MEMORY = "http://127.0.0.1:1";
 
     @RegisterExtension
     private final CallbackServer signIns = new CallbackServer();
@@ -403,44 +416,103 @@ class OAuthAccessTokenProviderBoundaryTest {
     @Test
     @DisplayName("an answer whose body never ends fails the sign in when the time of a request is over, at every step of it")
     void anAnswerThatNeverEndsFailsTheSignIn() throws IOException {
-        try (StubServer metadata = new StubServer(); StubServer registration = new StubServer();
-                StubServer token = new StubServer()) {
-            metadata.stall("/.well-known/oauth-protected-resource/mcp", 200);
-            registration.stall("/register", 201);
-            token.stall("/token", 200);
+        List<String> metadata = new CopyOnWriteArrayList<>();
+        List<String> registration = new CopyOnWriteArrayList<>();
+        List<String> token = new CopyOnWriteArrayList<>();
+        OAuthLogin first = impatientProvider("slow-metadata",
+                inMemory(metadata, Map.of("/.well-known/oauth-protected-resource/mcp", silent(200))));
+        OAuthLogin second = impatientProvider("slow-registration", inMemory(registration, Map.of("/register", silent(201))));
+        OAuthLogin third = impatientProvider("slow-token", inMemory(token, Map.of("/token", silent(200))));
+        URI resource = URI.create(IN_MEMORY + "/mcp");
 
-            OAuthLogin first = impatientProvider("slow-metadata");
-            OAuthLogin second = impatientProvider("slow-registration");
-            OAuthLogin third = impatientProvider("slow-token");
-            assertTimeoutPreemptively(Duration.ofSeconds(60), () -> List.<Runnable>of(
-                    () -> assertMetadataFailure(first, metadata.endpoint("/mcp")),
-                    () -> assertOAuthFailure(second, registration.endpoint("/mcp")),
-                    () -> assertOAuthFailure(third, token.endpoint("/mcp"))).parallelStream().forEach(Runnable::run));
-            assertThat(metadata.registrations()).isEmpty();
-            assertThat(registration.requestedPaths()).endsWith("/register");
-            assertThat(token.requestedPaths()).endsWith("/token");
-        }
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> List.<Runnable>of(
+                () -> assertMetadataFailure(first, resource),
+                () -> assertOAuthFailure(second, resource),
+                () -> assertOAuthFailure(third, resource)).parallelStream().forEach(Runnable::run));
+
+        assertThat(metadata).containsExactly("/.well-known/oauth-protected-resource/mcp");
+        assertThat(registration).endsWith("/register");
+        assertThat(token).endsWith("/token");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9726")
     @Test
     @DisplayName("the redirects of one document share the time of one request")
     void redirectsShareTheTimeOfOneRequest() throws IOException {
-        try (StubServer metadata = new StubServer()) {
-            metadata.delayedRedirect("/.well-known/oauth-protected-resource/mcp", "/moved-once");
-            metadata.delayedRedirect("/moved-once", "/moved/oauth-protected-resource");
+        List<String> asked = new CopyOnWriteArrayList<>();
+        HttpResponse<InputStream> moved = response(302, InputStream.nullInputStream(), "Location", "/moved-once");
+        Supplier<HttpResponse<InputStream>> afterAllTheTime = () -> {
+            long asking = System.nanoTime();
+            try {
+                Waits.untilOrFail("the time of a request is over", Waits.STUCK,
+                        () -> System.nanoTime() - asking >= REQUEST_TIME.toNanos());
+            } catch (InterruptedException impossible) {
+                throw new AssertionError(impossible);
+            }
+            return moved;
+        };
 
-            assertMetadataFailure(impatientProvider("slow-redirects"), metadata.endpoint("/mcp"));
-            assertThat(metadata.requestedPaths()).doesNotContain("/moved/oauth-protected-resource");
-        }
+        assertMetadataFailure(impatientProvider("slow-redirects",
+                        inMemory(asked, Map.of("/.well-known/oauth-protected-resource/mcp", afterAllTheTime))),
+                URI.create(IN_MEMORY + "/mcp"));
+
+        assertThat(asked).containsExactly("/.well-known/oauth-protected-resource/mcp");
     }
 
-    /** A provider that gives every request two seconds. */
-    private OAuthLogin impatientProvider(String name) throws IOException {
+    private OAuthLogin impatientProvider(String name, HttpClient client) throws IOException {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(),
-                OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), new SecureRandom(), Duration.ofSeconds(2),
-                HttpConnections.clientOfThisProcess(),
-                OAuthConfiguration.tokenRequests()), Calls.writing(new RecordingOutput(), messages()));
+                OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), new SecureRandom(), REQUEST_TIME,
+                client, OAuthConfiguration.tokenRequests()), Calls.writing(new RecordingOutput(), messages()));
+    }
+
+    /**
+     * A client that answers from memory, as the stub server does, except where {@code instead} says otherwise: no step before
+     * the one that a test holds up depends on how fast this computer is.
+     */
+    private static HttpClient inMemory(List<String> asked, Map<String, Supplier<HttpResponse<InputStream>>> instead)
+            throws IOException {
+        Map<String, HttpResponse<InputStream>> usual = Map.of(
+                "/.well-known/oauth-protected-resource/mcp", json(200,
+                        "{\"resource\":\"" + IN_MEMORY + "\",\"authorization_servers\":[\"" + IN_MEMORY + "\"]}"),
+                "/.well-known/oauth-authorization-server", json(200,
+                        "{\"issuer\":\"" + IN_MEMORY + "\",\"authorization_endpoint\":\"" + IN_MEMORY
+                                + "/authorize\",\"token_endpoint\":\"" + IN_MEMORY + "/token\",\"registration_endpoint\":\""
+                                + IN_MEMORY + "/register\"}"),
+                "/register", json(201, "{\"client_id\":\"client-1\"}"));
+        Answer<Object> answer = call -> {
+            String path = call.<HttpRequest>getArgument(0).uri().getPath();
+            asked.add(path);
+            Supplier<HttpResponse<InputStream>> held = instead.get(path);
+            return held != null ? held.get() : Objects.requireNonNull(usual.get(path), path);
+        };
+        HttpClient client = mock(HttpClient.class);
+        try {
+            doAnswer(answer).when(client).send(any(), any());
+        } catch (InterruptedException impossible) {
+            throw new AssertionError(impossible);
+        }
+        // the token request of the library is sent this way
+        doAnswer(call -> CompletableFuture.completedFuture(answer.answer(call))).when(client).sendAsync(any(), any());
+        return client;
+    }
+
+    private static HttpResponse<InputStream> json(int status, String body) {
+        return response(status, new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)),
+                "Content-Type", "application/json");
+    }
+
+    /** An answer whose body starts and then never goes on. */
+    private static Supplier<HttpResponse<InputStream>> silent(int status) {
+        HttpResponse<InputStream> answer = response(status, new SilentBody("{"), "Content-Type", "application/json");
+        return () -> answer;
+    }
+
+    private static HttpResponse<InputStream> response(int status, InputStream body, String header, String value) {
+        HttpResponse<InputStream> response = mock();
+        when(response.statusCode()).thenReturn(status);
+        when(response.body()).thenReturn(body);
+        when(response.headers()).thenReturn(HttpHeaders.of(Map.of(header, List.of(value)), (_, _) -> true));
+        return response;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9226")
@@ -676,9 +748,6 @@ class OAuthAccessTokenProviderBoundaryTest {
         @Getter(AccessLevel.PACKAGE)
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final AtomicInteger clientSequence = new AtomicInteger();
-        private final Map<String, Integer> stalled = new ConcurrentHashMap<>();
-        private final Map<String, String> delayedRedirects = new ConcurrentHashMap<>();
-        private final CountDownLatch closed = new CountDownLatch(1);
 
         StubServer() throws IOException {
             this(null);
@@ -708,16 +777,6 @@ class OAuthAccessTokenProviderBoundaryTest {
             tokenResponses.add(new Reply(status, body));
         }
 
-        /** The answer at {@code path} starts with this status and a first byte, and the rest of its body never comes. */
-        void stall(String path, int status) {
-            stalled.put(path, status);
-        }
-
-        /** The redirect at {@code path} takes more than half of the time of a request of an impatient provider. */
-        void delayedRedirect(String path, String location) {
-            delayedRedirects.put(path, location);
-        }
-
         List<Map<String, String>> codeRequests() {
             return tokenRequests.stream().filter(req -> "authorization_code".equals(req.get("grant_type"))).toList();
         }
@@ -729,32 +788,6 @@ class OAuthAccessTokenProviderBoundaryTest {
         private void handle(HttpExchange exchange) throws IOException {
             String path = exchange.getRequestURI().getPath();
             requestedPaths.add(path);
-            Integer endless = stalled.get(path);
-            if (endless != null) {
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(endless, 100);
-                exchange.getResponseBody().write('{');
-                exchange.getResponseBody().flush();
-                try {
-                    closed.await();
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-                exchange.close();
-                return;
-            }
-            String location = delayedRedirects.get(path);
-            if (location != null) {
-                try {
-                    Waits.hang(Duration.ofMillis(1200));
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-                exchange.getResponseHeaders().set("Location", location);
-                exchange.sendResponseHeaders(302, -1);
-                exchange.close();
-                return;
-            }
             Reply forced = overrides.get(path);
             if (forced != null) {
                 respond(exchange, forced.status(), forced.body());
@@ -803,7 +836,6 @@ class OAuthAccessTokenProviderBoundaryTest {
 
         @Override
         public void close() {
-            closed.countDown();
             server.stop(0);
         }
     }
