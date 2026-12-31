@@ -118,6 +118,27 @@ class PagesInTheBrowserTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
 
+    /** The least width that the screen gives a column. */
+    private static final double NARROWEST_COLUMN = 56;
+
+    /** The words and controls of a table that reach past the right edge of their cell, one in a line. */
+    private static final String OUT_OF_ITS_CELL = """
+            [...document.querySelectorAll('tbody td')].filter((cell) => cell.checkVisibility()).flatMap((cell) => {
+              const edge = cell.getBoundingClientRect().right + 1;
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              const shown = [...cell.querySelectorAll('button, a, svg')].map((el) => [el.getBoundingClientRect(), el.tagName]);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                // a text that ends in an ellipsis says that it is cut
+                if (getComputedStyle(node.parentElement).textOverflow !== 'ellipsis') {
+                  shown.push(...[...range.getClientRects()].map((rect) => [rect, node.textContent]));
+                }
+              }
+              return shown.filter(([rect]) => rect.width > 0 && rect.right > edge)
+                  .map(([rect, what]) => what + ' (' + Math.round(rect.right - edge) + 'px)');
+            }).join('\\n')""";
+
     /** The windows of a device in which its pages are looked at: the ones that most people have. */
     private record Windows(Device device, List<int[]> sizes) {
     }
@@ -433,9 +454,9 @@ class PagesInTheBrowserTest {
               for (const table of document.querySelectorAll("table")) {
                 const button = table.parentElement.querySelector("button[data-nodrag][aria-haspopup]");
                 const box = table.parentElement.getBoundingClientRect();
-                if (!button || !table.checkVisibility() || table.offsetWidth <= table.parentElement.clientWidth) continue;
-                const at = button.getBoundingClientRect();
-                if (at.left < box.left - 1 || at.right > box.right + 1) {
+                if (!table.checkVisibility() || table.offsetWidth <= table.parentElement.clientWidth) continue;
+                const at = button?.getBoundingClientRect();
+                if (!at || at.left < box.left - 1 || at.right > box.right + 1) {
                   problems.push("the button of the columns of " + table.caption.textContent + " is out of sight");
                 }
               }
@@ -650,12 +671,16 @@ class PagesInTheBrowserTest {
               return [...problems].slice(0, 20);
             })()""".formatted(OVERLAY, OVERLAY);
 
-    /** What the last press of the Tab key reached; the walk ends when it leaves the page or comes back to its first stop. */
+    /**
+     * What the last press of the Tab key reached. The walk ends when it leaves the page or comes back to its first stop; coming
+     * back to any other stop means that the key cannot get past a part of the page.
+     */
     private static final String TAB_STEP_SCRIPT = """
             (() => {
               const reached = window.__tabbed ??= new Set();
               const el = document.activeElement;
-              if (!el || el === document.body || reached.has(el)) return { end: true, reached: reached.size };
+              if (!el || el === document.body || el === reached.values().next().value) return { end: true, reached: reached.size };
+              if (reached.has(el)) return { end: true, reached: reached.size, trapped: el.outerHTML.replace(/\\s+/g, " ").slice(0, 120) };
               reached.add(el);
               const barOf = (one) => {
                 while (one && !["fixed", "sticky"].includes(getComputedStyle(one).position)) one = one.parentElement;
@@ -1329,6 +1354,37 @@ class PagesInTheBrowserTest {
         return browser.evaluate("document.querySelector('th[data-column=\"" + column + "\"]').getBoundingClientRect().toJSON()");
     }
 
+    /** A client with the longest ID that the ledger holds, which has no place to break in: the list of clients shows it whole. */
+    private void clientWithTheLongestId() {
+        jdbc.sql("INSERT INTO oauth_client (client_id, client_name, redirect_uris_json, reg_kind, auth_method, created_at, created_by) "
+                + "VALUES (:id, 'Client with a long ID', :uris, 'MANUAL', 'NONE', :now, 'token:owner')")
+                .param("id", ("oc_viewport-" + UUID.randomUUID() + UUID.randomUUID()).substring(0, 64))
+                .param("uris", "[\"" + CALLBACK_URI + "\"]")
+                .param("now", Timestamp.from(clock.instant()))
+                .update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9802")
+    @Test
+    @DisplayName("a column that is made as narrow as it gets breaks what its cells hold into lines: nothing leaves a cell, "
+            + "where the box of the cell would cut it unsaid")
+    void aNarrowColumnShowsItsCellsWhole() throws Exception {
+        clientWithTheLongestId();
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+            signIn(browser, Device.DESKTOP);
+            browser.open(base() + "/oauth", 1366, 768, Device.DESKTOP);
+            ConsolePages.drawn(browser);
+            for (String column : List.of("id", "created")) {
+                JsonNode head = box(browser, column);
+                double middle = head.path("top").asDouble() + head.path("height").asDouble() / 2;
+                browser.drag(head.path("right").asDouble() - 3, middle, head.path("left").asDouble(), middle);
+                assertThat(box(browser, column).path("width").asDouble()).as("the column %s got narrow", column)
+                        .isCloseTo(NARROWEST_COLUMN, within(1.0));
+                assertThat(browser.evaluate(OUT_OF_ITS_CELL).asString()).as("what leaves its cell beside %s", column).isEmpty();
+            }
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10515")
     @Test
     @DisplayName("an issue with long texts and dozens of deliverables, observed cases and links opens in a page of a few windows, and "
@@ -1613,6 +1669,9 @@ class PagesInTheBrowserTest {
                 if (step.path("reached").asInt() == 0) {
                     problems.add(where + ": nothing takes the Tab key");
                 }
+                if (step.has("trapped")) {
+                    problems.add(where + ": the Tab key goes back before it left the page, at " + step.path("trapped").asString());
+                }
                 return;
             }
         }
@@ -1792,13 +1851,7 @@ class PagesInTheBrowserTest {
                 Integer.MAX_VALUE);
         assertThat(registered).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
-        // a client with the longest ID that the ledger holds: the list of clients has to show it whole
-        jdbc.sql("INSERT INTO oauth_client (client_id, client_name, redirect_uris_json, reg_kind, auth_method, created_at, created_by) "
-                + "VALUES (:id, 'Client with a long ID', :uris, 'MANUAL', 'NONE', :now, 'token:owner')")
-                .param("id", ("oc_viewport-" + UUID.randomUUID() + UUID.randomUUID()).substring(0, 64))
-                .param("uris", "[\"" + CALLBACK_URI + "\"]")
-                .param("now", Timestamp.from(clock.instant()))
-                .update();
+        clientWithTheLongestId();
         jdbc.sql("""
                 INSERT INTO oauth_token_family (
                     family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,

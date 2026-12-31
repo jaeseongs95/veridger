@@ -3,7 +3,10 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,5 +45,19 @@ class SignInChangeSweepUnitTest {
         assertThat(sweep.isRunning()).isTrue();
         assertThat(sweep.sweep()).isZero();
         assertThat(saltAsked).hasValue(0);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-9803")
+    @Test
+    @DisplayName("the start of the admin web revokes the session families of another sign-in than the configured one")
+    void theStartRevokesTheFamiliesOfOtherSignIns() {
+        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.TOKEN, null, null),
+                SessionSignInTest.sessions(() -> "00".repeat(16)));
+        AdminSessionService sessions = mock(AdminSessionService.class);
+        StaticListableBeanFactory beans = new StaticListableBeanFactory(Map.of("sessions", sessions));
+
+        new SignInChangeSweep(beans.getBeanProvider(AdminSessionService.class), signIn).start();
+
+        verify(sessions).revokeFamiliesOfOtherSignIns(signIn.configured());
     }
 }

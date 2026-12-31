@@ -189,7 +189,9 @@ function Table<T>(props: TableProps<T>) {
   const roomRow = !actions && (fixed || pinned) && "after:table-cell after:border-b";
   // the button of the columns and the menus of the rows stay at the right edge of a list that scrolls sideways
   const atEnd = seen.overflowing && "right-0 z-20";
-  const cell = cx("px-3 first:pl-4", !pinned && "last:pr-4", tall ? "h-12" : "h-10", "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2", fixed && "[&_.truncate]:max-w-full");
+  const cell = cx("px-3 first:pl-4", !pinned && "last:pr-4", tall ? "h-12" : "h-10", "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2",
+    // a chosen width holds: what cuts itself or keeps a width of its own follows the cell instead, and nothing is cut unsaid
+    fixed && "[&_.truncate]:max-w-full [&_.w-max]:w-auto [&_.w-max]:max-w-full");
   return (
     <Popover.Root>
       <div ref={box} className={cx("@container relative rounded-lg border bg-surface", seen.overflowing && "overflow-x-auto")}>

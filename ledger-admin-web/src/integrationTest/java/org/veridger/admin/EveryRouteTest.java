@@ -170,17 +170,22 @@ class EveryRouteTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10682")
     @Test
-    @DisplayName("every screen asked for a project that is not in the list is the same not-found page; only the routes that "
-            + "answer with data, with a file or to everybody, and the grants list, which the project narrows, are not")
-    void anUnknownProjectIsNotFoundOnEveryScreen() throws Exception {
+    @DisplayName("every screen that takes a project answers one that is not in the list with the not-found page; a page that "
+            + "takes none, such as those of the authorization of OAuth, ignores the parameter")
+    void anUnknownProjectIsNotFoundOnEveryScreenThatTakesOne() throws Exception {
         Browser owner = Browser.signedIn(mvc);
         List<Route> screens = routes().stream().filter(route -> !route.writes() && !route.ofTheApi()).toList();
 
-        List<Answer> answers = answers(screens, owner,
-                route -> owner.get(route.address("P-TC-INT-0001") + "?project=no-such-project"));
+        List<String> without = named(answers(screens, owner, route -> owner.get(route.address("P-TC-INT-0001"))),
+                response -> response.getStatus() == 404);
+        List<String> with = named(answers(screens, owner,
+                route -> owner.get(route.address("P-TC-INT-0001") + "?project=no-such-project")),
+                response -> response.getStatus() == 404);
 
-        assertThat(named(answers, response -> response.getStatus() != 404)).containsExactlyInAnyOrder("GET /login", "GET /grants",
-                "GET /milestones/options", "GET /milestones/workspace/candidates", "GET /updates/status");
+        assertThat(with.stream().filter(route -> !without.contains(route))).containsExactlyInAnyOrder("GET /", "GET /adrs",
+                "GET /coverage", "GET /deliverables", "GET /history", "GET /issues", "GET /milestones",
+                "GET /milestones/workspace", "GET /purposes", "GET /reviews", "GET /specs", "GET /tasks", "GET /tests",
+                "GET /tests/new", "GET /verifications");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10145")

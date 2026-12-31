@@ -314,3 +314,25 @@ test("the tests of a task move their scope to another active milestone of the ta
   expect(sent[0]).toMatchObject({ method: "POST", form: { milestoneId: "studio-ms-5", reason: "the work moved", projectId: "STUDIO", operationKey: "move-key" } });
   expect(sent[0]!.url).toContain("/tasks/scope/move?id=STUDIO-T-0003");
 }));
+
+test("after a move of the test scope the form starts anew with a milestone that it offers", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRA01", async () => {
+  const page = await sample("task");
+  const milestone = (id: string, name: string) => ({ id, name, description: null, status: "ACTIVE" });
+  const linkedMilestones = [milestone("studio-ms-4", "2.0.1"), milestone("studio-ms-5", "2.1.0")];
+  const { sent, user, answer, answered } = await openPage(page, { props: { linkedMilestones, moveOperationKey: "move-key" } });
+  const card = page.props.testsCard as Record<string, unknown>;
+  // the server answers with the page whose scope reads the milestone that was moved to
+  answer(() => ({ page: withProps(page, { linkedMilestones, moveOperationKey: "next-key", testsCard: { ...card, milestoneId: "studio-ms-5" } }) }));
+
+  const tests = await openPanel(user, "Tests");
+  await user.click(within(tests).getByText("Move to another milestone"));
+  await user.type(within(tests).getByRole("textbox", { name: /^Reason/ }), "the work moved");
+  await user.click(within(tests).getByRole("button", { name: "Move" }));
+  await answered();
+
+  await user.click(within(tests).getByText("Move to another milestone"));
+  expect(within(tests).getByRole("textbox", { name: /^Reason/ })).toHaveProperty("value", "");
+  await user.click(within(tests).getByRole("button", { name: "Move" }));
+
+  expect(sent[1]).toMatchObject({ form: { milestoneId: "studio-ms-4", reason: "", operationKey: "next-key" } });
+}));
