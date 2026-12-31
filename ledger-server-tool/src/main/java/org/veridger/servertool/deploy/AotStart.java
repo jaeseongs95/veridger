@@ -319,13 +319,15 @@ public final class AotStart {
     }
 
     /**
-     * The training run of a service by its own account. The JVM writes into a folder that only that account can write; the
-     * cache is then copied into a new file of the caller's, from a plain file that the account owns.
+     * The training run of a service by its own account. The JVM writes into a folder of that account in the folder of the build,
+     * which only the caller can change. The caller takes that folder back before it looks into it, and copies the cache into a
+     * new file of its own, from a plain file that the account made.
      */
     private static boolean trainAs(HostCommands commands, Program program, Path lib, Path etc, String java, List<String> options,
             Path folder, List<String> as) throws IOException, InterruptedException {
-        Path output = Files.createTempDirectory("veridger-aot");
+        Path output = Files.createTempDirectory(folder, "tmp");
         try {
+            UserPrincipal caller = Files.getOwner(output);
             // "... -u <account> --"
             UserPrincipal owner = output.getFileSystem().getUserPrincipalLookupService()
                     .lookupPrincipalByName(as.get(as.size() - 2));
@@ -341,7 +343,9 @@ public final class AotStart {
             train.add("--ledger.jdbc.pool-size=2");
             DeployLayout layout = layout(lib, etc);
             train.add("--spring.config.import=" + DeployRenderer.configImport(layout, service(program, layout)));
-            if (!run(commands, train, folder).succeeded() || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
+            boolean succeeded = run(commands, train, folder).succeeded();
+            Files.setOwner(output, caller);
+            if (!succeeded || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
                     || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
                 return false;
             }

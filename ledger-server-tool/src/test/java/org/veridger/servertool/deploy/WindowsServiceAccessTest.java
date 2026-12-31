@@ -367,7 +367,7 @@ class WindowsServiceAccessTest {
         assertThat(rights(made, mcp())).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWS210")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10781")
     @Test
     @DisplayName("a folder outside the home goes on taking what the folders above give, after the change and after it is "
             + "taken back")
@@ -383,7 +383,7 @@ class WindowsServiceAccessTest {
         assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWS211")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10782")
     @Test
     @DisplayName("a file that has another name keeps its access: the account change adds no entry to it")
     void aFileWithAnotherNameKeepsItsAccess() throws IOException {

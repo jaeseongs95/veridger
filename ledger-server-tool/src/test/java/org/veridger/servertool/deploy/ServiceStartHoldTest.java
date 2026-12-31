@@ -96,7 +96,7 @@ class ServiceStartHoldTest {
         assertThat(services).containsEntry("b", "2   AUTO_START");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS209")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8841")
     @Test
     @DisplayName("the start type of a service that a run left disabled comes back from the record of that run")
     void theRecordOfAnEndedRunBringsTheStartTypeBack() throws Exception {
