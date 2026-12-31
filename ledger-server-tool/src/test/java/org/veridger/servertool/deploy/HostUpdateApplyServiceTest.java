@@ -681,6 +681,7 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.RECOVERY_REQUIRED);
         assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
+        assertThat(fixture.releases).as("services that stay stopped keep their start type").isEqualTo(1);
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
     }
 
@@ -850,6 +851,7 @@ class HostUpdateApplyServiceTest {
         boolean inRollback;
         boolean markedDuringMigration;
         int sleeps;
+        int releases;
         Instant now = START_TIME;
 
         final HostUpdateApplyService service;
@@ -934,6 +936,11 @@ class HostUpdateApplyServiceTest {
                         throw adminStopFailure;
                     }
                     running.remove(admin);
+                }
+
+                @Override
+                public void releaseServices() {
+                    releases++;
                 }
 
                 @Override

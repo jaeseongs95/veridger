@@ -48,6 +48,12 @@ public interface HostUpdateServiceControl {
     /** Starts both services; throws if starting fails. */
     void startServices(String mcpService, String adminService) throws IOException, InterruptedException;
 
+    /**
+     * Gives the services that {@link #stopServices} keeps from starting their start type again, without starting them; nothing
+     * is left to do after {@link #startServices}.
+     */
+    void releaseServices() throws IOException;
+
     /** Queries the current runtime state of {@code serviceName}. */
     ServiceState queryState(String serviceName) throws IOException, InterruptedException;
 }

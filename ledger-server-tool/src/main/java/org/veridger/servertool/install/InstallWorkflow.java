@@ -94,7 +94,10 @@ final class InstallWorkflow {
         InstallBackup backup = null;
         AttachmentKeyRelocation.Moved keys = null;
         AttachmentKeyRelocation.Reversal accounts = null;
+        boolean installed = false;
         try {
+            // before the stop: a restart that is due would start a service again while its files change
+            platform.holdServices(plan);
             platform.stopServices(plan);
             steps.requireFreePorts(plan);
             backup = backupFactory.capture(plan);
@@ -137,6 +140,8 @@ final class InstallWorkflow {
             servicesStarted = true;
             platform.registerAndStartServices(plan);
             requireHealthy(plan);
+            // the registration has given the services their start type
+            installed = true;
             makeAotCaches(plan);
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
@@ -150,6 +155,9 @@ final class InstallWorkflow {
             recover(plan, backup, keys, accounts, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         } finally {
+            if (!installed) {
+                releaseServices(plan);
+            }
             if (backup != null) {
                 try {
                     backup.close();
@@ -157,6 +165,21 @@ final class InstallWorkflow {
                     output.warn("install: failed to remove temporary backup directory: "
                             + cleanupFailure.getClass().getSimpleName());
                 }
+            }
+        }
+    }
+
+    private void releaseServices(InstallPlan plan) {
+        // an interrupted run puts the start types back too: the tools do not run while the thread is interrupted
+        boolean interrupted = Thread.interrupted();
+        try {
+            platform.releaseServices(plan);
+        } catch (IOException notReleased) {
+            output.warn("install: a service may be left disabled: " + describe(notReleased)
+                    + ". Run the installer again with the same options.");
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -261,6 +284,7 @@ final class InstallWorkflow {
         if (servicesStarted) {
             // the new services may run from the files that are put back next, and Windows locks the jars they run from
             try {
+                platform.holdServices(plan);
                 platform.stopServices(plan);
             } catch (IOException | InterruptedException stopFailure) {
                 if (stopFailure instanceof InterruptedException) {
