@@ -657,7 +657,7 @@ public class TestCaseRepository {
     }
 
     /** As {@link #updateMilestoneLink} for many links, sent {@value #BATCH} per batch. */
-    public void updateMilestoneLinks(List<MilestoneLink> links) {
+    public void updateMilestoneLinks(List<@Valid MilestoneLink> links) {
         batchJdbc.batchUpdate("UPDATE test_case_milestone SET disabled_flag = ?, linked_seq = ?, linked_by = ?, "
                 + "linked_at = ? WHERE project_id = ? AND case_id = ? AND milestone_id = ?", links, BATCH, (ps, link) -> {
                     ps.setInt(1, link.disabled() ? 1 : 0);
