@@ -29,7 +29,6 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.veridger.testformat.XmlCaseMerger;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -602,9 +601,8 @@ class TestIngestPipelineBoundaryTest {
     @Test
     void aSyncOfAStagedFileIsRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
-        TestSyncFlow flow = new TestSyncFlow(publisher,
-                new StaticListableBeanFactory().getBeanProvider(TestManifestService.class),
-                new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
+        // the container has no bean for files and none for jobs, as on a server that takes no files
+        TestSyncFlow flow = TestBeans.assemble(TestSyncFlow.class, List.of(publisher));
         TestSyncResult expected = mock(TestSyncResult.class);
         TestSyncCommand withUpload = TestSyncCommand.of("op", "P1", "M1", null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
@@ -621,9 +619,7 @@ class TestIngestPipelineBoundaryTest {
     @Test
     void resultsOfAStagedFileAreRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
-        TestResultsFlow flow = new TestResultsFlow(publisher,
-                new StaticListableBeanFactory().getBeanProvider(TestIngestService.class),
-                new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
+        TestResultsFlow flow = TestBeans.assemble(TestResultsFlow.class, List.of(publisher));
         TestResultsResult expected = mock(TestResultsResult.class);
         TestResultsCommand withUpload = new TestResultsCommand("op", "P1", "M1", null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "TEST_NDJSON"), "ing-1", "r");
