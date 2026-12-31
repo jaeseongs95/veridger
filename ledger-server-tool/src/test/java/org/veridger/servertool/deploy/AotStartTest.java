@@ -73,6 +73,10 @@ class AotStartTest {
         };
     }
 
+    private TrainingDriver driver() {
+        return new TrainingDriver(root.resolve("driver.jar"), "ab".repeat(32), "org.example.Driver");
+    }
+
     private static String slashed(Path path) {
         return path.toString().replace('\\', '/');
     }
@@ -98,7 +102,7 @@ class AotStartTest {
     @DisplayName("a build switches each argument file to the extracted copy of the installed JAR and its cache, trained with the "
             + "settings of the installation")
     void aBuildStartsTheExtractedProgramWithItsCache() throws Exception {
-        List<String> incomplete = AotStart.build(jvm(), lib, etc, "java");
+        List<String> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
 
         assertThat(incomplete).isEmpty();
         for (AotStart.Program program : AotStart.Program.values()) {
@@ -110,7 +114,8 @@ class AotStartTest {
             assertThat(jar.resolveSibling("tmp")).doesNotExist();
         }
         assertThat(started).filteredOn(command -> command.contains("-Dspring.context.exit=onRefresh"))
-                .allSatisfy(command -> assertThat(command.getLast())
+                .allSatisfy(command -> assertThat(command).filteredOn(word -> word.startsWith("--spring.config.import="))
+                        .singleElement().asString()
                         .startsWith("--spring.config.import=file:" + slashed(etc) + "/application.yaml,")
                         .contains("optional:configtree:" + slashed(etc) + "/secrets/common/"))
                 .hasSize(2);
@@ -124,7 +129,7 @@ class AotStartTest {
         trainingExit = 1;
         cacheMade = false;
 
-        List<String> incomplete = AotStart.build(jvm(), lib, etc, "java");
+        List<String> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
 
         assertThat(incomplete).containsExactly("mcp", "admin", "server-tool");
         for (AotStart.Program program : AotStart.Program.values()) {
@@ -133,7 +138,7 @@ class AotStartTest {
         }
 
         cacheMade = true;
-        assertThat(AotStart.build(jvm(), lib, etc, "java")).containsExactly("mcp", "admin", "server-tool");
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).containsExactly("mcp", "admin", "server-tool");
         assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
         assertThat(builds(AotStart.Program.MCP)).isEmpty();
     }
@@ -143,7 +148,7 @@ class AotStartTest {
     @DisplayName("at every step of a replacement the argument files name a JAR that is there: the installed one while the JARs are "
             + "replaced, the earlier build again when they are put back, and only unused builds are removed")
     void everyStepOfAReplacementCanStart() throws Exception {
-        AotStart.build(jvm(), lib, etc, "java");
+        AotStart.build(jvm(), lib, etc, "java", driver());
         Path first = named(AotStart.Program.MCP);
 
         Map<Path, byte[]> previous = AotStart.reset(lib);
@@ -151,7 +156,7 @@ class AotStartTest {
         assertThat(argumentLines(AotStart.Program.MCP)).noneMatch(line -> line.contains("AOTCache"));
 
         Files.writeString(lib.resolve(DeployLayout.MCP_JAR), "second");
-        AotStart.build(jvm(), lib, etc, "java");
+        AotStart.build(jvm(), lib, etc, "java", driver());
         Path second = named(AotStart.Program.MCP);
         assertThat(second).hasContent("second");
         assertThat(first).as("the earlier build is untouched").hasContent("first mcp");
@@ -170,12 +175,12 @@ class AotStartTest {
     @Test
     @DisplayName("a build over the same JAR keeps the cache that the JVM takes, and trains nothing")
     void theCacheOfTheSameJarIsKept() throws Exception {
-        AotStart.build(jvm(), lib, etc, "java");
+        AotStart.build(jvm(), lib, etc, "java", driver());
         Path first = named(AotStart.Program.MCP);
         AotStart.reset(lib);
         started.clear();
 
-        assertThat(AotStart.build(jvm(), lib, etc, "java")).isEmpty();
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).isEmpty();
 
         assertThat(named(AotStart.Program.MCP)).isEqualTo(first);
         assertThat(builds(AotStart.Program.MCP)).containsExactly(first.getParent());
@@ -187,12 +192,12 @@ class AotStartTest {
     @Test
     @DisplayName("a kept cache stands beside a fresh extraction, and one that the JVM refuses is made anew")
     void onlyTheCacheOfAnEarlierBuildIsKept() throws Exception {
-        AotStart.build(jvm(), lib, etc, "java");
+        AotStart.build(jvm(), lib, etc, "java", driver());
         Path first = named(AotStart.Program.MCP);
         Files.writeString(first, "changed");
         Path added = Files.writeString(first.resolveSibling("added.jar"), "added");
 
-        AotStart.build(jvm(), lib, etc, "java");
+        AotStart.build(jvm(), lib, etc, "java", driver());
 
         assertThat(named(AotStart.Program.MCP)).isEqualTo(first).hasContent("first mcp");
         assertThat(added).doesNotExist();
@@ -200,7 +205,7 @@ class AotStartTest {
         cacheAccepted = false;
         Files.writeString(first.resolveSibling("app.aot"), "refused");
         started.clear();
-        assertThat(AotStart.build(jvm(), lib, etc, "java")).isEmpty();
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).isEmpty();
 
         assertThat(named(AotStart.Program.MCP).resolveSibling("app.aot")).hasContent("cache");
         assertThat(builds(AotStart.Program.MCP)).hasSize(1);
@@ -217,5 +222,69 @@ class AotStartTest {
         assertThat(AotStart.buildsAtOnce(2, 8 * gibibyte)).isEqualTo(3);
         assertThat(AotStart.buildsAtOnce(1, 64 * gibibyte)).isEqualTo(1);
         assertThat(AotStart.buildsAtOnce(16, 8 * gibibyte - 1)).isEqualTo(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8842")
+    @Test
+    @DisplayName("a training start reads nothing from a folder that a service may write, and takes the driver of the caller")
+    void aTrainingStartReadsNothingThatAServiceWrites() throws Exception {
+        AotStart.build(jvm(), lib, etc, "java", driver());
+
+        DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
+        DeployLayout here = new DeployLayout(DeployLayout.Platform.LINUX, "veridger", slashed(lib), slashed(etc), "", null);
+        List<String> written = ServiceGrants.folders(Path::of, layout).stream()
+                .filter(grant -> grant.access().containsValue(ServiceGrants.Access.MODIFY))
+                .map(grant -> slashed(grant.folder()).replace(layout.etc(), here.etc()))
+                .toList();
+        assertThat(written).contains(here.driverStateDirectory());
+        List<List<String>> trainings = started.stream()
+                .filter(command -> command.contains("-Dspring.context.exit=onRefresh"))
+                .toList();
+        assertThat(trainings).hasSize(2).allSatisfy(command -> {
+            assertThat(command).contains("--ledger.jdbc.driver.jar=" + slashed(driver().jar()),
+                    "--ledger.jdbc.driver.sha256=" + driver().sha256(),
+                    "--ledger.jdbc.driver.class-name=org.example.Driver");
+            assertThat(written).allSatisfy(folder -> assertThat(command).noneMatch(word -> word.contains(folder + "/")));
+        });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8843")
+    @Test
+    @DisplayName("without a driver that only an administrator can change, no service is trained, and the server tool is")
+    void noServiceIsTrainedWithoutATrustedDriver() throws Exception {
+        assertThat(AotStart.build(jvm(), lib, etc, "java", null)).containsExactly("mcp", "admin");
+
+        assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
+        assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8845")
+    @Test
+    @DisplayName("where the services have an account, their JVMs start as it with the settings of the service, and no JVM of "
+            + "the caller takes their cache")
+    void theServicesAreTrainedByTheirOwnAccount() throws Exception {
+        List<String> account = List.of("runuser", "-u", System.getProperty("user.name"), "--");
+
+        AotStart.buildAs(jvm(), lib, etc, "java", account);
+
+        assertThat(started).filteredOn(command -> command.contains("-Dspring.context.exit=onRefresh")).hasSize(2)
+                .allSatisfy(command -> {
+                    assertThat(command).startsWith(account.toArray(String[]::new));
+                    assertThat(command).filteredOn(word -> word.startsWith("--spring.config.import=")).singleElement()
+                            .asString().contains("/driver-state/jdbc-driver.yaml");
+                });
+        // what starts as the caller and names a cache is the server tool's alone
+        assertThat(started).filteredOn(command -> !"runuser".equals(command.getFirst()))
+                .allSatisfy(command -> assertThat(command).noneMatch(word -> word.contains("-XX:AOTCache")
+                        && (word.contains("/run/mcp/") || word.contains("/run/admin/"))));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8846")
+    @Test
+    @DisplayName("where the account of the services cannot be used, no service is trained or tried")
+    void noServiceIsTrainedWithoutItsAccount() throws Exception {
+        assertThat(AotStart.buildAs(jvm(), lib, etc, "java", List.of())).containsExactly("mcp", "admin");
+
+        assertThat(started).noneMatch(command -> command.stream().anyMatch(word -> word.contains("/run/mcp/")));
     }
 }

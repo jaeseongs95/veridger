@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileOwnerAttributeView;
+import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -65,6 +67,7 @@ public final class AotStart {
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
     private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}(-earlier)?");
     private static final String CACHE = "app.aot";
+    private static final String DRIVER_SETTINGS = "jdbc-driver.yaml";
     /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
     private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
@@ -144,16 +147,39 @@ public final class AotStart {
      * extracted program starts with these settings, makes a cache; a program without one keeps starting from its installed JAR.
      * The services may run meanwhile: a training start takes no port and ends before anything of the program writes.
      *
+     * <p>The training runs with the rights of the caller, an administrator's, so a service is trained only with settings that no
+     * other account can change and with {@code driver}; without them it gets no new cache. Where the services have an account
+     * that the caller can run a program as, use {@link #buildAs}.
+     *
      * @return the programs that got no cache
      */
-    public static List<String> build(HostCommands commands, Path lib, Path etc, String java) throws InterruptedException {
+    public static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver)
+            throws InterruptedException {
+        return build(commands, lib, etc, java, driver, null);
+    }
+
+    /**
+     * As {@link #build}, with the services trained, and their caches tried, by a JVM of their own account, which reads the
+     * settings exactly as the service does and can do no more than the service. Such a cache is for that account only: a JVM
+     * of the caller never takes it.
+     *
+     * @param account the command that runs a program as the account of the services, to be put before it; empty where it is
+     *                not known, and then no service gets a cache
+     */
+    public static List<String> buildAs(HostCommands commands, Path lib, Path etc, String java, List<String> account)
+            throws InterruptedException {
+        return build(commands, lib, etc, java, null, List.copyOf(account));
+    }
+
+    private static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver,
+            @Nullable List<String> account) throws InterruptedException {
         List<Program> programs = Arrays.stream(Program.values())
                 .filter(program -> Files.isRegularFile(Path.of(program.argumentsFile(slashed(lib))), LinkOption.NOFOLLOW_LINKS))
                 .toList();
         List<Callable<Optional<Path>>> builds = programs.stream()
                 .<Callable<Optional<Path>>>map(program -> () -> {
                     try {
-                        return build(commands, program, lib, etc, java);
+                        return build(commands, program, lib, etc, java, driver, account);
                     } catch (IOException failure) {
                         return Optional.empty();
                     }
@@ -206,8 +232,14 @@ public final class AotStart {
     }
 
     /** The folder of the build that the program is to start from, empty where no cache could be made. */
-    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java)
-            throws IOException, InterruptedException {
+    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java,
+            @Nullable TrainingDriver driver, @Nullable List<String> account) throws IOException, InterruptedException {
+        boolean service = program != Program.SERVER_TOOL;
+        if (service && account != null && account.isEmpty()) {
+            return Optional.empty();
+        }
+        // the command that a JVM which takes the cache of this program starts with: none for the caller itself
+        List<String> as = service && account != null ? account : List.of();
         Path jar = lib.resolve(program.jar());
         Path programFolder = lib.resolve("run").resolve(program.id());
         Files.createDirectories(programFolder);
@@ -225,17 +257,31 @@ public final class AotStart {
             return Optional.empty();
         }
 
-        boolean service = program != Program.SERVER_TOOL;
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
         Path earlier = earlierBuild(programFolder, digest, folder).orElse(null);
         if (earlier != null && putInPlaceOf(earlier, folder)) {
             folder = earlier;
-            if (accepts(commands, program, folder, java, options)) {
+            if (!as.isEmpty()) {
+                readableByTheServices(lib, folder);
+            }
+            if (accepts(commands, program, folder, java, options, as)) {
                 return Optional.of(folder);
             }
             Files.delete(folder.resolve(CACHE));
         }
 
+        if (service && !as.isEmpty()) {
+            readableByTheServices(lib, folder);
+            if (trainAs(commands, program, lib, etc, java, options, folder, as)) {
+                return Optional.of(folder);
+            }
+            FolderRemoval.remove(folder);
+            return Optional.empty();
+        }
+        if (service && (driver == null || !canTrain(program, lib, etc, driver))) {
+            FolderRemoval.remove(folder);
+            return Optional.empty();
+        }
         Path cache = folder.resolve(CACHE);
         // what the training run leaves behind as temporary files goes with this folder
         Path temporary = Files.createDirectories(folder.resolve("tmp"));
@@ -252,6 +298,14 @@ public final class AotStart {
             // beside the running services, which have their pools open: the start needs next to none
             train.add("--ledger.jdbc.pool-size=2");
             train.add("--spring.config.import=" + configImport(program, lib, etc));
+            TrainingDriver trusted = Objects.requireNonNull(driver, "driver");
+            // above every file: the driver that the caller trusts, never the one that the admin web registered
+            train.add("--ledger.jdbc.driver.jar=" + slashed(trusted.jar()));
+            train.add("--ledger.jdbc.driver.sha256=" + trusted.sha256());
+            train.add("--ledger.jdbc.driver.class-name=" + trusted.className());
+            if (program == Program.ADMIN) {
+                train.add("--ledger.admin.driver-file=" + slashed(etc.resolve(DRIVER_SETTINGS)));
+            }
         } else {
             train.add("--help");
         }
@@ -263,6 +317,52 @@ public final class AotStart {
             return Optional.empty();
         }
         return Optional.of(folder);
+    }
+
+    /**
+     * The training run of a service by its own account. The JVM writes into a folder of that account in the folder of the build,
+     * which only the caller can change. The caller takes that folder back before it looks into it, and copies the cache into a
+     * new file of its own, from a plain file that the account made.
+     */
+    private static boolean trainAs(HostCommands commands, Program program, Path lib, Path etc, String java, List<String> options,
+            Path folder, List<String> as) throws IOException, InterruptedException {
+        Path output = Files.createTempDirectory(folder, "tmp");
+        try {
+            UserPrincipal caller = Files.getOwner(output);
+            // "... -u <account> --"
+            UserPrincipal owner = output.getFileSystem().getUserPrincipalLookupService()
+                    .lookupPrincipalByName(as.get(as.size() - 2));
+            own(output, owner);
+            Path made = output.resolve(CACHE);
+            List<String> train = new ArrayList<>(as);
+            train.add(java);
+            train.addAll(options);
+            train.add("-XX:AOTCacheOutput=" + slashed(made));
+            train.add("-Djava.io.tmpdir=" + slashed(output));
+            train.add("-Dspring.context.exit=onRefresh");
+            train.addAll(List.of("-jar", slashed(folder.resolve(program.jar()))));
+            train.add("--ledger.jdbc.pool-size=2");
+            DeployLayout layout = layout(lib, etc);
+            train.add("--spring.config.import=" + DeployRenderer.configImport(layout, service(program, layout)));
+            boolean succeeded = run(commands, train, folder).succeeded();
+            own(output, caller);
+            if (!succeeded || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
+                    || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
+                return false;
+            }
+            try (InputStream bytes = Files.newInputStream(made, LinkOption.NOFOLLOW_LINKS)) {
+                Files.copy(bytes, folder.resolve(CACHE));
+            }
+            return true;
+        } finally {
+            FolderRemoval.remove(output);
+        }
+    }
+
+    /** Gives {@code path} itself this owner, never what a link points to. */
+    private static void own(Path path, UserPrincipal owner) throws IOException {
+        Objects.requireNonNull(Files.getFileAttributeView(path, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS),
+                "a file system without owners").setOwner(owner);
     }
 
     /** An earlier build of the same JAR with a cache that no other account than this one or an administrator can change. */
@@ -305,9 +405,10 @@ public final class AotStart {
     }
 
     /** Whether the JVM takes the cache of the build: with {@code -XX:AOTMode=on} it does not start without it. */
-    private static boolean accepts(HostCommands commands, Program program, Path folder, String java, List<String> options)
-            throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>(List.of(java));
+    private static boolean accepts(HostCommands commands, Program program, Path folder, String java, List<String> options,
+            List<String> as) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(as);
+        command.add(java);
         command.addAll(options);
         command.addAll(List.of("-XX:AOTCache=" + slashed(folder.resolve(CACHE)), "-XX:AOTMode=on",
                 "-cp", slashed(folder.resolve(program.jar())), "-version"));
@@ -324,10 +425,39 @@ public final class AotStart {
         }
     }
 
+    /** The settings that a training start imports: those of the service, without the folder that the admin web writes. */
     private static String configImport(Program program, Path lib, Path etc) {
+        DeployLayout layout = layout(lib, etc);
+        return DeployRenderer.configImport(layout, service(program, layout))
+                .replace(",optional:file:" + layout.driverStateDirectory() + "/" + DRIVER_SETTINGS, "");
+    }
+
+    /** Whether nothing that the training start of a service reads can be changed by another account than the caller's. */
+    private static boolean canTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
+        DeployLayout layout = layout(lib, etc);
+        Service service = service(program, layout);
+        List<Path> read = new ArrayList<>(List.of(etc, driver.jar()));
+        Stream.of("application.yaml", service.settingsFile(), "local.yaml", DRIVER_SETTINGS).map(etc::resolve).forEach(read::add);
+        service.secretFolders().forEach(folder -> read.add(Path.of(layout.secretFolder(folder))));
+        for (Path path : read) {
+            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    OwnedPath.requireWherePosix(path);
+                } catch (FileSystemException changeable) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static DeployLayout layout(Path lib, Path etc) {
         // the sources of a service depend on the settings folder alone
-        DeployLayout layout = new DeployLayout(DeployLayout.Platform.LINUX, "veridger", slashed(lib), slashed(etc), "", null);
-        return DeployRenderer.configImport(layout, program == Program.MCP ? Service.mcp(layout) : Service.admin(layout));
+        return new DeployLayout(DeployLayout.Platform.LINUX, "veridger", slashed(lib), slashed(etc), "", null);
+    }
+
+    private static Service service(Program program, DeployLayout layout) {
+        return program == Program.MCP ? Service.mcp(layout) : Service.admin(layout);
     }
 
     private static HostCommands.CommandResult run(HostCommands commands, List<String> command, Path folder)
@@ -344,6 +474,14 @@ public final class AotStart {
                         ? FileModes.WORLD_EXECUTABLE : FileModes.WORLD_READABLE);
             }
         }
+    }
+
+    /** One build and the folders above it; the other programs are built meanwhile, so their folders are not walked. */
+    private static void readableByTheServices(Path lib, Path folder) throws IOException {
+        Path run = lib.resolve("run");
+        FileModes.apply(run, FileModes.WORLD_EXECUTABLE);
+        FileModes.apply(run.resolve(String.valueOf(folder.getParent().getFileName())), FileModes.WORLD_EXECUTABLE);
+        readableByTheServices(folder);
     }
 
     /** Removes the folders of the builds that no argument file names, and nothing else. */
