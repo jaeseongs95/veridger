@@ -232,3 +232,44 @@ test(
   expect(last.classList.contains("last:rounded-tr-lg")).toBe(false);
   view.unmount();
 }));
+
+test(
+  "a column that fits the room of a list comes back also when a wider one that was left out after it does not fit",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY02", () => {
+    // a box of 300: beside the name of 176 there is room for the narrow column, not for the wide one; the mocked name has no least
+    // width, so it is as wide as the room to spare
+    const widths: Record<string, number> = { name: 176, wide: 200, narrow: 50 };
+    const sum = (table: Element) =>
+      [...table.querySelectorAll("th[data-column]")].reduce((all, head) => all + widths[head.getAttribute("data-column")!]!, 0);
+    const box = (width: number) => ({ width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0, toJSON: () => null });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this instanceof HTMLTableElement ? sum(this) : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, part) =>
+      element.hasAttribute("data-main") ? ({ minWidth: "0px" } as CSSStyleDeclaration) : style(element, part),
+    );
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.hasAttribute("data-main")) return box(300 - sum(this.closest("table")!));
+      return box(widths[this.getAttribute("data-column") ?? ""] ?? 0);
+    });
+    render(
+      <RecordTable
+        name="fits"
+        label="Fits"
+        top="top-0"
+        rows={[{ id: 1 }]}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: "name", header: "Name", main: true, cell: () => "one" },
+          { key: "wide", header: "Wide", largeOnly: true, cell: () => "two" },
+          { key: "narrow", header: "Narrow", largeOnly: true, cell: () => "three" },
+        ]}
+        item={() => ({ title: "one" })}
+        empty={null}
+      />,
+    );
+    expect(heads().filter((head) => head === "Name" || head === "Wide" || head === "Narrow")).toEqual(["Name", "Narrow"]);
+  }),
+);
