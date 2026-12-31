@@ -1612,7 +1612,7 @@ class PagesInTheBrowserTest {
     @Tag("opened-parts-phone")
     @DisplayName("the walk of the opened parts stays on the page when closing a part brought back the state before it, and loads the "
             + "page again when anything was left behind")
-    void theWalkOfTheOpenedPartsLoadsAPageAgainWhenSomethingWasLeft() {
+    void theWalkOfTheOpenedPartsLoadsAPageAgainWhenSomethingWasLeft() throws Exception {
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signIn(browser, Device.DESKTOP);
             Windows windows = DEVICES.getLast();
