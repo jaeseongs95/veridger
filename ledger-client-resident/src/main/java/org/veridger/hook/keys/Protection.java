@@ -28,14 +28,14 @@ record Protection(FileProtection delegate) {
     /** Refuses a newly created path that another principal can use; changes nothing. */
     void requireOwnerOnly(Path path) throws IOException {
         delegate.openExposure(path).ifPresent(_ -> {
-            throw new HostKeyException(Reason.TOO_OPEN);
+            throw new HostKeyException(Reason.TOO_OPEN, null);
         });
     }
 
     /** Settles newly created protection before key bytes are written, refusing any remaining exposure. */
     void settle(Path path) throws IOException {
         delegate.settle(path, true).ifPresent(_ -> {
-            throw new HostKeyException(Reason.TOO_OPEN);
+            throw new HostKeyException(Reason.TOO_OPEN, null);
         });
     }
 
@@ -49,7 +49,7 @@ record Protection(FileProtection delegate) {
     static Protection of(Path folder, @Nullable String userName) throws IOException {
         FileProtection chosen = FileProtection.select(folder, aclSystem -> {
             if (userName == null || userName.isBlank()) {
-                throw new HostKeyException(Reason.OWNER_UNKNOWN);
+                throw new HostKeyException(Reason.OWNER_UNKNOWN, null);
             }
             return new FileProtection.Acl(aclSystem.getUserPrincipalLookupService().lookupPrincipalByName(userName));
         }).orElseGet(FileProtection.Unprotected::new);

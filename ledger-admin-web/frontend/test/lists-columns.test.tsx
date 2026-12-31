@@ -79,14 +79,16 @@ test(
       throw new DOMException("blocked", "SecurityError");
     };
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+    const columns = columnsOf("adrs");
     try {
-      const columns = columnsOf("adrs");
       act(() => columns.current.move("owner", 0));
       expect(columns.current.order).toEqual(["owner", "title", "id", "status"]);
       expect(told).toHaveBeenCalled();
     } finally {
       set.mockRestore();
       told.mockRestore();
+      // what the storage did not take stays with the module: a write that it takes ends that for the tests after this one
+      act(() => columns.current.reset());
     }
   }),
 );
@@ -235,7 +237,7 @@ test(
 
 test(
   "a column that fits the room of a list comes back also when a wider one that was left out after it does not fit",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY02", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8829", () => {
     // a box of 300: beside the name of 176 there is room for the narrow column, not for the wide one; the mocked name has no least
     // width, so it is as wide as the room to spare
     const widths: Record<string, number> = { name: 176, wide: 200, narrow: 50 };

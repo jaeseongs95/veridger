@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizationException;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import java.io.IOException;
 import java.net.URI;
@@ -19,8 +18,16 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
@@ -37,20 +44,41 @@ import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Unit tests for {@link McpCheckCommand} covering URL validation, token redaction,
  * and exception-chain translation without leaking bearer tokens.
  */
 @VeridgerKind("UNIT")
+@SpringJUnitConfig(McpCheckCommandUnitTest.Commands.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class McpCheckCommandUnitTest {
 
     private static final URI SERVER = URI.create("https://ledger.example/mcp");
 
-    private static McpCheckCommand command() {
-        return new McpCheckCommand(new InstallDefaults(new PackagedSeed()),
-                new JacksonMcpJsonMapper(JsonMapper.builder().build()), mock(OAuthAccessTokenProvider.class), _ -> Optional.empty());
+    /** The command with the JSON mapper of Spring Boot and the product's seed; the sign-in is a double and nothing is saved. */
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(JacksonAutoConfiguration.class)
+    @Import({ McpCheckCommand.class, InstallDefaults.class, PackagedSeed.class })
+    static class Commands {
+
+        @Bean
+        SavedConnection savedConnection() {
+            return _ -> Optional.empty();
+        }
+    }
+
+    @MockitoBean
+    private OAuthAccessTokenProvider tokens;
+
+    private final McpCheckCommand command;
+
+    McpCheckCommandUnitTest(McpCheckCommand command) {
+        this.command = command;
+    }
+
+    private McpCheckCommand command() {
+        return command;
     }
 
     private static CommandCall callWith(Map<String, Object> settings, RecordingOutput output) {

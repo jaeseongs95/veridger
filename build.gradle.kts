@@ -147,6 +147,8 @@ tasks.matching { it.name in setOf("sonar", "sonarqube", "sonarResolver") }.confi
     notCompatibleWithConfigurationCache("SonarQube token and classpath resolver must not be serialized into the configuration cache")
 }
 tasks.matching { it.name in setOf("sonar", "sonarqube") }.configureEach {
+    // a build that makes the coverage report too analyses the report that it made
+    mustRunAfter(jacocoAggregateReport)
     dependsOn(childProjects.keys.flatMap { listOf(":$it:classes", ":$it:testClasses") })
 }
 

@@ -17,6 +17,7 @@ import org.veridger.application.admin.ChoiceLists;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.domain.rule.CodeGroup;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,17 +44,12 @@ class ListsBeyondOnePageTest {
 
     private final MockMvc mvc;
 
-    private final TestSql jdbc;
-
     private final ChoiceLists choices;
 
-    private static boolean filled;
-
-    /** The context is shared by the tests of this class; its schema is filled once. */
-    private synchronized void fill() {
-        if (filled) {
-            return;
-        }
+    /** The context is shared by the tests of this class; its schema is filled once, before them. */
+    @BeforeAll
+    static void fill(ApplicationContext context) {
+        TestSql jdbc = context.getBean(TestSql.class);
         jdbc.sql("""
                 INSERT INTO project (id, code, title, version, created_by)
                 SELECT 'zl' || lpad(n::text, 4, '0'), 'ZL' || lpad(n::text, 4, '0'), 'Project ' || n, 0, 'user:owner'
@@ -62,19 +58,12 @@ class ListsBeyondOnePageTest {
                 INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by)
                 SELECT 'ISSUE_CATEGORY', 'K' || lpad(n::text, 4, '0'), 'k', 'k', 1000 + n, 'ACTIVE', 'user:owner'
                 FROM generate_series(1, :rows) AS n""").param("rows", ROWS).update();
-        filled = true;
-    }
-
-    @BeforeAll
-    static void reset() {
-        filled = false;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7727")
     @Test
     @DisplayName("ADM-078: the project list of the console and the project choice of the filter forms hold every project, also the last one past the first page")
     void adm075_projectsAreAllListed() throws Exception {
-        fill();
         String last = "ZL" + LAST;
 
         assertThat(choices.project(null).projects()).extracting(CatalogService.ProjectView::code).contains(last)
@@ -87,7 +76,6 @@ class ListsBeyondOnePageTest {
     @Test
     @DisplayName("ADM-078: the overview names every project, also the last one past the first page")
     void adm075_overviewHasAllProjects() throws Exception {
-        fill();
         Browser owner = Browser.signedIn(mvc);
 
         String json = owner.perform(owner.get("/api/overview").accept(MediaType.APPLICATION_JSON))
@@ -101,7 +89,6 @@ class ListsBeyondOnePageTest {
     @Test
     @DisplayName("ADM-078: the common code list of the console and the active codes of a group hold every code, also the last one past the first page")
     void adm075_codesAreAllListed() throws Exception {
-        fill();
         String last = "K" + LAST;
 
         assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CatalogService.CodeView::code).contains(last)

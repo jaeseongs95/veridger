@@ -12,6 +12,7 @@ import java.util.function.UnaryOperator;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.shell.core.command.CommandRegistry;
 
 /**
  * The answer to a command line that asks for help or for the version, given by the main method before the application starts:
@@ -85,7 +86,10 @@ public final class CliHelp {
         if (version) {
             out.accept(program.name() + " " + Optional.ofNullable(program.version()).orElseGet(() -> messages.apply("version.unknown")));
         } else {
-            out.accept(usageText(messages, shown.orElseThrow()));
+            CommandRegistry help = new CommandRegistry(Set.of(new HelpCommand(messages, program.commands(), out)));
+            List<CommandName> asked = shown.orElseThrow();
+            LedgerShell.run(help, asked.size() == 1
+                    ? new String[] { HelpCommand.NAME, asked.getFirst().cliName() } : new String[] { HelpCommand.NAME });
         }
         return true;
     }

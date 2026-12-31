@@ -340,7 +340,7 @@ class TestsConsoleTest {
         String passing = seeds.testCase(project, "UNIT", "Run OK", MILESTONE);
         String failing = seeds.testCase(project, "UNIT", "Run Bad", MILESTONE);
 
-        var pubRun = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+        var pubRun = testSync.results(Seeds.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(),
                 project.project(), null, MILESTONE, "rk-1", "ubuntu-24.04",
                 List.of(new ResultInput(passing, "PASS", false, 1, 15L, null, null),
                         new ResultInput(failing, "FAIL", false, 1, 42L, "expected <b>ok</b>", null)),
@@ -354,7 +354,7 @@ class TestsConsoleTest {
                 "rk-failed-ci", "0".repeat(64), "github-runner", TestRunSource.CI, "repo:org/app:ref:refs/heads/main",
                 "refs/heads/main", "deadbeef1234", 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0, Seeds.AUTHOR,
                 now, null, 0L)));
-        jdbc.inTransaction(() -> ingests.insert(new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.project(), msId,
+        jdbc.inTransaction(() -> ingests.insert(TestIngestRepository.Ingest.of(UUID.randomUUID().toString(), project.project(), msId,
                 failedId,
                 "1".repeat(64), 128L, TestIngestFormat.JUNIT_XML, "2", TestIngestState.FAILED, 17L,
                 "Malformed XML <tag>", Seeds.AUTHOR, now, now.plusSeconds(3600))));
@@ -420,7 +420,7 @@ class TestsConsoleTest {
         String spec = seeds.spec(project, "Spec with tests enabled");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.ISSUE, issue, true);
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue",
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(), "issue",
                 issue, "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/fix", "fix",
                 null, null, null, false, seeds.archivedAttachment()));
 
@@ -743,7 +743,7 @@ class TestsConsoleTest {
         String untested = seeds.testCase(project, "UNIT", "Stored after a retry", MILESTONE);
         seeds.syncSuite(project, "backend", new TestInput("org.example.PayTest#once", "UNIT", List.of(tested), "junit",
                 "src/test/java/org/example/PayTest.java", false));
-        testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+        testSync.results(Seeds.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), project.project(), null,
                 MILESTONE, "rk-spec", "linux", List.of(new ResultInput(tested, "PASS", false, 1, 5L, null, null)),
                 Seeds.REASON));
         for (String id : List.of(tested, untested)) {
@@ -774,7 +774,7 @@ class TestsConsoleTest {
         addMilestone(project, MILESTONE);
         String several = seeds.testCase(project, "UNIT", "Several results", MILESTONE);
         String single = seeds.testCase(project, "UNIT", "One result", MILESTONE);
-        var run = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+        var run = testSync.results(Seeds.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), project.project(), null,
                 MILESTONE, "rk-parts", "ci", List.of(
                         new ResultInput(several, "FAIL", false, 1, 9L, null, List.of(
                                 new PartInput("linux", "[1] amount=0", "PASS", false, 4L, null),
@@ -874,19 +874,19 @@ class TestsConsoleTest {
         milestones.changeItemLink(project.project(), msId, HistoryEntity.ISSUE, issue, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(),
                 List.of(scope(project, HistoryEntity.ISSUE, issue, "INCLUDE", skipped)));
-        String runId = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+        String runId = testSync.results(Seeds.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(),
                 project.project(), null, MILESTONE, "rk-skip", "linux",
                 List.of(new ResultInput(skipped, "SKIP", false, 1, 1L, null, null)),
                 Seeds.REASON)).runId();
         String commit = "0123456789abcdef0123456789abcdef01234567";
         jdbc.sql("UPDATE test_run SET ci_commit = ? WHERE id = ?").params(commit, runId).update();
-        long deliverable = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        long deliverable = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "code_change", commit, Seeds.REASON, "repo/fix", "fix", null, null, null, false,
                 seeds.archivedAttachment())).deliverableId();
         seeds.tick();
         String verification = records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
                 project.project(), List.of(new TargetInput("issue", issue)), "Ran the checks",
-                List.of(new ItemInput("check", "ran it", "it works", "it did not", "FAIL")), "FAIL", Seeds.REASON, null,
+                List.of(ItemInput.of("check", "ran it", "it works", "it did not", "FAIL")), "FAIL", Seeds.REASON, null,
                 "bench", null)).id();
         Browser owner = Browser.signedIn(mvc);
 
@@ -976,7 +976,7 @@ class TestsConsoleTest {
                         Seeds.REASON),
                 new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE", failing, 2, null,
                         Seeds.REASON)));
-        String runId = testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+        String runId = testSync.results(Seeds.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), project.project(), null,
                 MILESTONE, "rk-card", "linux", List.of(new ResultInput(passing, "PASS", false, 1, 1L, null, null),
                         new ResultInput(failing, "FAIL", false, 1, 1L, "broken", null)), Seeds.REASON)).runId();
         String commit = "0123456789abcdef0123456789abcdef01234567";

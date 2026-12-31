@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -166,10 +167,24 @@ class GrantTemplateTest {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         // the data source is never touched: a refusal comes before the template is read
         DataSource untouched = untouchedDataSource();
-        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)),
-                GrantTemplate.packaged());
+        GrantApplier applier = applierWithoutTransactions(untouched);
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageNotContaining(name.isEmpty() ? "\0" : name);
+    }
+
+    /**
+     * The applier as a container assembles it, without the transaction proxy: a refusal comes before any statement, and the
+     * proxy would ask the data source for a connection first.
+     */
+    private static GrantApplier applierWithoutTransactions(DataSource dataSource) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(DataSource.class, () -> dataSource);
+            context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+            context.registerBean(GrantTemplate.class, GrantTemplate::packaged);
+            context.register(SchemaPlacementRepository.class, GrantApplier.class);
+            context.refresh();
+            return context.getBean(GrantApplier.class);
+        }
     }
 
     /** A data source that fails the test on every use: what a refusal before any statement must leave alone. */
@@ -190,8 +205,7 @@ class GrantTemplateTest {
     void aReservedGranteeIsNotAnAccountName(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         DataSource untouched = untouchedDataSource();
-        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)),
-                GrantTemplate.packaged());
+        GrantApplier applier = applierWithoutTransactions(untouched);
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class);
     }
 

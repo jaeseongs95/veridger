@@ -2,7 +2,8 @@
 
 /**
  * The request body limit that both servers apply in front of their handlers: {@link org.veridger.web.BoundedBodyFilter} and the
- * range of the setting, {@link org.veridger.web.RequestBodyLimit}.
+ * range of the setting, {@link org.veridger.web.RequestBodyLimit}; and the loopback listener of both,
+ * {@link org.veridger.web.LoopbackListener}.
  */
 @NullMarked
 package org.veridger.web;

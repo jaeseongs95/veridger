@@ -2,6 +2,7 @@
 
 package org.veridger.admin.security;
 
+import org.jspecify.annotations.Nullable;
 import java.io.Serial;
 import lombok.Getter;
 import org.veridger.domain.error.AdminCode;
@@ -16,12 +17,8 @@ public final class AdminAuthenticationException extends AuthenticationException 
     @Getter
     private final transient AdminCode code;
 
-    public AdminAuthenticationException(AdminCode code) {
-        super(code.token());
-        this.code = code;
-    }
-
-    public AdminAuthenticationException(AdminCode code, Throwable cause) {
+    /** {@code cause} is what failed underneath, {@code null} when the refusal is the failure itself. */
+    public AdminAuthenticationException(AdminCode code, @Nullable Throwable cause) {
         super(code.token(), cause);
         this.code = code;
     }

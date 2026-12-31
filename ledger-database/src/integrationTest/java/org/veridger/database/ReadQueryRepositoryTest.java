@@ -129,15 +129,15 @@ class ReadQueryRepositoryTest {
                 "deliv", null, null, null, null, Seed.ALICE, T0)));
         IssueQueryRepository queries = ctx.bean(IssueQueryRepository.class);
         MaxRows all = MaxRows.DEFAULT;
-        assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+        assertThat(queries.page(project.id(), IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                 List.of(Seed.BOB.value()), List.of()), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(owned.id().value());
-        assertThat(queries.count(project.id(), new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+        assertThat(queries.count(project.id(), IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                 List.of(Seed.BOB.value()), List.of()), DateQuery.NONE, null)).isEqualTo(1);
         // ALICE recorded the deliverable of an issue without an owner, which does not make ALICE its owner
-        assertThat(queries.count(project.id(), new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+        assertThat(queries.count(project.id(), IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                 List.of(Seed.ALICE.value()), List.of()), DateQuery.NONE, null)).isZero();
-        assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+        assertThat(queries.page(project.id(), IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                 List.of(Seed.ALICE.value()), List.of()), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows()).isEmpty();
         assertThat(queries.page(project.id(), IssueQueryRepository.Filter.NONE, all,
                 IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
@@ -146,11 +146,11 @@ class ReadQueryRepositoryTest {
                         tuple(owned.id().value(), Seed.BOB.value()));
         assertThat(queries.search(project.id(), List.of("with deliverable"), KeywordMatch.ANY, all).rows())
                 .singleElement().extracting(IssueSummary::owner).isNull();
-        assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+        assertThat(queries.page(project.id(), IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                 List.of(),
                 List.of(AttentionKind.OPEN_WITH_DELIVERABLE)), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(withDeliv.id().value());
-        assertThat(queries.page(project.id(), new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null,
+        assertThat(queries.page(project.id(), IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null,
                 List.of(),
                 List.of(AttentionKind.OPEN_NO_OWNER)), all, IssueQueryRepository.Order.NEWEST_FIRST, null).rows())
                 .extracting(s -> s.id().value()).containsExactly(bare.id().value(), withDeliv.id().value());
@@ -166,9 +166,9 @@ class ReadQueryRepositoryTest {
         var page = queries.page(project.id(), SpecQueryRepository.Filter.NONE, new MaxRows(1), null);
         assertThat(page.truncated()).isTrue();
         assertThat(page.rows()).hasSize(1);
-        assertThat(queries.page(project.id(), new SpecQueryRepository.Filter(List.of(SpecStatus.PLANNED), null, List.of("P2"),
+        assertThat(queries.page(project.id(), SpecQueryRepository.Filter.of(List.of(SpecStatus.PLANNED), null, List.of("P2"),
                 List.of(), List.of()), MaxRows.DEFAULT, null).rows()).hasSize(2);
-        assertThat(queries.page(project.id(), new SpecQueryRepository.Filter(List.of(), parent.id(), List.of(), List.of(),
+        assertThat(queries.page(project.id(), SpecQueryRepository.Filter.of(List.of(), parent.id(), List.of(), List.of(),
                 List.of()),
                 MaxRows.DEFAULT, null).rows()).isEmpty();
     }
@@ -192,17 +192,17 @@ class ReadQueryRepositoryTest {
                     .createdAt(), page.rows().getLast().id());
         } while (page.truncated());
         assertThat(seen).containsExactlyElementsOf(tasks.reversed().stream().map(t -> t.id().value()).toList());
-        assertThat(queries.page(project.id(), new TaskQueryRepository.Filter(List.of(TaskState.ACTIVE), List.of(), List.of()),
+        assertThat(queries.page(project.id(), TaskQueryRepository.Filter.of(List.of(TaskState.ACTIVE), List.of(), List.of()),
                 MaxRows.DEFAULT, null).rows()).isEmpty();
-        assertThat(queries.page(project.id(), new TaskQueryRepository.Filter(List.of(), List.of(),
+        assertThat(queries.page(project.id(), TaskQueryRepository.Filter.of(List.of(), List.of(),
                 List.of(AttentionKind.TASK_UNKNOWN)), MaxRows.DEFAULT, null).rows()).isEmpty();
-        assertThat(queries.page(project.id(), new TaskQueryRepository.Filter(List.of(TaskState.PLANNED), List.of(), List.of()),
+        assertThat(queries.page(project.id(), TaskQueryRepository.Filter.of(List.of(TaskState.PLANNED), List.of(), List.of()),
                 MaxRows.DEFAULT, null).rows()).hasSize(7);
     }
 
     private SearchQueryRepository.Filter search(Project project, List<String> keywords, KeywordMatch match,
             Set<SearchQueryRepository.Kind> kinds) {
-        return new SearchQueryRepository.Filter(project.id(), kinds, keywords, match, Set.of(), null, null);
+        return SearchQueryRepository.Filter.of(project.id(), kinds, keywords, match, Set.of(), null, null);
     }
 
     private static final Set<SearchQueryRepository.Kind> EVERY_KIND = Set.of(SearchQueryRepository.Kind.values());
@@ -243,9 +243,9 @@ class ReadQueryRepositoryTest {
         assertThat(repository.page(search(project, List.of("alpha", "beta"), KeywordMatch.ALL, issuesOnly),
                 MaxRows.DEFAULT, null).rows()).extracting(SearchQueryRepository.Hit::title)
                 .containsExactly("alpha beta");
-        assertThat(repository.page(new SearchQueryRepository.Filter(project.id(), issuesOnly, List.of("alpha"),
+        assertThat(repository.page(SearchQueryRepository.Filter.of(project.id(), issuesOnly, List.of("alpha"),
                 KeywordMatch.ANY, Set.of("OPEN"), null, null), MaxRows.DEFAULT, null).rows()).isEmpty();
-        assertThat(repository.page(new SearchQueryRepository.Filter(project.id(), EVERY_KIND, List.of(),
+        assertThat(repository.page(SearchQueryRepository.Filter.of(project.id(), EVERY_KIND, List.of(),
                 KeywordMatch.ANY, Set.of(), T0.plusSeconds(60), T0.plusSeconds(120)), MaxRows.DEFAULT, null).rows())
                 .extracting(SearchQueryRepository.Hit::title).containsExactlyInAnyOrder("alpha", "beta");
     }
@@ -300,22 +300,22 @@ class ReadQueryRepositoryTest {
         assertThat(idsOf(queries.positions(withProject(none, project), MaxRows.DEFAULT, DateQuery.NONE, null)))
                 .containsExactly(h1.id(), h2.id(), h3.id(), h5.id());
         assertThat(idsOf(queries.positions(withProject(none, other), MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h4.id());
-        var byIds = new HistoryQueryRepository.Filter(
+        var byIds = HistoryQueryRepository.Filter.of(
                 List.of(Objects.requireNonNull(h5.id(), "h5.id"), Objects.requireNonNull(h1.id(), "h1.id")), null,
                 null, List.of(), null, null, List.of(), List.of(), null, null);
         assertThat(idsOf(queries.positions(byIds, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h1.id(), h5.id());
-        var range = new HistoryQueryRepository.Filter(List.of(), h2.id(), h4.id(), List.of(), null, null, List.of(), List.of(),
+        var range = HistoryQueryRepository.Filter.of(List.of(), h2.id(), h4.id(), List.of(), null, null, List.of(), List.of(),
                 null,
                 null);
         assertThat(idsOf(queries.positions(range, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h2.id(), h3.id(), h4.id());
         // from the first row of this test on: other test classes write rows of the same author and time into the shared database
-        var edits = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, List.of(), null, null, List.of(HistoryOp.EDIT),
+        var edits = HistoryQueryRepository.Filter.of(List.of(), h1.id(), null, List.of(), null, null, List.of(HistoryOp.EDIT),
                 List.of("codex:bob"), null, null);
         assertThat(idsOf(queries.positions(edits, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h5.id());
-        var timed = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, List.of(), null, null, List.of(), List.of(),
+        var timed = HistoryQueryRepository.Filter.of(List.of(), h1.id(), null, List.of(), null, null, List.of(), List.of(),
                 T0.plusSeconds(10), T0.plusSeconds(30));
         assertThat(idsOf(queries.positions(timed, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h2.id(), h3.id(), h4.id());
-        var entity = new HistoryQueryRepository.Filter(List.of(), null, null, List.of(HistoryEntity.ISSUE),
+        var entity = HistoryQueryRepository.Filter.of(List.of(), null, null, List.of(HistoryEntity.ISSUE),
                 issue.id().value(), null, List.of(), List.of(), null, null);
         var first = queries.positions(entity, new MaxRows(1), DateQuery.NONE, null);
         assertThat(idsOf(first)).containsExactly(h1.id());
@@ -330,7 +330,7 @@ class ReadQueryRepositoryTest {
     }
 
     private static HistoryQueryRepository.Filter withProject(HistoryQueryRepository.Filter base, Project project) {
-        return new HistoryQueryRepository.Filter(base.ids(), base.idFrom(), base.idTo(), base.entities(),
+        return HistoryQueryRepository.Filter.of(base.ids(), base.idFrom(), base.idTo(), base.entities(),
                 base.entityId(), project.id(), base.ops(), base.authors(), base.atFrom(), base.atTo());
     }
 
@@ -408,12 +408,12 @@ class ReadQueryRepositoryTest {
 
         IssueQueryRepository issueQueries = ctx.bean(IssueQueryRepository.class);
         var byTask1 = issueQueries.page(project.id(),
-                new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), t1.id()),
+                IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), t1.id()),
                 MaxRows.DEFAULT, IssueQueryRepository.Order.NEWEST_FIRST, null);
         assertThat(byTask1.rows()).extracting(r -> r.id().value())
                 .containsExactly(i2.id().value(), i1.id().value());
         var byTask2 = issueQueries.page(project.id(),
-                new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), t2.id()),
+                IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), t2.id()),
                 MaxRows.DEFAULT, IssueQueryRepository.Order.NEWEST_FIRST, null);
         assertThat(byTask2.rows()).extracting(r -> r.id().value()).containsExactly(i3.id().value());
 

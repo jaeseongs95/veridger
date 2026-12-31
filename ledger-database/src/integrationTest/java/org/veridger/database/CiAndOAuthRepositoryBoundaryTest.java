@@ -199,7 +199,8 @@ class CiAndOAuthRepositoryBoundaryTest {
 
         // deleteUnusedDynamicImmediate: batchSize <= 0 returns 0; positive batch deletes both live and revoked unused DCR clients
         assertThat(ctx.tx(() -> clients.deleteUnusedDynamicImmediate(0))).isZero();
-        assertThat(ctx.tx(() -> clients.deleteUnusedDynamicImmediate(10))).isGreaterThanOrEqualTo(2);
+        // larger than what the other tests of this database leave, so that no batch ends before the rows of this test
+        assertThat(ctx.tx(() -> clients.deleteUnusedDynamicImmediate(1000))).isGreaterThanOrEqualTo(2);
         assertThat(clients.findByClientId(cidLiveDcr)).isEmpty();
         assertThat(clients.findByClientId(cidRevDcr)).isEmpty();
         assertThat(clients.findByClientId(cidManual)).isPresent();

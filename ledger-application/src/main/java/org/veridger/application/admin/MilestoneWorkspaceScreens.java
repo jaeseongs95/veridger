@@ -18,6 +18,7 @@ import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.admin.TestRunScreens.RunListRequest;
+import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
@@ -242,8 +243,9 @@ public class MilestoneWorkspaceScreens {
         model.put("view", view.token());
         model.put("views", itemViews(milestone, kind));
         if (kind == HistoryEntity.ISSUE) {
-            model.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
-            model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
+            List<CodeView> codes = choices.activeCodes();
+            model.put("categories", ChoiceLists.ofGroup(codes, CodeGroup.ISSUE_CATEGORY));
+            model.put("severities", ChoiceLists.ofGroup(codes, CodeGroup.ISSUE_SEVERITY));
         }
     }
 

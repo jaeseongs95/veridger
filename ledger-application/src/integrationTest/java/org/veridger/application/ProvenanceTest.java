@@ -84,9 +84,9 @@ class ProvenanceTest {
         SaveResult i1 = s.newIssue("seed one");
         s.ensureMilestone("r");
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("task", Fields.of(s.taskFields("t")), Scenario.REASON, s.taskId(1), null),
-                new BatchOpInput.Save("spec", Fields.of(s.specFields("sp")), Scenario.REASON, s.specId(1), null),
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("second")), Scenario.REASON, null, null),
+                BatchOpInput.Save.of("task", Fields.of(s.taskFields("t")), Scenario.REASON, s.taskId(1), null),
+                BatchOpInput.Save.of("spec", Fields.of(s.specFields("sp")), Scenario.REASON, s.specId(1), null),
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("second")), Scenario.REASON, null, null),
                 new BatchOpInput.Link("issue_task", i1.id(), s.taskId(1), Scenario.REASON, null),
                 new BatchOpInput.Link("issue_spec", i1.id(), s.specId(1), Scenario.REASON, null),
                 new BatchOpInput.Link("spec_task", s.specId(1), s.taskId(1), Scenario.REASON, null),
@@ -101,7 +101,7 @@ class ProvenanceTest {
     @Test
     @DisplayName("SVC-PRV-02: a project and a code added by the owner operations are stamped user:owner")
     void prv02_ownerOperations(Scenario s) {
-        s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", "OWNED" + s.code(), "owned", null, null,
+        s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", "OWNED" + s.code(), "owned", null, null,
                 null, 70, null), TestOwners.OWNER);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM project WHERE id = ? AND created_by = 'user:owner'")
                 .param(s.projectId()).query(Long.class).single()).isEqualTo(1);

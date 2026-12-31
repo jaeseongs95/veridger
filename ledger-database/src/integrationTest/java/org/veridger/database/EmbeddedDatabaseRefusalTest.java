@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverDataSources;
@@ -33,8 +34,6 @@ import org.veridger.testing.database.PostgresDriver;
  */
 @VeridgerKind("INT")
 class EmbeddedDatabaseRefusalTest {
-
-    private static final DriverLoader LOADER = new DriverLoader();
     private static final Instant NOW = Instant.parse("2026-11-12T10:00:00Z");
 
     private static void assertRefused(Runnable call) {
@@ -44,6 +43,18 @@ class EmbeddedDatabaseRefusalTest {
         });
     }
 
+    private static final DriverLoader LOADER = new DriverLoader();
+
+    /** The registrar as a container assembles it with the product's loader, for this URL and this directory. */
+    private static DriverRegistrar registrar(String url, Path allowed) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.register(DriverLoader.class);
+            context.registerBean(DriverRegistrar.class, url, allowed);
+            context.refresh();
+            return context.getBean(DriverRegistrar.class);
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0375")
     @ParameterizedTest
     @ValueSource(strings = { "jdbc:h2:mem:ledger", "JDBC:H2:file:/tmp/ledger", " jdbc:h2:tcp://localhost/ledger;MODE=PostgreSQL" })
@@ -51,7 +62,7 @@ class EmbeddedDatabaseRefusalTest {
     void anH2UrlIsRefused(String url) {
         assertRefused(() -> EmbeddedDatabaseRefusal.require(url, null));
         // the shared check of the admin web and the CLI decides before it looks at the jar: this jar does not exist
-        DriverRegistrar registrar = new DriverRegistrar(LOADER, url, Path.of("no-such-directory"));
+        DriverRegistrar registrar = registrar(url, Path.of("no-such-directory"));
         assertRefused(() -> registrar.check("/no/such/driver.jar", PostgresDriver.CLASS_NAME, NOW));
     }
 
@@ -61,7 +72,7 @@ class EmbeddedDatabaseRefusalTest {
     @DisplayName("SET-030 a driver class of the H2 package is refused with the one reason, before the jar is opened")
     void anH2ClassIsRefused(String className) {
         assertRefused(() -> EmbeddedDatabaseRefusal.require("jdbc:postgresql://db.example.org/ledger", className));
-        DriverRegistrar registrar = new DriverRegistrar(LOADER, "jdbc:postgresql://db.example.org/ledger", Path.of("no-such-directory"));
+        DriverRegistrar registrar = registrar("jdbc:postgresql://db.example.org/ledger", Path.of("no-such-directory"));
         assertRefused(() -> registrar.check("/no/such/driver.jar", className, NOW));
     }
 
@@ -73,7 +84,7 @@ class EmbeddedDatabaseRefusalTest {
                 .doesNotThrowAnyException();
         assertThatCode(() -> EmbeddedDatabaseRefusal.require(null, null)).doesNotThrowAnyException();
         // a jar that is not there is still the refusal of the jar, not the one of H2
-        DriverRegistrar registrar = new DriverRegistrar(LOADER, "jdbc:postgresql://db.example.org/ledger", Path.of("no-such-directory"));
+        DriverRegistrar registrar = registrar("jdbc:postgresql://db.example.org/ledger", Path.of("no-such-directory"));
         assertThatThrownBy(() -> registrar.check("/no/such/driver.jar", PostgresDriver.CLASS_NAME, NOW))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         refused -> assertThat(refused.args()).containsExactly(DriverRegistrar.REFUSED_REASON));

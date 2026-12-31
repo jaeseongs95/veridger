@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { label } from "@/lib/labels";
 import { choose, dialog, openPage, type PageData, sample, severalFilter, withProps } from "./page";
 
@@ -215,9 +215,10 @@ test.each(["issues", "specs", "tasks"])("without a project the list of %s leads 
 }));
 
 test("a recent range of dates is applied by its one button, and the sheet of a phone resets every filter at once", veridgerCase("PG_LEDGER_MCP-TC-INT-10647", async () => {
-  const week = new Date();
-  week.setDate(week.getDate() - 6);
-  const start = `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, "0")}-${String(week.getDate()).padStart(2, "0")}`;
+  // the range is counted from today: a fixed day, so that no midnight can pass between the expectation and the press
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 15, 12));
+  const start = "2026-11-09";
   let page = await openPage("tasks");
   await page.user.click(screen.getByRole("button", { name: "Date range" }));
   await page.user.click(await screen.findByRole("button", { name: "Last 7 days" }));

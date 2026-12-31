@@ -38,7 +38,9 @@ test.each(DEVICES)(
     fireEvent.keyDown(document.body, { key: "/" });
     const box = within(await screen.findByRole("dialog", { name: t("ui.find") }));
 
-    await user.type(box.getByRole("combobox", { name: t("ui.find") }), "second");
+    // the words come as one change of the field: the search waits after the last letter, so letters one by one can ask twice
+    await user.click(box.getByRole("combobox", { name: t("ui.find") }));
+    await user.paste("second");
     expect((await box.findByRole("option", { name: /The export loses a second/ })).textContent).toContain("STUDIO-I-0002");
     expect(box.getByRole("status").textContent).toBe(t("ui.find.more"));
     expect(asked).toHaveBeenCalledOnce();

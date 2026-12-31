@@ -134,6 +134,8 @@ export async function openPage(
 
 /** Takes the open page down. */
 export function closePage(): void {
+  // the router lives as long as the file: a visit that is still on its way would put its page over that of the next test
+  router.cancelAll();
   const end = stop;
   stop = null;
   if (end) act(end);

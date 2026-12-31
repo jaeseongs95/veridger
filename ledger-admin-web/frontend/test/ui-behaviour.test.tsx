@@ -4,6 +4,7 @@ import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/v
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
+import { setTheme } from "@/lib/theme";
 import { dialog, openPage, sample } from "./page";
 
 veridgerKind("CLI");
@@ -106,5 +107,7 @@ test(
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.url).toContain("project=PAYMENTS");
     spies.forEach((spy) => spy.mockRestore());
+    // a choice that the storage did not take stays with the module: one that it takes ends that for the tests after this one
+    act(() => setTheme("system"));
   }),
 );

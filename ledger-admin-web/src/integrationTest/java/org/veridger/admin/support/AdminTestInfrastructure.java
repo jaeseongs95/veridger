@@ -118,8 +118,8 @@ public class AdminTestInfrastructure {
 
     @Bean
     CategoriesSeeded categoriesSeeded(CommonCodeService codes) {
-        codes.set(new CodeCommand("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"), TestOwners.OWNER);
-        codes.set(new CodeCommand("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"), TestOwners.OWNER);
         return new CategoriesSeeded();
     }
 }

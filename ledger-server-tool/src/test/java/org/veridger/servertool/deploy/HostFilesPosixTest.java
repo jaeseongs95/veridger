@@ -31,7 +31,7 @@ class HostFilesPosixTest {
     private static final UserPrincipal OWNER = () -> "veridger";
     private static final GroupPrincipal GROUP = () -> "veridger";
 
-    private final HostFiles hostFiles = new HostFiles(new DeployFiles());
+    private final HostFiles hostFiles = DeployTestBeans.hostFiles();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6304")
     @Test

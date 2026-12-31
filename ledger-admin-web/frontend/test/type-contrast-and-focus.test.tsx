@@ -2,7 +2,7 @@
 // What a person with larger text, a high contrast theme or only a keyboard relies on, and the search when the server fails.
 import { existsSync, readFileSync } from "node:fs";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
@@ -120,7 +120,7 @@ test(
     try {
       await user.click(screen.getByRole("button", { name: t("ui.find") }));
       const input = await screen.findByRole("combobox", { name: t("ui.find") });
-      await user.type(input, "after");
+      fireEvent.change(input, { target: { value: "after" } });
 
       await user.click(await screen.findByRole("button", { name: t("error.page.retry") }));
 

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -103,6 +104,39 @@ public class TestScopeRepository {
                 .param("project", project).param("milestone", milestone).query((rs, _) -> linkRow(rs)).list()
                 .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
         return out;
+    }
+
+    /**
+     * The links of a milestone that match one case, by owner: those that name it, those of a tag it carries and those of its kind,
+     * to include it or to take it out. Each is read by its own condition on the pattern, so no other link is read.
+     */
+    public Map<Owner, List<Link>> linksMatching(String project, String milestone, String caseId, String kindCode,
+            Collection<String> tags) {
+        String head = "SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project AND milestone_id = :milestone "
+                + "AND pattern_kind = ";
+        String sql = head + ":caseKind AND pattern = :case UNION ALL " + head + ":kindKind AND pattern = :kind"
+                + (tags.isEmpty() ? "" : " UNION ALL " + head + ":tagKind AND pattern IN (:tags)")
+                + " ORDER BY owner_entity, owner_id, link_no";
+        JdbcClient.StatementSpec spec = jdbc.sql(sql).param("project", project).param("milestone", milestone)
+                .param("caseKind", TestPatternKind.CASE.name()).param("case", caseId)
+                .param("kindKind", TestPatternKind.KIND.name()).param("kind", kindCode);
+        if (!tags.isEmpty()) {
+            spec = spec.param("tagKind", TestPatternKind.TAG.name()).param("tags", List.copyOf(tags));
+        }
+        Map<Owner, List<Link>> out = new LinkedHashMap<>();
+        spec.query((rs, _) -> linkRow(rs)).list()
+                .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
+        return out;
+    }
+
+    /** The owners whose scope holds a case and whose links read {@code milestone}. */
+    public Set<Owner> holdersWithLinks(String project, String milestone, String caseId) {
+        return new LinkedHashSet<>(jdbc.sql("SELECT m.owner_entity, m.owner_id FROM test_scope_member m "
+                + "WHERE m.project_id = :project AND m.case_id = :case AND EXISTS (SELECT 1 FROM test_link l "
+                + "WHERE l.project_id = m.project_id AND l.owner_entity = m.owner_entity AND l.owner_id = m.owner_id "
+                + "AND l.milestone_id = :milestone) ORDER BY m.owner_entity, m.owner_id")
+                .param("project", project).param("case", caseId).param("milestone", milestone)
+                .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list());
     }
 
     /** The number the next link of an owner in a project takes: one more than the highest it has there. */
@@ -294,22 +328,54 @@ public class TestScopeRepository {
                 present.stream().filter(caseId -> !wanted.contains(caseId)).toList());
     }
 
+    /** The cases that each scope holds in a milestone, by owner. */
+    public Map<Owner, Set<String>> membersOfMilestone(String project, String milestone) {
+        Map<Owner, Set<String>> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT owner_entity, owner_id, case_id FROM test_scope_member "
+                + "WHERE project_id = :project AND milestone_id = :milestone ORDER BY owner_entity, owner_id, case_id")
+                .param("project", project).param("milestone", milestone)
+                .query((rs, _) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list()
+                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new LinkedHashSet<>()).add(e.getValue()));
+        return out;
+    }
+
+    /** Takes out of the scopes of {@code owners} every case that they hold in a milestone other than {@code milestone}. */
+    public void removeMembersOfOtherMilestones(Collection<Owner> owners, String milestone) {
+        owners.stream().collect(Collectors.groupingBy(Owner::entity, LinkedHashMap::new,
+                Collectors.mapping(Owner::id, Collectors.toList())))
+                .forEach((entity, ids) -> InLists.chunks(ids).forEach(chunk -> jdbc
+                        .sql("DELETE FROM test_scope_member WHERE owner_entity = :entity AND owner_id IN (:ids) "
+                                + "AND milestone_id <> :milestone")
+                        .param("entity", entity).param("ids", chunk).param("milestone", milestone).update()));
+    }
+
     /** Puts cases that are not in the scope of an owner into it, and takes others out. */
     public void changeMembers(Owner owner, String project, String milestone, List<String> gained, List<String> lost) {
+        changeMembers(project, milestone, Map.of(owner, gained), Map.of(owner, lost));
+    }
+
+    /** As {@link #changeMembers(Owner, String, String, List, List)} for many scopes, in one batch of each kind of change. */
+    public void changeMembers(String project, String milestone, Map<Owner, List<String>> gained,
+            Map<Owner, List<String>> lost) {
         batchJdbc.batchUpdate("DELETE FROM test_scope_member WHERE owner_entity = ? AND owner_id = ? AND case_id = ?",
-                lost, BATCH, (ps, caseId) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, caseId);
+                memberRows(lost), BATCH, (ps, row) -> {
+                    ps.setString(1, row.getKey().entity());
+                    ps.setString(2, row.getKey().id());
+                    ps.setString(3, row.getValue());
                 });
         batchJdbc.batchUpdate("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
-                + "VALUES (?, ?, ?, ?, ?)", gained, BATCH, (ps, caseId) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, caseId);
+                + "VALUES (?, ?, ?, ?, ?)", memberRows(gained), BATCH, (ps, row) -> {
+                    ps.setString(1, row.getKey().entity());
+                    ps.setString(2, row.getKey().id());
+                    ps.setString(3, row.getValue());
                     ps.setString(4, project);
                     ps.setString(5, milestone);
                 });
+    }
+
+    private static List<Map.Entry<Owner, String>> memberRows(Map<Owner, List<String>> byOwner) {
+        return byOwner.entrySet().stream()
+                .flatMap(of -> of.getValue().stream().map(caseId -> Map.entry(of.getKey(), caseId))).toList();
     }
 
     /** Adds a single case to an owner's scope membership if not already present. */

@@ -19,6 +19,9 @@ dependencies {
     implementation(project(":ledger-files"))
     // Spring MVC; the pages are React components (frontend/) that get the model of a handler as JSON.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    // The cache of the release check: Spring's Cache abstraction over Caffeine, which expires by a clock (Boot BOM).
+    implementation("org.springframework:spring-context-support")
+    implementation("com.github.ben-manes.caffeine:caffeine")
     // Login, session, CSRF, Host allow list (firewall) and the security headers in one Spring Security chain.
     implementation("org.springframework.boot:spring-boot-starter-security")
     // The bearer token filter of Spring Security (BearerTokenAuthenticationFilter and its token resolver) reads the admin token of API clients; no JWT is used.
@@ -213,6 +216,14 @@ val frontendLint = tasks.register<Exec>("frontendLint") {
 tasks.check { dependsOn(frontendLint) }
 // a test of the pages without the number of a test case fails the build as a Java test without one does
 tasks.named<VerifyTestCases>("verifyTestCases") {
+    manifests.from(frontendManifest)
+    dependsOn(frontendTest)
+}
+
+// the same check for a job of the CI that runs the tests of the pages alone, without the Java tests of this module
+tasks.register<VerifyTestCases>("verifyFrontendTestCases") {
+    group = "verification"
+    description = "Runs the tests of the React pages and fails when one names no test case of the ledger."
     manifests.from(frontendManifest)
     dependsOn(frontendTest)
 }

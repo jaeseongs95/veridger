@@ -569,16 +569,16 @@ class AdrTest {
         assertThat(got.adrs()).extracting(AdrDetail::id).containsExactly(adr.id());
         assertThat(s.bean(GetWithDetailsService.class).get(List.of(adr.id()), false).adrs()).isNull();
 
-        var hits = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("adr"), List.of("zebra"),
+        var hits = s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), List.of("adr"), List.of("zebra"),
                 null, null, null, null, 10, null));
         assertThat(hits.items()).singleElement().satisfies(hit -> {
             assertThat(hit.entity()).isEqualTo("adr");
             assertThat(hit.id()).isEqualTo(adr.id());
             assertThat(hit.state()).isEqualTo("PROPOSED");
         });
-        assertThat(s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, List.of("zebra"), null,
+        assertThat(s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), null, List.of("zebra"), null,
                 List.of("PROPOSED"), null, null, 10, null)).items()).isEmpty();
-        assertThat(s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("adr"), null, null, null,
+        assertThat(s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), List.of("adr"), null, null, null,
                 null, null, 10, null, "M-ADR")).items()).extracting(SearchService.Hit::id).containsExactly(adr.id());
 
         HistoryService history = s.bean(HistoryService.class);
@@ -602,11 +602,11 @@ class AdrTest {
 
         for (HistoryEntry row : List.of(createRow, linkRow)) {
             assertThat(refused(() -> corrections.correct(Scenario.ISSUE_ONLY,
-                    new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON))))
+                    CorrectCommand.of(Scenario.uuid(), row.id(), Scenario.REASON))))
                     .as("a session without adr_update corrects %s", row.entity())
                     .isEqualTo(TrustCode.SESSION_NOT_GRANTED);
             assertThat(refused(() -> corrections.correct(Scenario.NOGRANT,
-                    new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON))))
+                    CorrectCommand.of(Scenario.uuid(), row.id(), Scenario.REASON))))
                     .as("a session without any permission in the project is not told that the row exists")
                     .isEqualTo(LookupCode.NOT_FOUND);
         }
@@ -616,7 +616,7 @@ class AdrTest {
         String updater = s.actorWith("adr_update");
         for (HistoryEntry row : List.of(createRow, linkRow)) {
             long correction = corrections.correct(updater,
-                    new CorrectCommand(Scenario.uuid(), row.id(), Scenario.REASON)).historyId();
+                    CorrectCommand.of(Scenario.uuid(), row.id(), Scenario.REASON)).historyId();
             HistoryEntry written = s.history(row.entity(), row.entityId()).getLast();
             assertThat(written.id()).isEqualTo(correction);
             assertThat(written.op()).isEqualTo(HistoryOp.CORRECT);

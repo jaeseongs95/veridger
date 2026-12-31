@@ -106,9 +106,9 @@ public class VerificationReadService {
             this.ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
         }
 
-        public ForTarget(boolean required, boolean enforced, String status, @Nullable Summary latest,
+        public static ForTarget of(boolean required, boolean enforced, String status, @Nullable Summary latest,
                 List<Summary> recent, long total, List<WaiverView> waivers) {
-            this(required, enforced, status, latest, recent, total, waivers, List.of());
+            return new ForTarget(required, enforced, status, latest, recent, total, waivers, List.of());
         }
 
         /** Whether the latest standing record passed and is current. */
@@ -125,9 +125,9 @@ public class VerificationReadService {
     public record ItemView(int no, String what, @Nullable String how, @Nullable String expected,
             @Nullable String actual, String outcome, @Nullable String ruleId, @Nullable Long ruleVerNo) {
 
-        public ItemView(int no, String what, @Nullable String how, @Nullable String expected,
+        public static ItemView of(int no, String what, @Nullable String how, @Nullable String expected,
                 @Nullable String actual, String outcome) {
-            this(no, what, how, expected, actual, outcome, null, null);
+            return new ItemView(no, what, how, expected, actual, outcome, null, null);
         }
     }
 
@@ -160,11 +160,11 @@ public class VerificationReadService {
             this.ruleChecks = ruleChecks == null ? List.of() : List.copyOf(ruleChecks);
         }
 
-        public Detail(String id, String projectId, String result, String methodSummary, @Nullable String environment,
+        public static Detail of(String id, String projectId, String result, String methodSummary, @Nullable String environment,
                 Instant performedAt, Instant recordedAt, String performedBy, List<TargetView> targets,
                 List<ItemView> items, List<String> attachmentIds, @Nullable RetractionView retraction,
                 @Nullable Long historyId) {
-            this(id, projectId, result, methodSummary, environment, performedAt, recordedAt, performedBy, targets,
+            return new Detail(id, projectId, result, methodSummary, environment, performedAt, recordedAt, performedBy, targets,
                     items, attachmentIds, retraction, historyId, List.of());
         }
 
@@ -222,10 +222,10 @@ public class VerificationReadService {
             @Nullable String show, @Nullable String actor, @Nullable String from, @Nullable String until,
             @Nullable Integer maxRows, @Nullable String cursor, boolean latestOnly) {
 
-        public Query(@Nullable String project, @Nullable String targetId, @Nullable String targetKind,
+        public static Query of(@Nullable String project, @Nullable String targetId, @Nullable String targetKind,
                 @Nullable String show, @Nullable String actor, @Nullable String from, @Nullable String until,
                 @Nullable Integer maxRows, @Nullable String cursor) {
-            this(project, targetId, targetKind, show, actor, from, until, maxRows, cursor, false);
+            return new Query(project, targetId, targetKind, show, actor, from, until, maxRows, cursor, false);
         }
     }
 

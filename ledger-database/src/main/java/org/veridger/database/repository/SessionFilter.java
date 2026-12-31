@@ -29,12 +29,12 @@ public record SessionFilter(@Nullable String search, List<String> hosts, @Nullab
     }
 
     /** No narrowing at all: every listed session. */
-    public static final SessionFilter ALL = new SessionFilter(null, List.of(), null, null);
+    public static final SessionFilter ALL = SessionFilter.of(null, List.of(), null, null);
 
     /** The narrowing by text, host, project and scope, in any status. */
-    public SessionFilter(@Nullable String search, List<String> hosts, @Nullable List<String> projects,
+    public static SessionFilter of(@Nullable String search, List<String> hosts, @Nullable List<String> projects,
             @Nullable List<String> grantScopes) {
-        this(search, hosts, projects, grantScopes, null, null);
+        return new SessionFilter(search, hosts, projects, grantScopes, null, null);
     }
 
     /** The same narrowing in {@code wanted} status. */

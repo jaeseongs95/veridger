@@ -78,7 +78,7 @@ class HiddenRecordsTest {
 
     private static final String MILESTONE = "r";
     private static final String[] ALL = Scope.assignable().stream().map(Scope::token).toArray(String[]::new);
-    private static final List<ItemInput> ITEMS = List.of(new ItemInput("text", "read", "fine", "fine", "PASS"));
+    private static final List<ItemInput> ITEMS = List.of(ItemInput.of("text", "read", "fine", "fine", "PASS"));
 
     /** The project of the scenario with records in it, and {@code own}, a project in which {@code outsider} may do everything. */
     private record World(Scenario s, String own, String outsider) {
@@ -238,7 +238,7 @@ class HiddenRecordsTest {
                 of("choose the tests of a task", task, w -> id -> new BatchOpInput.TestLink(w.own(), "task", id, "add",
                         null, MILESTONE, null, "CASE", "X-TC-UNIT-0001", null, null, Scenario.REASON)),
                 of("edit a test case", kase, w -> id -> batched(caseOf(w.own(), id))),
-                of("put an issue into an own milestone", issue, w -> id -> new BatchOpInput.Milestone(w.own(), "Mine",
+                of("put an issue into an own milestone", issue, w -> id -> BatchOpInput.Milestone.of(w.own(), "Mine",
                         Scenario.REASON, true, null, new BatchOpInput.MilestoneItems(List.of(id), null, null), null)));
     }
 
@@ -252,7 +252,7 @@ class HiddenRecordsTest {
         Attempt attempt = operation.prepare().apply(w);
         assertSameAnswer(attempt.hidden(), id -> single(w.s(), w.outsider(), attempt.write().apply(id)));
 
-        BatchOpInput first = new BatchOpInput.Save("issue", Fields.of(Scenario.issueFieldsIn(w.own(), "First")),
+        BatchOpInput first = BatchOpInput.Save.of("issue", Fields.of(Scenario.issueFieldsIn(w.own(), "First")),
                 Scenario.REASON, null, null);
         Function<String, Object> call = id -> ctx.bean(BatchService.class).batch(w.outsider(), Scenario.uuid(),
                 List.of(first, attempt.write().apply(id)));
@@ -272,7 +272,7 @@ class HiddenRecordsTest {
                         .bean(ReviewService.class).review(w.outsider(), w.s().move("issue", id, 2, "VERIFIED", null)))),
                 new Named<>("correct an entry of a review", w -> new Alone(Long.toString(w.s().newIssue("hidden").historyId()),
                         id -> w.s().bean(ReviewService.class).reviewCorrect(w.outsider(),
-                                new CorrectCommand(Scenario.uuid(), Long.valueOf(id), Scenario.REASON)))),
+                                CorrectCommand.of(Scenario.uuid(), Long.valueOf(id), Scenario.REASON)))),
                 new Named<>("edit a decision record", w -> new Alone(w.decisionIn(w.s().projectId()), id -> w.s()
                         .bean(AdrService.class).save(w.outsider(), decision(id, null, List.of(), List.of())))),
                 new Named<>("supersede a decision record", w -> new Alone(w.decisionIn(w.s().projectId()), id -> w.s()
@@ -332,7 +332,7 @@ class HiddenRecordsTest {
                 batched("make a tag", p -> new BatchOpInput.TestTag(p, "create", "slow", "Slow", null, Scenario.REASON)),
                 batched("propose a purpose", p -> new BatchOpInput.Purpose(p, "propose", null, "What it is for", null,
                         Scenario.REASON)),
-                batched("make a milestone", p -> new BatchOpInput.Milestone(p, "New", Scenario.REASON, true, null, null, null)));
+                batched("make a milestone", p -> BatchOpInput.Milestone.of(p, "New", Scenario.REASON, true, null, null, null)));
     }
 
     private static Named<Function<String, Object>> batched(String name, Function<String, BatchOpInput> write) {
@@ -417,19 +417,19 @@ class HiddenRecordsTest {
         String key = Scenario.uuid();
         return switch (op) {
             case BatchOpInput.Save o -> s.bean(SaveService.class).save(actor,
-                    new SaveCommand(key, o.entity(), o.id(), o.expectedVersion(), o.fields(), o.reason()));
+                    SaveCommand.of(key, o.entity(), o.id(), o.expectedVersion(), o.fields(), o.reason()));
             case BatchOpInput.Transition o -> s.bean(TransitionService.class).transition(actor, new TransitionCommand(key, o.entity(),
                     o.id(), o.expectedVersion(), o.to(), o.reason(), null, null, o.mergedInto(),
                     null, null, null, null, null, null));
             case BatchOpInput.RecordDeliverable o -> s.bean(RecordDeliverableService.class).recordDeliverable(actor,
-                    new RecordDeliverableCommand(key, o.targetEntity(), o.targetId(), o.kind(), o.deliverableRef(), o.reason(),
+                    RecordDeliverableCommand.of(key, o.targetEntity(), o.targetId(), o.kind(), o.deliverableRef(), o.reason(),
                             o.location(), o.summary(), null, null, null, null));
             case BatchOpInput.RecordCase o -> s.bean(RecordCaseService.class).recordCase(actor,
-                    new RecordCaseCommand(key, o.issueId(), o.observation(), o.reason(), null, null, null));
+                    RecordCaseCommand.of(key, o.issueId(), o.observation(), o.reason(), null, null, null));
             case BatchOpInput.Link o -> s.bean(LinkService.class).link(actor,
                     new LinkCommand(key, o.kind(), o.a(), o.b(), o.reason(), o.remove()));
             case BatchOpInput.Correct o -> s.bean(CorrectService.class).correct(actor,
-                    new CorrectCommand(key, o.historyId(), o.reason()));
+                    CorrectCommand.of(key, o.historyId(), o.reason()));
             case BatchOpInput.RecordVerification o -> s.bean(RecordVerificationService.class).recordVerification(actor,
                     new RecordVerificationCommand(key, o.projectId(), o.targets(), o.methodSummary(), o.items(), o.result(),
                             o.reason(), null, null, null));
@@ -448,15 +448,15 @@ class HiddenRecordsTest {
 
     private static BatchOpInput edit(World w, String entity, String id, Map<String, String> fields) {
         SaveCommand edit = w.s().edit(entity, id, 1, fields);
-        return new BatchOpInput.Save(entity, edit.fields(), Scenario.REASON, id, 1L);
+        return BatchOpInput.Save.of(entity, edit.fields(), Scenario.REASON, id, 1L);
     }
 
     private static BatchOpInput move(String entity, String id, String to, @Nullable String mergedInto) {
-        return new BatchOpInput.Transition(entity, id, 1L, to, Scenario.REASON, null, null, mergedInto, null);
+        return BatchOpInput.Transition.of(entity, id, 1L, to, Scenario.REASON, null, null, mergedInto, null);
     }
 
     private static BatchOpInput deliverable(String entity, String id, String kind) {
-        return new BatchOpInput.RecordDeliverable(entity, id, kind, "abc", Scenario.REASON, null, "A deliverable", null, null, null,
+        return BatchOpInput.RecordDeliverable.of(entity, id, kind, "abc", Scenario.REASON, null, "A deliverable", null, null, null,
                 null, null);
     }
 

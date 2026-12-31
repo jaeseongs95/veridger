@@ -85,7 +85,7 @@ class TestManifestIngestTest {
     }
 
     private static TestSyncCommand staging(Scenario s, UploadInput upload) {
-        return new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null,
+        return TestSyncCommand.of(UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null,
                 upload, null, null, Scenario.REASON);
     }
 
@@ -99,7 +99,7 @@ class TestManifestIngestTest {
     }
 
     private static TestSyncResult sync(Scenario s, String actor, String ingestId) {
-        return s.bean(TestSyncFlow.class).sync(actor, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(),
+        return s.bean(TestSyncFlow.class).sync(actor, TestSyncCommand.of(UUID.randomUUID().toString(), s.projectId(),
                 null, null, null, null, null, null, null, ingestId, "commit abc", Scenario.REASON));
     }
 
@@ -223,7 +223,7 @@ class TestManifestIngestTest {
         // a manifest is not published as a run, and its header names the suite
         Expect.fails(() -> publishResults(s, author, mismatch), LookupCode.NOT_FOUND);
         UploadInput upload = new UploadInput((long) good.length, Sha256.ofBytes(good).hex(), null);
-        var named = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+        var named = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, TestSyncCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, "acme", null, upload, null, null,
                 Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(named).path()).isEqualTo("suite");
@@ -232,7 +232,7 @@ class TestManifestIngestTest {
                 new UploadInput((long) good.length, Sha256.ofBytes(good).hex(), "TEST_NDJSON"))),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(format).path()).isEqualTo("upload.format");
-        var both = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+        var both = Expect.failure(() -> s.bean(TestSyncFlow.class).sync(author, TestSyncCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, "acme",
                 TestRuns.tests(s, "acme::one"), null, mismatch, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
@@ -299,7 +299,7 @@ class TestManifestIngestTest {
         String author = s.actorWith("test_sync");
         byte[] bytes = manifest(List.of(linked(s, "multi::keep1"), linked(s, "multi::keep2")));
 
-        TestSyncResult staged = s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+        TestSyncResult staged = s.bean(TestSyncFlow.class).sync(author, TestSyncCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), null, null, null, List.of(MILESTONE, "15.2.0"), null, null,
                 new UploadInput((long) bytes.length, Sha256.ofBytes(bytes).hex(), "MANIFEST_NDJSON"), null, null,
                 Scenario.REASON));
@@ -420,7 +420,7 @@ class TestManifestIngestTest {
         String milestoneId = milestones.list(s.projectId(), true).stream()
                 .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
 
-        Expect.fails(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> s.bean(TestSyncFlow.class).sync(author, TestSyncCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), null, null, null, List.of("no such milestone"), null, null, null, ingestId, null, Scenario.REASON)),
                 LookupCode.NOT_FOUND);
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");

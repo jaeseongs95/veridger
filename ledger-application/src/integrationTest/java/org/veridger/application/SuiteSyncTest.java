@@ -47,7 +47,7 @@ class SuiteSyncTest {
 
     /** Syncs the tests as the whole suite, without a milestone. */
     private static TestSyncResult sync(Scenario s, String suite, TestInput... tests) {
-        return s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null,
+        return s.bean(TestSyncService.class).sync(Scenario.AUTHOR, TestSyncCommand.of(Scenario.uuid(), s.projectId(), null,
                 null, null, null, suite, List.of(tests), null, Scenario.REASON));
     }
 

@@ -39,9 +39,10 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.commandline.testing.StoredSecrets;
 import org.veridger.database.driver.DriverRegistrationFile;
+import org.veridger.database.driver.RegistrationYaml;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
-import org.veridger.servertool.support.CommitRefusingDataSource;
+import org.veridger.testplatform.database.CommitRefusingDataSource;
 import org.veridger.servertool.support.PostgresDriverJar;
 import org.veridger.servertool.support.TestLedgerDatabase;
 import org.veridger.testing.OwnerOnlyFiles;
@@ -113,7 +114,7 @@ class DriverRegisterTest {
     }
 
     private Optional<DriverRegistrationFile.Entry> registered() {
-        return new DriverRegistrationFile(new DriverRegistrationFile.Location(file)).read();
+        return new DriverRegistrationFile(new DriverRegistrationFile.Location(file), new RegistrationYaml()).read();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8963")

@@ -97,7 +97,7 @@ public class ReviewScreens {
         data.put("guidelinesInEffect", guidelines.newest().filter(ReviewGuidelines::inEffect).isPresent());
         long total = narrowed ? work.count(show, project, search) : counts.get(show.token());
         return new ListScreens.ListScreen<>(ChoiceLists.activeOf(projects, request.project()), data,
-                new Page<>(found.rows(), found.truncated(), next).withMatchingCount(total));
+                Page.of(found.rows(), found.truncated(), next).withMatchingCount(total));
     }
 
     /** The guidelines that are in effect, in the form that changes them. */

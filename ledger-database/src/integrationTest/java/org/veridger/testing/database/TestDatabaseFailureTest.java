@@ -22,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.MockedConnections;
 
 /** The failures of the test database support: the first one is the one a test sees, and a wrong setting is refused before it is sent. */
 @VeridgerKind("INT")
@@ -48,7 +49,7 @@ class TestDatabaseFailureTest {
         SQLException refused = new SQLException("statement refused", "42501");
         SQLException rollbackFailed = new SQLException("connection lost", "08006");
         when(source.getConnection()).thenReturn(connection);
-        doThrow(rollbackFailed).when(connection).rollback();
+        MockedConnections.failRollback(connection, rollbackFailed);
 
         Throwable thrown = catchThrowable(() -> TestDatabase.inTransaction(source, _ -> {
             throw refused;
@@ -56,7 +57,7 @@ class TestDatabaseFailureTest {
 
         assertThat(thrown).isSameAs(refused);
         assertThat(thrown.getSuppressed()).containsExactly(rollbackFailed);
-        verify(connection, never()).commit();
+        MockedConnections.verifyNotCommitted(connection);
         verify(connection).close();
     }
 
