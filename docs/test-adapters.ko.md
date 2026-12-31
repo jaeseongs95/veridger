@@ -209,7 +209,7 @@ class CartTest {
 
 두 스크립트는 태스크를 추가하지 않습니다. 늦게 등록한 것까지 빌드의 시험 태스크에 적용되며, 설정 캐시와 격리된 프로젝트(isolated projects)에서도 동작합니다. `main`을 제외한 모든 소스 세트의 런타임 클래스패스에 어댑터를 넣으므로, 소스 세트에서 클래스패스를 가져오는 시험 태스크에는 어댑터가 들어갑니다. 그렇지 않은 태스크에는 경고합니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.2.0")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
 
-어댑터가 들어간 시험 태스크는 항상 실행합니다. 최신 상태(up-to-date)로 건너뛰거나 빌드 캐시에서 가져오지 않으므로 결과는 지금 실행한 것입니다. 태스크의 JVM마다 `<build folder>/veridger/parts/<task>`에 자기 파일을 쓰고, 태스크는 실행 전에 그 폴더를 비웁니다.
+어댑터가 들어간 시험 태스크는 항상 실행합니다. 최신 상태(up-to-date)로 건너뛰거나 빌드 캐시에서 가져오지 않으므로 결과는 지금 실행한 것입니다. 태스크의 JVM마다 `<build folder>/veridger/parts/<task>`에 자기 파일을 쓰고, 태스크는 실행 전에 그 폴더를 비웁니다. 조각 폴더를 비우기 전부터 그것을 쓰는 마지막 태스크가 끝날 때까지 빌드가 `<build folder>/veridger/parts.lock`을 잠그므로, 같은 프로젝트의 다른 빌드는 결과를 섞지 않고 오류로 실패합니다. `tests-join`은 빌드가 끝난 뒤에 실행하십시오.
 
 실행 예는 [3번](#3-어댑터로-시험-실행하기)에 있습니다. 시험을 실행하지 않고 매니페스트만 쓰려면(JUnit Platform 1.10 이상) `-Pveridger.discover=true`로 시험 태스크를 실행하고 매니페스트만 합칩니다.
 

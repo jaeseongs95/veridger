@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -292,6 +294,26 @@ class GradleScriptsDiscoveryTest {
         assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
         assertThat(result.log()).contains("no-such-adapter.jar");
         assertThat(project.resolve("build/veridger/parts")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWG401")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("while another process holds the parts folder, a build fails and says so, and leaves the files in it")
+    void aBuildLeavesThePartsThatAnotherProcessHolds(Script script, @TempDir Path project)
+            throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Path kept = project.resolve("build/veridger/parts/test/kept.txt");
+        write(kept, "kept");
+
+        try (FileChannel channel = FileChannel.open(project.resolve("build/veridger/parts.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); FileLock _ = channel.lock()) {
+            Result result = build(project, script, scriptFile, adapterJar(), "test");
+
+            assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+            assertThat(result.log()).contains("another build is writing the test results");
+        }
+        assertThat(kept).hasContent("kept");
     }
 
     /** Stands for the installed ledger-cli: prints its arguments, and refuses a file that says so. */
