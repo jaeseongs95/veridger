@@ -28,7 +28,9 @@ class SharedRowsRulesTest {
             + "|pruneUnusedDcrNow\\(|/oauth/clients/prune-dcr|endConnectionsWithoutRefreshToken\\(|codes\\.pruneExpired\\("
             + "|[Pp]runer(?:\\.class\\))?\\.prune\\(");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWO01")
+    private static final Pattern TOP_LEVEL_CLASS = Pattern.compile("^(?:public |final |abstract )*class ");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8849")
     @Test
     @DisplayName("every integration test that runs a cleanup of stored sign-ins holds the rows of the shared database alone")
     void aDatabaseWideCleanupHoldsTheStoredRows() throws IOException {
@@ -39,17 +41,26 @@ class SharedRowsRulesTest {
             if (!path.contains("/src/integrationTest/java/")) {
                 continue;
             }
-            boolean alone = false;
+            boolean inClass = false;
+            boolean classAlone = false;
+            boolean methodAlone = false;
             int number = 0;
             for (String line : Files.readAllLines(file)) {
                 number++;
                 String code = line.strip();
                 if (code.startsWith("@ResourceLock(")) {
-                    alone = !code.endsWith("ResourceAccessMode.READ)");
+                    boolean alone = !code.endsWith("ResourceAccessMode.READ)");
+                    classAlone |= !inClass && alone;
+                    methodAlone |= inClass && alone;
+                } else if (TOP_LEVEL_CLASS.matcher(line).find()) {
+                    inClass = true;
+                } else if (line.equals("    }")) {
+                    // the end of a member: its lock does not reach the next one
+                    methodAlone = false;
                 } else if (!code.startsWith("*") && !code.startsWith("/") && !code.startsWith("@")
                         && CLEANUP.matcher(code).find()) {
                     calls++;
-                    if (!alone) {
+                    if (!classAlone && !methodAlone) {
                         unguarded.add(path + ":" + number);
                     }
                 }
