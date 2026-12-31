@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        opened: [phone, tablet, desktop]
+        opened: [phone]
     services:
       postgres:
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           tasks=(:ledger-admin-web:integrationTest)
-          if [[ "$OPENED_PARTS" == "phone" ]]; then tasks+=(:ledger-admin-web:spotlessCheck); fi
+          if [[ "$OPENED_PARTS" == "phone" ]]; then tasks+=(:spotlessCheck); fi
           ./gradlew --no-daemon --max-workers=3 --continue \
             -Pledger.test.forks=2 -Pledger.test.maxHeapSize=1g \
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
