@@ -24,7 +24,7 @@ import org.springframework.shell.core.command.ParsedInput;
  * dash included, is an operand, and the first operand names the command, also when options stand before it. Spring Shell reads
  * each of these forms otherwise, so the words are put into its own form for it.
  *
- * <p>Building a parser keeps the loggers of Spring Shell quiet ({@link ShellLogFilter}): they write the line, values included.
+ * <p>Building a parser keeps its logger quiet ({@link ShellLogFilter}): it writes the line, values included.
  */
 public class LedgerCommandParser extends DefaultCommandParser {
 
