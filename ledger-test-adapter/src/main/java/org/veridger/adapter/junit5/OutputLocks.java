@@ -98,7 +98,7 @@ final class OutputLocks implements AutoCloseable {
                     return held.getValue();
                 }
             } catch (NoSuchFileException absent) {
-                // one of the two is not there, so they are not one file
+                LOG.log(System.Logger.Level.DEBUG, "not one file, for one of the two is not there: " + absent.getFile());
             }
         }
         return null;
