@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
@@ -26,11 +27,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.util.IdGenerator;
-import org.springframework.util.unit.DataSize;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthKeyBootstrapService;
+import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.ClientOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
@@ -56,9 +58,10 @@ final class OAuthEndpoints implements AutoCloseable {
     private final GenericWebApplicationContext context = new GenericWebApplicationContext();
     private final MockMvc mvc;
 
-    private OAuthEndpoints(OAuthEndpointPolicy policy, OAuthTokenService tokens) {
-        LedgerMcpProperties properties = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
-                DataSize.ofMegabytes(1), Duration.ofSeconds(5));
+    private OAuthEndpoints(OAuthEndpointPolicy policy, OAuthTokenService tokens, OAuthAdminService admin,
+            boolean registration) {
+        LedgerMcpProperties properties = TestMcpProperties.bound(Map.of("oauth.enabled", "true",
+                "oauth.dcr-enabled", Boolean.toString(registration)));
         context.setServletContext(new MockServletContext());
         context.getEnvironment().getPropertySources()
                 .addFirst(new MapPropertySource("oauth", Map.of("ledger.mcp.oauth.enabled", "true")));
@@ -68,9 +71,12 @@ final class OAuthEndpoints implements AutoCloseable {
         context.registerBean(NoStoredCsrfTokens.class);
         context.registerBean(OAuthEndpointPolicy.class, () -> policy);
         context.registerBean(OAuthTokenService.class, () -> tokens);
+        context.registerBean(OAuthAdminService.class, () -> admin);
+        context.registerBean(OAuthKeyBootstrapService.class, () -> mock(OAuthKeyBootstrapService.class));
+        context.registerBean(OAuthKeyStore.class, () -> mock(OAuthKeyStore.class));
         context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
         context.registerBean(McpHttpExceptionAdvice.class,
-                () -> new McpHttpExceptionAdvice(mock(MessageSourceAccessor.class), mock(IdGenerator.class)));
+                () -> new McpHttpExceptionAdvice(mock(MessageSourceAccessor.class), () -> new UUID(0, 1)));
         context.registerBean(PublicRequestSizeFilter.class, () -> new PublicRequestSizeFilter(properties,
                 context.getBean("handlerExceptionResolver", HandlerExceptionResolver.class)));
         context.refresh();
@@ -81,7 +87,19 @@ final class OAuthEndpoints implements AutoCloseable {
 
     /** The endpoints of a server whose OAuth is on unless the policy of the test says otherwise. */
     static OAuthEndpoints of(OAuthEndpointPolicy policy, OAuthTokenService tokens) {
-        return new OAuthEndpoints(policy, tokens);
+        return new OAuthEndpoints(policy, tokens, mock(OAuthAdminService.class), false);
+    }
+
+    /** The endpoints with the registration endpoint as the setting {@code ledger.mcp.oauth.dcr-enabled} says. */
+    static OAuthEndpoints registering(OAuthEndpointPolicy policy, OAuthAdminService admin, boolean turnedOn) {
+        return new OAuthEndpoints(policy, mock(OAuthTokenService.class), admin, turnedOn);
+    }
+
+    /** {@code POST /oauth/register} with the JSON, or without a body. */
+    MockHttpServletResponse register(@Nullable String body) throws Exception {
+        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post("/oauth/register")
+                .contentType(MediaType.APPLICATION_JSON);
+        return perform(body == null ? request : request.content(body));
     }
 
     /** A policy of a server at {@code https://mcp.example.test}. */
@@ -110,7 +128,8 @@ final class OAuthEndpoints implements AutoCloseable {
         MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post(path)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .content(form.entrySet().stream()
-                        .map(field -> field.getKey() + "=" + URLEncoder.encode(field.getValue(), StandardCharsets.UTF_8))
+                        .map(field -> field.getKey() + "="
+                                + URLEncoder.encode(field.getValue(), StandardCharsets.UTF_8))
                         .collect(Collectors.joining("&")));
         return authorization == null ? request : request.header(HttpHeaders.AUTHORIZATION, authorization);
     }

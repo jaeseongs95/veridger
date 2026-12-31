@@ -27,7 +27,8 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
  */
 @NullMarked
 @RequiredArgsConstructor
-final class OAuthTokenRevocation implements AuthenticationConverter, AuthenticationProvider, AuthenticationSuccessHandler {
+final class OAuthTokenRevocation
+        implements AuthenticationConverter, AuthenticationProvider, AuthenticationSuccessHandler {
 
     private final OAuthEndpointPolicy policy;
     private final OAuthTokenService tokens;

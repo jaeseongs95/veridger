@@ -8,16 +8,25 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.web.NimbusJwkSetEndpointFilter;
+import org.springframework.security.oauth2.server.authorization.web.OAuth2ClientRegistrationEndpointFilter;
+import org.springframework.security.oauth2.server.resource.web.OAuth2ProtectedResourceMetadataFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.Http403ForbiddenEntryPoint;
+import org.springframework.security.web.authentication.preauth.AbstractPreAuthenticatedProcessingFilter;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.oauth.OAuthKeyBootstrapService;
+import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.security.NoStoredCsrfTokens;
@@ -27,17 +36,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code @Order(2)} stateless security chain for public OAuth 2.1 discovery, JWKS, dynamic client registration, token
- * exchange, and revocation endpoints. The token and revocation endpoints are the filters of Spring Security's
- * authorization server, with the converters, providers and answers of this package in place of all of its own. The
- * chain matches the paths of this server alone, so no other endpoint of the framework is reachable.
+ * exchange, and revocation endpoints. Each of them is a filter of Spring Security, with the converters, providers,
+ * documents and answers of this package in place of its own. The chain matches the paths of this server alone, so no
+ * other endpoint of the framework is reachable.
  *
- * <p>The browser rules are the ones of {@code /mcp}, with the same setting ({@code ledger.mcp.allowed-origins}): a request
- * that carries an Origin header is allowed only from a configured origin, and cross-origin access (CORS) is granted to
- * those origins only. With no configured origin there is no CORS at all, so no page of another origin can read an answer
- * or send a preflighted request, and a request that carries any Origin is refused ({@link OAuthRequestGate}). These
- * endpoints authenticate no request by a cookie or a session; the CSRF filter, which the authorization server configurer
- * turns off for its own endpoints, stays on for registration and is bound to the same origin check
- * ({@link OAuthEndpointCsrf}).
+ * <p>The browser rules are the ones of {@code /mcp}, with the same setting ({@code ledger.mcp.allowed-origins}): a
+ * request that carries an Origin header is allowed only from a configured origin, and cross-origin access (CORS) is
+ * granted to those origins only. With no configured origin there is no CORS at all, so no page of another origin can
+ * read an answer or send a preflighted request, and a request that carries any Origin is refused
+ * ({@link OAuthRequestGate}). These endpoints authenticate no request by a cookie or a session; the CSRF filter, which
+ * the authorization server configurer turns off for its own endpoints, stays on for registration and is bound to the
+ * same origin check ({@link OAuthEndpointCsrf}).
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnOAuth
@@ -57,11 +66,21 @@ public class OAuthEndpointsSecurityConfiguration {
             TransportOriginAuthorization origin, NoStoredCsrfTokens csrfTokens, OAuthEndpointPolicy policy,
             PublicRequestSizeFilter size,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors, OAuthTokenService tokens,
-            JsonMapper json) {
+            JsonMapper json, OAuthAdminService admin, OAuthKeyBootstrapService bootstrap, OAuthKeyStore keyStore) {
         OAuthClientAuthentication clients = new OAuthClientAuthentication(tokens);
         OAuthTokenGrant grant = new OAuthTokenGrant(policy, tokens, json);
         OAuthTokenRevocation revocation = new OAuthTokenRevocation(policy, tokens);
         OAuthRefusalHandler refusals = new OAuthRefusalHandler(errors);
+        OAuth2ProtectedResourceMetadataFilter resourceMetadata = new OAuth2ProtectedResourceMetadataFilter();
+        resourceMetadata.setProtectedResourceMetadataCustomizer(new OAuthResourceMetadata(policy));
+        http.addFilterBefore(resourceMetadata, AbstractPreAuthenticatedProcessingFilter.class)
+                .addFilterBefore(new NimbusJwkSetEndpointFilter(new OAuthPublicKeys(policy, bootstrap, keyStore),
+                        WELL_KNOWN_JWKS), AbstractPreAuthenticatedProcessingFilter.class);
+        // without dynamic registration there is no endpoint at the path, and it is answered like any unknown one
+        if (properties.oauth().dcrEnabled()) {
+            http.addFilterAfter(registration(new OAuthClientRegistration(policy, admin, json, errors)),
+                    AuthorizationFilter.class);
+        }
         return http
                 .with(new OAuth2AuthorizationServerConfigurer(), server -> server
                         .registeredClientRepository(new NoFrameworkClients())
@@ -108,6 +127,15 @@ public class OAuthEndpointsSecurityConfiguration {
                 .build();
     }
 
+    private static OAuth2ClientRegistrationEndpointFilter registration(OAuthClientRegistration endpoint) {
+        OAuth2ClientRegistrationEndpointFilter filter =
+                new OAuth2ClientRegistrationEndpointFilter(new ProviderManager(endpoint), REGISTER_PATH);
+        filter.setAuthenticationConverter(endpoint);
+        filter.setAuthenticationSuccessHandler(endpoint);
+        filter.setAuthenticationFailureHandler(endpoint);
+        return filter;
+    }
+
     private static <T> void only(List<T> defaults, T ours) {
         defaults.clear();
         defaults.add(ours);
@@ -115,8 +143,8 @@ public class OAuthEndpointsSecurityConfiguration {
 
     /**
      * The CORS configuration of the chain: none when no origin is configured (a preflight then gets no CORS header and
-     * the browser refuses the request), otherwise the configured origins with the methods and headers of the endpoints and
-     * without credentials.
+     * the browser refuses the request), otherwise the configured origins with the methods and headers of the endpoints
+     * and without credentials.
      */
     static CorsConfigurationSource corsConfigurationSource(List<String> allowedOrigins) {
         if (allowedOrigins.isEmpty()) {

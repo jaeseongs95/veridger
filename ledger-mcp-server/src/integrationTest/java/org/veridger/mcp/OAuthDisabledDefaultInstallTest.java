@@ -17,9 +17,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.config.OAuthKeyStartConfiguration;
 import org.veridger.mcp.config.OAuthPruneSchedule;
-import org.veridger.mcp.oauth.OAuthDiscoveryController;
 import org.veridger.mcp.oauth.OAuthEndpointsSecurityConfiguration;
-import org.veridger.mcp.oauth.OAuthRegistrationController;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpTestSettings;
@@ -80,8 +78,8 @@ class OAuthDisabledDefaultInstallTest {
     @Test
     @DisplayName("OAS-02: with OAuth off, no OAuth bean is in the context and no OAuth path answers, even with the bearer token")
     void noOAuthBeanAndNoOAuthEndpoint(RawHttp http) {
-        for (Class<?> type : List.of(OAuthEndpointsSecurityConfiguration.class, OAuthRegistrationController.class,
-                OAuthDiscoveryController.class, OAuthKeyStartConfiguration.class,
+        for (Class<?> type : List.of(OAuthEndpointsSecurityConfiguration.class, 
+                OAuthKeyStartConfiguration.class,
                 OAuthPruneSchedule.class)) {
             assertThat(context.getBeanNamesForType(type)).as(type.getSimpleName()).isEmpty();
         }

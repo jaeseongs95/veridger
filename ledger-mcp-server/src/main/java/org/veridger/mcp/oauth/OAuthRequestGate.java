@@ -6,22 +6,30 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.accept.HeaderContentNegotiationStrategy;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.VisibleText;
@@ -29,10 +37,10 @@ import org.veridger.mcp.security.PublicRequestSizeFilter;
 import org.veridger.mcp.security.TransportOriginAuthorization;
 
 /**
- * What every request of the OAuth endpoints has to pass before an endpoint sees it. The filters of the authorization server
- * answer a request inside the security chain, so the rules that are not part of the protocol stand before them, in this order:
- * Origin (403), body size and type (413, 415), Accept (406), query string (400), OAuth switched off (404), repeated or
- * missing form parameters (400), and the pause of new connections (503).
+ * What every request of the OAuth endpoints has to pass before an endpoint sees it. The filters of the authorization
+ * server answer a request inside the security chain, so the rules that are not part of the protocol stand before them,
+ * in this order: Origin (403), body size and type (413, 415), Accept (406), query string (400), OAuth switched off
+ * (404), repeated or missing form parameters (400), and the pause of new connections (503).
  */
 @NullMarked
 final class OAuthRequestGate extends OncePerRequestFilter {
@@ -62,10 +70,10 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        // the filters behind the gate answer outside the dispatcher, so a failure of theirs is rendered here
+        // the filters behind the gate answer outside the dispatcher, so a failure of the data layer is rendered here
         try {
             admit(request, response, chain);
-        } catch (RuntimeException failure) {
+        } catch (LedgerException | DataAccessException | TransactionException failure) {
             if (errors.resolveException(request, response, null, failure) == null) {
                 throw failure;
             }
@@ -87,7 +95,7 @@ final class OAuthRequestGate extends OncePerRequestFilter {
         }
         if (document) {
             if (acceptsJson(request, response) && isOn(response)) {
-                chain.doFilter(request, response);
+                chain.doFilter(request, new WithoutCharset(response));
             }
             return;
         }
@@ -124,7 +132,7 @@ final class OAuthRequestGate extends OncePerRequestFilter {
             return refuse(request, response, OAuthProtocolException.malformed("duplicate_form_parameter"));
         }
         if (TOKEN.matches(request)
-                && OAuthGrantType.AUTHORIZATION_CODE.wireValue().equals(request.getParameter("grant_type"))
+                && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), request.getParameter("grant_type"))
                 && policy.effectiveState() == OAuthOperationalState.PAUSED) {
             return refuse(request, response, OAuthProtocolException.tokenPaused(OAuthGrantType.AUTHORIZATION_CODE));
         }
@@ -173,6 +181,23 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     private boolean refuse(HttpServletRequest request, HttpServletResponse response, Exception refusal) {
         errors.resolveException(request, response, null, refusal);
         return false;
+    }
+
+    /**
+     * A document written through a writer would be labelled with the container's default charset, which JSON does not
+     * take (RFC 8259 section 11) and which the key set filter of the framework does not set itself. The writer is
+     * therefore made over the stream, so the {@code Content-Type} stays as the filter set it.
+     */
+    private static final class WithoutCharset extends HttpServletResponseWrapper {
+
+        private WithoutCharset(HttpServletResponse response) {
+            super(response);
+        }
+
+        @Override
+        public PrintWriter getWriter() throws IOException {
+            return new PrintWriter(new OutputStreamWriter(getOutputStream(), StandardCharsets.UTF_8));
+        }
     }
 
     private static RequestMatcher get(String pattern) {

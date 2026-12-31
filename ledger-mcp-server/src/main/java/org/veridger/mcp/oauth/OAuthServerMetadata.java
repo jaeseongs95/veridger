@@ -15,8 +15,8 @@ import org.veridger.domain.rule.OAuthResponseType;
 
 /**
  * The authorization server metadata (RFC 8414) of this server, in place of what the framework would advertise: it names
- * grants and methods that this server does not have, and the authorization endpoint of this server is of another origin,
- * the administration web.
+ * grants and methods that this server does not have, and the authorization endpoint of this server is of another
+ * origin, the administration web.
  */
 @NullMarked
 @RequiredArgsConstructor

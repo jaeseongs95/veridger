@@ -32,8 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The {@code authorization_code} and {@code refresh_token} grants of the token endpoint: the request, the exchange by
- * {@link OAuthTokenService}, and the answer. It has no transaction of its own: a refusal is thrown after the service has
- * committed, so that the revocation of a reused code or token stays.
+ * {@link OAuthTokenService}, and the answer. It has no transaction of its own: a refusal is thrown after the service
+ * has committed, so that the revocation of a reused code or token stays.
  */
 @NullMarked
 @RequiredArgsConstructor

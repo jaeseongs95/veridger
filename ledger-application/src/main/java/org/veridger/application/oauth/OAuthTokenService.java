@@ -150,8 +150,8 @@ public class OAuthTokenService {
     private final SecureRandom random;
 
     /**
-     * Whether the credentials are those of a live client. {@link #exchange} and {@link #revoke} check them again in their
-     * own transaction, so a client that was revoked in between gets nothing.
+     * Whether the credentials are those of a live client. {@link #exchange} and {@link #revoke} check them again in
+     * their own transaction, so a client that was revoked in between gets nothing.
      */
     @Transactional(readOnly = true)
     public ClientOutcome authenticate(@Nullable ClientCredentials credentials) {
@@ -279,8 +279,8 @@ public class OAuthTokenService {
     }
 
     /**
-     * Whether a token family can still authorize a caller now: {@link #liveFamilies} for one family. A blank or missing id is
-     * not live.
+     * Whether a token family can still authorize a caller now: {@link #liveFamilies} for one family. A blank or missing
+     * id is not live.
      */
     @Transactional(readOnly = true)
     public boolean isFamilyLive(@Nullable String familyId, Duration accessTokenTtl) {
@@ -288,11 +288,11 @@ public class OAuthTokenService {
     }
 
     /**
-     * Those of the token families that can still authorize a caller now: the family exists, is not revoked, the connection can
-     * still authenticate ({@link OAuthTokenFamily#isLiveAt(Instant, boolean, Duration)}: until its expiry with an unused
-     * refresh token, else until the last access token issued for it expires), and its client is not revoked. A read without
-     * row locks, for streams that were authenticated when they opened; however many families are asked, it takes one statement
-     * per chunk of the ids.
+     * Those of the token families that can still authorize a caller now: the family exists, is not revoked, the
+     * connection can still authenticate ({@link OAuthTokenFamily#isLiveAt(Instant, boolean, Duration)}: until its
+     * expiry with an unused refresh token, else until the last access token issued for it expires), and its client is
+     * not revoked. A read without row locks, for streams that were authenticated when they opened; however many
+     * families are asked, it takes one statement per chunk of the ids.
      */
     @Transactional(readOnly = true)
     public Set<String> liveFamilies(Collection<String> familyIds, Duration accessTokenTtl) {

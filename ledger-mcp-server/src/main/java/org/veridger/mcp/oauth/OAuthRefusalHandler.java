@@ -4,7 +4,6 @@ package org.veridger.mcp.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -30,11 +29,8 @@ final class OAuthRefusalHandler implements AuthenticationFailureHandler {
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException exception) {
-        String wireValue = ((OAuth2AuthenticationException) exception).getError().getErrorCode();
-        OAuthErrorCode code = Arrays.stream(OAuthErrorCode.values())
-                .filter(known -> known.wireValue().equals(wireValue))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Unknown OAuth error " + wireValue));
+        OAuthErrorCode code = OAuthErrorCode.fromWireValue(
+                ((OAuth2AuthenticationException) exception).getError().getErrorCode());
         // RFC 6749 section 5.2: a client that tried the Authorization header is answered with a challenge
         boolean challenge = code == OAuthErrorCode.INVALID_CLIENT
                 && StringUtils.hasText(request.getHeader(HttpHeaders.AUTHORIZATION));

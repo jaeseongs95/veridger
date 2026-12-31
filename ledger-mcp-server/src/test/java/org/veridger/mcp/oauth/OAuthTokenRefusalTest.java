@@ -13,6 +13,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -75,7 +76,9 @@ class OAuthTokenRefusalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6744")
     @Test
-    @DisplayName("OCV-25: invalid_client asks for Basic credentials from a client that sent an Authorization header of any scheme; another refusal and a client without the header get no challenge, on /oauth/token and /oauth/revoke alike; no form is invalid_request")
+    @DisplayName("OCV-25: invalid_client asks for Basic credentials from a client that sent an Authorization "
+            + "header of any scheme; another refusal and a client without the header get no challenge, on "
+            + "/oauth/token and /oauth/revoke alike; no form is invalid_request")
     void onlyABasicClientIsChallenged() throws Exception {
         try (OAuthEndpoints badClient = OAuthEndpoints.of(OAuthEndpoints.policy(),
                 refusing(OAuthProtocolError.INVALID_CLIENT));
@@ -103,7 +106,8 @@ class OAuthTokenRefusalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6745")
     @Test
-    @DisplayName("POST /oauth/token and /oauth/revoke reject any URL query string with invalid_request before calling the service")
+    @DisplayName("POST /oauth/token and /oauth/revoke reject any URL query string with invalid_request before "
+            + "calling the service")
     void queryStringParametersAreRefused() throws Exception {
         OAuthTokenService unused = mock(OAuthTokenService.class);
         try (OAuthEndpoints endpoints = OAuthEndpoints.of(OAuthEndpoints.policy(), unused)) {
@@ -128,7 +132,8 @@ class OAuthTokenRefusalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6746")
     @Test
-    @DisplayName("POST /oauth/token handles missing, blank, refresh_token, and unsupported grant_type values without leaking raw form strings")
+    @DisplayName("POST /oauth/token handles missing, blank, refresh_token, and unsupported grant_type values "
+            + "without leaking raw form strings")
     void tokenGrantTypeClassificationCoversMissingRefreshAndUnsupportedTypes() throws Exception {
         try (OAuthEndpoints missingGrant = OAuthEndpoints.of(OAuthEndpoints.policy(),
                 refusing(OAuthProtocolError.INVALID_REQUEST))) {
@@ -149,7 +154,8 @@ class OAuthTokenRefusalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6747")
     @Test
-    @DisplayName("PAUSED rejects authorization_code before calling OAuthTokenService while allowing refresh_token through")
+    @DisplayName("PAUSED rejects authorization_code before calling OAuthTokenService while allowing "
+            + "refresh_token through")
     void pausedRejectsAuthorizationCodeAndAllowsRefreshToken() throws Exception {
         OAuthEndpointPolicy pausedPolicy = OAuthEndpoints.policy();
         when(pausedPolicy.effectiveState()).thenReturn(OAuthOperationalState.PAUSED);
@@ -164,6 +170,22 @@ class OAuthTokenRefusalTest {
                 refusing(OAuthProtocolError.INVALID_GRANT))) {
             refused(pausedRefresh.post(TOKEN, formWithGrantType(OAuthGrantType.REFRESH_TOKEN.wireValue()), null),
                     OAuthErrorCode.INVALID_GRANT, false);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSG02")
+    @Test
+    @DisplayName("A failure of the database behind the token endpoint is the server error of the error advice, "
+            + "not an OAuth refusal")
+    void aDatabaseFailureIsNoRefusal() throws Exception {
+        OAuthTokenService broken = OAuthEndpoints.knowingEveryClient();
+        when(broken.exchange(any())).thenThrow(new DataAccessResourceFailureException("no connection"));
+
+        try (OAuthEndpoints endpoints = OAuthEndpoints.of(OAuthEndpoints.policy(), broken)) {
+            MockHttpServletResponse answer = endpoints.post(TOKEN, form(), null);
+
+            assertThat(answer.getStatus()).isEqualTo(500);
+            assertThat(answer.getContentAsString()).contains("INTERNAL_ERROR").doesNotContain("no connection");
         }
     }
 }
