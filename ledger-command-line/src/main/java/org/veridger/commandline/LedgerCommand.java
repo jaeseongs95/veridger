@@ -11,7 +11,7 @@ import org.springframework.shell.core.command.ExitStatus;
 
 /**
  * One command of the tool, a {@link Command} of Spring Shell; the program finds every implementation as a bean. Spring Shell's
- * parser ({@link LedgerCommandParser}), runner and executor run it, after {@link CliRunner} has refused what the tool refuses.
+ * parser ({@link LedgerCommandParser}) and executor run it, after {@link CliRunner} has refused what the tool refuses.
  */
 public interface LedgerCommand extends Command {
 

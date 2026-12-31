@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
-import org.springframework.shell.core.NonInteractiveShellRunner;
 import org.springframework.shell.core.command.CommandContext;
 import org.springframework.shell.core.command.DefaultCommandParser;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -25,6 +25,7 @@ import ch.qos.logback.core.read.ListAppender;
 
 /** A command line that Spring Shell parses and runs: what reaches the command, what comes back and what is logged. */
 @VeridgerKind("UNIT")
+@Isolated("raises the levels of the loggers of the JVM")
 class LedgerShellTest {
 
     private enum Name implements CommandName {
@@ -117,8 +118,7 @@ class LedgerShellTest {
     @DisplayName("no logger writes a value of the command line, also when the user turns every logger up by its name")
     void noLoggerWritesAValueOfTheLine() {
         Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
-        List<Logger> raised = List.of(root, (Logger) LoggerFactory.getLogger(DefaultCommandParser.class),
-                (Logger) LoggerFactory.getLogger(NonInteractiveShellRunner.class));
+        List<Logger> raised = List.of(root, (Logger) LoggerFactory.getLogger(DefaultCommandParser.class));
         List<Level> before = raised.stream().map(Logger::getLevel).toList();
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();

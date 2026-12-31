@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
+import java.util.concurrent.ForkJoinTask;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -225,25 +225,14 @@ public class TestsScanCommand implements LedgerCommand {
     /**
      * Reads and parses the Java files side by side, on the common pool of the JVM, which bounds all scans of a resident
      * program together; the other requests have threads of their own. The files come in the order of {@code paths}, and of
-     * several that cannot be read or parsed, the first of that order is told.
+     * several that cannot be read or parsed, the first of that order is told: each is joined in turn, which throws what its
+     * reading threw.
      */
     private List<JavaSourceFile> parseJava(CommandCall call, List<Path> paths, Path projectRoot) {
-        return paths.parallelStream()
-                .map(path -> attempt(() -> JavaSourceFile.parse(sources.text(call, path),
-                        SourceFiles.relativize(path, projectRoot))))
-                .toList().stream().map(Supplier::get).toList();
-    }
-
-    /** What {@code work} gave, or the refusal that it ended with, to be thrown where it is asked for. */
-    private static <T> Supplier<T> attempt(Supplier<T> work) {
-        try {
-            T done = work.get();
-            return () -> done;
-        } catch (RuntimeException refused) {
-            return () -> {
-                throw refused;
-            };
-        }
+        return paths.stream()
+                .map(path -> ForkJoinTask.adapt(() -> JavaSourceFile.parse(sources.text(call, path),
+                        SourceFiles.relativize(path, projectRoot))).fork())
+                .toList().stream().map(ForkJoinTask::join).toList();
     }
 
     /** Puts the tests of all languages together, so that a number on two tests is found whatever they are written in. */
