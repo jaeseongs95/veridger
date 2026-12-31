@@ -57,7 +57,8 @@ final class ServiceGrants {
         Path etc = host.apply(layout.etc());
         Path data = host.apply(layout.data());
         return List.of(
-                new Grant(lib.getParent(), Map.of(), false),
+                // Java resolves the real path of a folder by listing every folder above it, so the services have to list the home
+                both(lib.getParent(), Access.TRAVERSE),
                 both(lib, Access.READ_EXECUTE),
                 // the argument files, the extracted programs and their AOT caches: code, which a service never writes
                 both(lib.resolve("run"), Access.READ_EXECUTE),

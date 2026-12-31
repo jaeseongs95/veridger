@@ -183,7 +183,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         try {
             // the home first: a folder made below it takes what the home gives, and the file system propagates nothing by itself
             Files.createDirectories(home);
-            access.set(home, WindowsAccess.closed(system, administrators));
+            access.set(home, WindowsAccess.closedWith(system, administrators,
+                    ServiceGrants.entries(granted.getFirst(), services, true, true)));
             for (ServiceGrants.Grant folder : folders) {
                 Files.createDirectories(folder.folder());
                 access.set(folder.folder(), WindowsAccess.closedWith(system, administrators,

@@ -34,6 +34,7 @@ import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.files.AclAccess;
 import org.veridger.files.InstalledServices;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import org.veridger.servertool.support.RecordingHostAccounts;
@@ -353,6 +354,24 @@ class WindowsServiceAccessTest {
         assertThatThrownBy(change::run).isInstanceOf(IOException.class).hasMessageContaining(replaced.toString());
 
         assertThat(AclAccess.read(etc)).isEqualTo(before);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY06")
+    @Test
+    @DisplayName("what the services get on the home lets them resolve the real path of a folder below it, as they do at their start")
+    void theFoldersBelowTheHomeCanBeResolved() throws IOException {
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path data = Files.createDirectories(home.resolve("data"));
+        UserPrincipal self = Files.getOwner(tmp);
+        ServiceGrants.Grant ofTheHome = ServiceGrants.folders(host, separated).getFirst();
+        List<AclEntry> before = AclAccess.read(home);
+        // nothing on the home but what the table gives the services, which this account plays
+        AclAccess.set(home, ServiceGrants.entries(ofTheHome, Map.of(ServiceRole.MCP, self, ServiceRole.ADMIN, self), true, true));
+        try {
+            assertThat(data.toRealPath()).exists();
+        } finally {
+            AclAccess.set(home, before);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10697")
