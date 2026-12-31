@@ -3,6 +3,9 @@
 package org.veridger.system.purpose;
 
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -101,7 +104,21 @@ public record Ledger(InstalledProduct product, Owner owner, OAuthProgram cloud) 
      * end is none. The form says which permissions its page showed.
      */
     void edit(Session session, String project, List<String> scopes, String end) {
+        sync(grants(session), session, project, scopes, end);
+    }
+
+    /**
+     * Like {@link #edit}, with an end that lies {@code ahead} of the moment the form is sent, and answers that end: only the one
+     * request that sends the form has to arrive before it.
+     */
+    Instant editToEndIn(Session session, String project, List<String> scopes, Duration ahead) {
         JsonNode page = grants(session);
+        Instant end = Instant.now().plus(ahead).truncatedTo(ChronoUnit.SECONDS);
+        sync(page, session, project, scopes, end.toString());
+        return end;
+    }
+
+    private void sync(JsonNode page, Session session, String project, List<String> scopes, String end) {
         String shown = page.at("/sessionDetail/card/projects").valueStream().filter(one -> project.equals(one.path("project").asString()))
                 .map(one -> one.path("grantIds").asString()).findFirst().orElse("");
         List<Input> inputs = new ArrayList<>(List.of(new Input("author", session.author()), new Input("project", project),

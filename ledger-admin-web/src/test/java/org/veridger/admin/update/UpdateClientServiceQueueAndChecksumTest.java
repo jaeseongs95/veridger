@@ -23,6 +23,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,6 +31,7 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
@@ -40,6 +42,7 @@ import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.TestSshSignatures;
 import org.veridger.release.UpdateState;
+import org.veridger.testing.StubHttpClient;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -59,18 +62,19 @@ class UpdateClientServiceQueueAndChecksumTest {
         return TestChecksums.trusting(TEST_KEY);
     }
 
-    /** The build information of an installation of {@code version}. */
-    private static BuildProperties build(String version) {
-        Properties entries = new Properties();
-        entries.setProperty("version", version);
-        return new BuildProperties(entries);
-    }
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     /** The service on these settings, whose installed version is the configured one, staging on the calling thread. */
-    private static UpdateService service(LedgerAdminProperties properties, ReleaseClient releases, UpdateQueue queue) {
-        return new UpdateService(properties, () -> 12, releases, testVerifier(), queue, FIXED_CLOCK,
-                build(properties.update().currentVersion()), Runnable::run,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+    private UpdateService service(LedgerAdminProperties properties, ReleaseClient releases, UpdateQueue queue) {
+        return service(properties, releases, queue, Runnable::run);
+    }
+
+    /** The same service, staging on {@code executor}. */
+    private UpdateService service(LedgerAdminProperties properties, ReleaseClient releases, UpdateQueue queue,
+            Executor executor) {
+        return UpdateTestBeans.over(beans, properties, releases, queue, testVerifier(), FIXED_CLOCK,
+                UpdateTestBeans.build(properties.update().currentVersion()), executor);
     }
 
     private static LedgerAdminProperties props(boolean enabled, String apiBaseUrl, Path updateDir,
@@ -95,59 +99,56 @@ class UpdateClientServiceQueueAndChecksumTest {
         LedgerAdminProperties p = props(true, "http://127.0.0.1:8080", dir, "4.3.0", null);
 
         // Content-Length header exceeding 4 MiB is rejected before streaming
-        GitHubReleaseClient oversizedHeaderClient = ReleaseClients.client(p,
+        GitHubReleaseClient oversizedHeaderClient = UpdateTestBeans.releaseClient(beans, p,
                 new StubHttpClient(_ -> new StubHttpClient.Reply(
-                        Map.of("Content-Length", List.of(Long.toString(4L * 1024L * 1024L + 1L))), new byte[0])), MAPPER);
+                        Map.of("Content-Length", List.of(Long.toString(4L * 1024L * 1024L + 1L))), new byte[0])));
         assertThatThrownBy(oversizedHeaderClient::fetchLatest)
                 .isInstanceOf(IOException.class)
                 .hasStackTraceContaining("maximum allowed size");
 
         // Streamed body exceeding 4 MiB without Content-Length is rejected while streaming
-        GitHubReleaseClient oversizedStreamClient = ReleaseClients.client(p,
-                new StubHttpClient(_ -> StubHttpClient.Reply.ok(new byte[4 * 1024 * 1024 + 1])),
-                MAPPER);
+        GitHubReleaseClient oversizedStreamClient = UpdateTestBeans.releaseClient(beans, p,
+                new StubHttpClient(_ -> StubHttpClient.Reply.ok(new byte[4 * 1024 * 1024 + 1])));
         assertThatThrownBy(oversizedStreamClient::fetchLatest)
                 .isInstanceOf(IOException.class)
                 .hasStackTraceContaining("while streaming");
 
         // A transport failure keeps its cause
-        GitHubReleaseClient transportFailureClient = ReleaseClients.client(p,
-                failingHttpClient("connection reset"), MAPPER);
+        GitHubReleaseClient transportFailureClient = UpdateTestBeans.releaseClient(beans, p,
+                failingHttpClient("connection reset"));
         assertThatThrownBy(transportFailureClient::fetchLatest)
                 .isInstanceOfSatisfying(ReleaseDownloadException.class, failure ->
                         assertThat(failure.reason()).isEqualTo(ReleaseDownloadException.Reason.NETWORK_ERROR))
                 .hasRootCauseMessage("connection reset");
 
         // the JSON value null is no release
-        GitHubReleaseClient nullBodyClient = ReleaseClients.client(p,
-                releaseJson("null"), MAPPER);
+        GitHubReleaseClient nullBodyClient = UpdateTestBeans.releaseClient(beans, p,
+                releaseJson("null"));
         assertThatThrownBy(nullBodyClient::fetchLatest)
                 .isInstanceOf(IOException.class)
                 .hasStackTraceContaining("latest release response is empty");
 
         // Invalid SemVer tag
-        GitHubReleaseClient invalidTagClient = ReleaseClients.client(p,
+        GitHubReleaseClient invalidTagClient = UpdateTestBeans.releaseClient(beans, p,
                 releaseJson(
                         "{\"tag_name\":\"nightly-build\",\"html_url\":\"\",\"body\":\"\",\"draft\":false,"
-                                + "\"prerelease\":false,\"assets\":[]}"),
-                MAPPER);
+                                + "\"prerelease\":false,\"assets\":[]}"));
         assertThatThrownBy(invalidTagClient::fetchLatest)
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("valid SemVer");
 
         // Null assets list, null html_url, and blank body
-        GitHubReleaseClient nullAssetsClient = ReleaseClients.client(p,
+        GitHubReleaseClient nullAssetsClient = UpdateTestBeans.releaseClient(beans, p,
                 releaseJson(
                         "{\"tag_name\":\"v4.3.2\",\"html_url\":null,\"body\":\"   "
-                                + "\",\"draft\":false,\"prerelease\":false,\"assets\":null}"),
-                MAPPER);
+                                + "\",\"draft\":false,\"prerelease\":false,\"assets\":null}"));
         ReleaseInfo nullAssetsInfo = nullAssetsClient.fetchLatest();
         assertThat(nullAssetsInfo.assets()).isEmpty();
         assertThat(nullAssetsInfo.htmlUrl()).isEmpty();
 
         // Mixed asset entries (null entry, null name, null download URL, valid entry) and a page address over HTTP; the text
         // of the release names a schema version, which is not read
-        GitHubReleaseClient mixedAssetsClient = ReleaseClients.client(p,
+        GitHubReleaseClient mixedAssetsClient = UpdateTestBeans.releaseClient(beans, p,
                 releaseJson("""
                         {
                           "tag_name": "v4.3.2",
@@ -162,7 +163,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                             {"name": "ledger-cli.jar", "browser_download_url": "http://127.0.0.1/ledger-cli.jar", "size": 42}
                           ]
                         }
-                        """), MAPPER);
+                        """));
         ReleaseInfo mixedInfo = mixedAssetsClient.fetchLatest();
         assertThat(mixedInfo.htmlUrl()).isEqualTo("http://127.0.0.1/releases/v4.3.2");
         assertThat(mixedInfo.assets()).singleElement().satisfies(asset -> {
@@ -171,11 +172,10 @@ class UpdateClientServiceQueueAndChecksumTest {
         });
 
         // A page address with userinfo is sanitized to an empty string
-        GitHubReleaseClient userInfoHtmlUrlClient = ReleaseClients.client(p,
+        GitHubReleaseClient userInfoHtmlUrlClient = UpdateTestBeans.releaseClient(beans, p,
                 releaseJson(
                         "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,"
-                                + "\"prerelease\":false,\"assets\":[]}"),
-                MAPPER);
+                                + "\"prerelease\":false,\"assets\":[]}"));
         assertThat(userInfoHtmlUrlClient.fetchLatest().htmlUrl()).isEmpty();
     }
 
@@ -197,13 +197,13 @@ class UpdateClientServiceQueueAndChecksumTest {
     @DisplayName("A release that lists a file name twice, also in another case, is refused instead of taking the last file")
     void aReleaseThatListsAFileTwiceIsRefused(@TempDir Path dir) {
         for (String second : List.of("ledger-cli.jar", "Ledger-CLI.jar")) {
-            GitHubReleaseClient client = ReleaseClients.client(props(true, "http://127.0.0.1:8080", dir, "4.3.0", null),
+            GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, props(true, "http://127.0.0.1:8080", dir, "4.3.0", null),
                     releaseJson("""
                             {"tag_name": "v4.3.2", "assets": [
                               {"name": "ledger-cli.jar", "browser_download_url": "http://127.0.0.1/1", "size": 1},
                               {"name": "%s", "browser_download_url": "http://127.0.0.1/2", "size": 1}
                             ], "draft": false, "prerelease": false}
-                            """.formatted(second)), MAPPER);
+                            """.formatted(second)));
             assertThatThrownBy(client::fetchLatest).as(second)
                     .isInstanceOf(IOException.class)
                     .hasMessage("latest release lists a file name twice");
@@ -217,31 +217,34 @@ class UpdateClientServiceQueueAndChecksumTest {
         byte[] payload = "downloaded-release-bytes".getBytes(StandardCharsets.UTF_8);
         StubHttpClient okClient = new StubHttpClient(_ -> StubHttpClient.Reply.ok(payload));
 
-        // API base URI without host covers null apiHost branch in constructor
+        // an API base without a host never reaches the client: the binding of the settings refuses it
         LedgerAdminProperties noHostProps = props(true, "http:", dir, "4.3.0", null);
-        GitHubReleaseClient noHostClient = ReleaseClients.client(noHostProps, okClient, MAPPER);
+        assertThatThrownBy(() -> UpdateTestBeans.releaseClient(beans, noHostProps, okClient))
+                .hasStackTraceContaining("ledger.admin.update.api-base-url must be an http or https URL with a host");
+        GitHubReleaseClient plainClient = UpdateTestBeans.releaseClient(beans,
+                props(true, "http://127.0.0.1:8080", dir, "4.3.0", null), okClient);
 
         // a relative URI and a hostless absolute URI
-        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("/relative"), 128))
+        assertThatThrownBy(() -> plainClient.downloadBytes(URI.create("/relative"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("absolute");
-        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("http:/no-host"), 128))
+        assertThatThrownBy(() -> plainClient.downloadBytes(URI.create("http:/no-host"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("allowlist");
 
         // HTTP API base permits HTTPS downloads too and writes to file via downloadToFile
         Path downloadedFile = dir.resolve("downloaded.jar");
-        noHostClient.downloadToFile(URI.create("https://127.0.0.1/file.jar"), downloadedFile, 128);
+        plainClient.downloadToFile(URI.create("https://127.0.0.1/file.jar"), downloadedFile, 128);
         assertThat(downloadedFile).hasBinaryContent(payload);
 
         // HTTPS API base allows default port (-1) and explicit 443, and names a transport failure
         LedgerAdminProperties httpsProps = props(true, "https://api.github.com", dir, "4.3.0", null);
-        GitHubReleaseClient httpsClient = ReleaseClients.client(httpsProps, okClient, MAPPER);
+        GitHubReleaseClient httpsClient = UpdateTestBeans.releaseClient(beans, httpsProps, okClient);
         assertThat(httpsClient.downloadBytes(URI.create("https://api.github.com/asset.jar"), 128)).isEqualTo(payload);
         assertThat(httpsClient.downloadBytes(URI.create("https://api.github.com:443/asset.jar"), 128)).isEqualTo(payload);
 
-        GitHubReleaseClient failingDownloadClient = ReleaseClients.client(httpsProps,
-                failingHttpClient("read timed out"), MAPPER);
+        GitHubReleaseClient failingDownloadClient = UpdateTestBeans.releaseClient(beans, httpsProps,
+                failingHttpClient("read timed out"));
         assertThatThrownBy(() -> failingDownloadClient.downloadBytes(URI.create("https://api.github.com/asset.jar"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("failed to download release asset");
@@ -253,17 +256,15 @@ class UpdateClientServiceQueueAndChecksumTest {
     void updateServiceInstalledVersionComesFromTheBuild(@TempDir Path dir) {
         LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);
         ReleaseInfo release = new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", List.of());
-        UpdateService fromBuild = new UpdateService(p, () -> 12, new StubReleaseClient(release, Map.of()),
-                new ChecksumVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK, build("4.4.0"),
-                Runnable::run,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService fromBuild = UpdateTestBeans.over(beans, p, new StubReleaseClient(release, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir), null, FIXED_CLOCK, UpdateTestBeans.build("4.4.0"),
+                Runnable::run);
         assertThat(fromBuild.statusSnapshot().currentVersion()).isEqualTo("4.4.0");
         assertThat(fromBuild.inspect().availability()).isEqualTo(UpdateService.Availability.UP_TO_DATE);
 
-        UpdateService unnamed = new UpdateService(p, () -> 12, new StubReleaseClient(release, Map.of()),
-                new ChecksumVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK,
-                new BuildProperties(new Properties()), Runnable::run,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService unnamed = UpdateTestBeans.over(beans, p, new StubReleaseClient(release, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir), null, FIXED_CLOCK,
+                new BuildProperties(new Properties()), Runnable::run);
         assertThat(unnamed.statusSnapshot().currentVersion()).isEqualTo("4.3.0");
         assertThat(unnamed.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
     }
@@ -358,7 +359,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         Path blockingSubdir = Files.createDirectory(dirtyTempDir.resolve("ledger-cli.jar"));
         Files.writeString(blockingSubdir.resolve("keep.txt"), "non-empty", StandardCharsets.UTF_8);
         UpdateService cleanupFailureService = service(enabledProps,
-                ReleaseClients.client(enabledProps, releaseFeed("", base, sums440("# veridger-required-schema V12")), MAPPER),
+                UpdateTestBeans.releaseClient(beans, enabledProps, releaseFeed("", base, sums440("# veridger-required-schema V12"))),
                 new StubUpdateQueue(UpdateStatus.idle(), dirtyTempDir));
         UpdateService.ApplyResult cleanupResult = cleanupFailureService.applyLatest(OWNER);
         assertThat(cleanupResult.accepted()).isFalse();
@@ -584,24 +585,24 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // the text asks for a schema far above the installed one; the signed manifest asks for the installed one
         RecordingQueue staged = new RecordingQueue(dir.resolve("staged"));
-        UpdateService highText = service(p, ReleaseClients.client(p,
-                releaseFeed("Schema-Version: V99", URI.create(dl), sums440("# veridger-required-schema V12")), MAPPER), staged);
+        UpdateService highText = service(p, UpdateTestBeans.releaseClient(beans, p,
+                releaseFeed("Schema-Version: V99", URI.create(dl), sums440("# veridger-required-schema V12"))), staged);
         assertThat(highText.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
         assertThat(highText.applyLatest(OWNER).accepted()).isTrue();
         assertThat(staged.staged).isTrue();
 
         // the text asks for an older schema; the signed manifest asks for a newer one
         RecordingQueue refused = new RecordingQueue(dir.resolve("refused"));
-        UpdateService lowText = service(p, ReleaseClients.client(p,
-                releaseFeed("Schema-Version: V11", URI.create(dl), sums440("# veridger-required-schema V13")), MAPPER), refused);
+        UpdateService lowText = service(p, UpdateTestBeans.releaseClient(beans, p,
+                releaseFeed("Schema-Version: V11", URI.create(dl), sums440("# veridger-required-schema V13"))), refused);
         assertThat(lowText.applyLatest(OWNER))
                 .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.schemaRequired", "4.4.0"));
         assertThat(refused.staged).isFalse();
 
         // the text names the installed schema; the signed manifest names none
         RecordingQueue unknown = new RecordingQueue(dir.resolve("unknown"));
-        UpdateService noLine = service(p, ReleaseClients.client(p,
-                releaseFeed("Schema-Version: V12", URI.create(dl), sums440(null)), MAPPER), unknown);
+        UpdateService noLine = service(p, UpdateTestBeans.releaseClient(beans, p,
+                releaseFeed("Schema-Version: V12", URI.create(dl), sums440(null))), unknown);
         assertThat(noLine.applyLatest(OWNER))
                 .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.schemaUnknown", "4.4.0"));
         assertThat(unknown.staged).isFalse();
@@ -711,9 +712,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         RecordingQueue throwing = new RecordingQueue(dir.resolve("a"));
         throwing.stageRuntime = new IllegalStateException("unexpected");
-        UpdateService unexpected = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), throwing, FIXED_CLOCK, build("4.3.0"), Runnable::run,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService unexpected = service(p, new StubReleaseClient(fullRelease440(base), downloads),
+                throwing);
         assertThat(unexpected.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(unexpected.statusSnapshot()).satisfies(snapshot -> {
             assertThat(snapshot.state()).isEqualTo("FAILED");
@@ -724,9 +724,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         Executor refusing = _ -> {
             throw new java.util.concurrent.RejectedExecutionException("no thread");
         };
-        UpdateService refused = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), refusing,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService refused = service(p, new StubReleaseClient(fullRelease440(base), downloads),
+                new RecordingQueue(dir.resolve("b")), refusing);
         assertThat(refused.startApplyLatest(OWNER))
                 .isEqualTo(new UpdateService.ApplyResult(false, "updates.error.internal", "4.4.0"));
         assertThat(refused.statusSnapshot().errorKey()).isEqualTo("updates.error.internal");
@@ -734,9 +733,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         Map<URI, byte[]> noJar = new java.util.HashMap<>(downloads);
         noJar.remove(base.resolve("ledger-admin-web.jar"));
-        UpdateService downloadFails = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), noJar),
-                testVerifier(), new RecordingQueue(dir.resolve("c")), FIXED_CLOCK, build("4.3.0"), Runnable::run,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService downloadFails = service(p, new StubReleaseClient(fullRelease440(base), noJar),
+                new RecordingQueue(dir.resolve("c")));
         assertThat(downloadFails.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(downloadFails.statusSnapshot().errorKey()).isEqualTo("updates.error.downloadFailed");
         assertThat(downloadFails.statusSnapshot().targetVersion()).isEqualTo("4.4.0");
@@ -763,9 +761,8 @@ class UpdateClientServiceQueueAndChecksumTest {
                 onceOnly.downloadToFile(url, target, maxBytes);
             }
         };
-        UpdateService feedFails = new UpdateService(p, () -> 12, feedGoesAway, testVerifier(),
-                new RecordingQueue(dir.resolve("d")), FIXED_CLOCK, build("4.3.0"), Runnable::run,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService feedFails = service(p, feedGoesAway,
+                new RecordingQueue(dir.resolve("d")));
         assertThat(feedFails.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(feedFails.statusSnapshot().errorKey()).isEqualTo("updates.error.checkFailed");
         assertThat(feedFails.statusSnapshot().targetVersion()).isEqualTo("4.4.0");
@@ -783,20 +780,18 @@ class UpdateClientServiceQueueAndChecksumTest {
         RecordingQueue throwing = new RecordingQueue(dir.resolve("a"));
         throwing.stageError = failure;
         AtomicReference<@Nullable Runnable> task = new AtomicReference<>();
-        UpdateService staging = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), throwing, FIXED_CLOCK, build("4.3.0"), task::set,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService staging = service(p, new StubReleaseClient(fullRelease440(base), downloads),
+                throwing, task::set);
         assertThat(staging.startApplyLatest(OWNER).accepted()).isTrue();
         assertThatThrownBy(() -> java.util.Objects.requireNonNull(task.get()).run()).isSameAs(failure);
         assertFailedInternally(staging);
         // the owner can try again
         assertThat(staging.startApplyLatest(OWNER).accepted()).isTrue();
 
-        UpdateService noThread = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), _ -> {
+        UpdateService noThread = service(p, new StubReleaseClient(fullRelease440(base), downloads),
+                new RecordingQueue(dir.resolve("b")), _ -> {
                     throw failure;
-                },
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+                });
         assertThatThrownBy(() -> noThread.startApplyLatest(OWNER)).isSameAs(failure);
         assertFailedInternally(noThread);
     }
@@ -814,17 +809,15 @@ class UpdateClientServiceQueueAndChecksumTest {
             throw failure;
         };
 
-        UpdateService staged = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
-                testVerifier(), new RecordingQueue(dir.resolve("a")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService staged = service(p, new StubReleaseClient(fullRelease440(base), downloads),
+                new RecordingQueue(dir.resolve("a")), failsAfterTheTask);
         assertThatThrownBy(() -> staged.startApplyLatest(OWNER)).isSameAs(failure);
         assertThat(staged.statusSnapshot().errorKey()).as("the staging went well").isEmpty();
 
         Map<URI, byte[]> noJar = new java.util.HashMap<>(downloads);
         noJar.remove(base.resolve("ledger-admin-web.jar"));
-        UpdateService notDownloaded = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), noJar),
-                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask,
-                ReleaseCacheConfiguration.latestRelease(FIXED_CLOCK));
+        UpdateService notDownloaded = service(p, new StubReleaseClient(fullRelease440(base), noJar),
+                new RecordingQueue(dir.resolve("b")), failsAfterTheTask);
         assertThatThrownBy(() -> notDownloaded.startApplyLatest(OWNER)).isSameAs(failure);
         assertThat(notDownloaded.statusSnapshot().errorKey()).isEqualTo("updates.error.downloadFailed");
     }
@@ -844,7 +837,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         byte[] payload = "jar-bytes".getBytes(StandardCharsets.UTF_8);
         StubHttpClient okClient = new StubHttpClient(_ -> StubHttpClient.Reply.ok(payload));
         LedgerAdminProperties p = props(true, "http://127.0.0.1:8080", dir, "4.3.0", null);
-        GitHubReleaseClient client = ReleaseClients.client(p, okClient, MAPPER);
+        GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, p, okClient);
         Path directoryTarget = Files.createDirectory(dir.resolve("not-a-file"));
         assertThatThrownBy(() -> client.downloadToFile(URI.create("http://127.0.0.1/file.jar"), directoryTarget, 128))
                 .isInstanceOf(TargetWriteException.class);

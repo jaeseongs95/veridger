@@ -10,18 +10,21 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import java.io.IOException;
 import java.time.Duration;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.web.client.RestClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.ResidentClient;
 import org.veridger.hookclient.Wire;
-import tools.jackson.databind.json.JsonMapper;
 
 /** {@link McpAddress} admits a request with a body by the memory that it needs, as the address of the hook calls does. */
 @VeridgerKind("UNIT")
@@ -30,13 +33,27 @@ class McpAddressBusyTest {
     private static final long MIB = 1024L * 1024L;
 
     private final CallMemory memory = CallMemory.ofHeap(4 * MIB, Duration.ZERO);
-    private final McpAddress address = address();
+    /** The address as a container assembles it: there is no REST client and no file tool, so it has none. */
+    private final AnnotationConfigApplicationContext context = context();
+    private final McpAddress address = context.getBean(McpAddress.class);
 
-    private McpAddress address() {
-        JsonMapper mapper = JsonMapper.builder().build();
-        StaticListableBeanFactory none = new StaticListableBeanFactory();
-        return new McpAddress(new ServerConnections(), new ServerCalls(none.getBeanProvider(RestClient.class), mapper),
-                new McpFailures(mapper), new FileToolList(mapper), none.getBeanProvider(FileTools.class), mapper, memory);
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(JacksonAutoConfiguration.class)
+    @Import({ McpAddress.class, ServerConnections.class, ServerCalls.class, McpFailures.class, FileToolList.class })
+    static class Address {
+    }
+
+    private AnnotationConfigApplicationContext context() {
+        AnnotationConfigApplicationContext made = new AnnotationConfigApplicationContext();
+        made.registerBean(CallMemory.class, () -> memory);
+        made.register(Address.class);
+        made.refresh();
+        return made;
+    }
+
+    @AfterEach
+    void closeTheContext() {
+        context.close();
     }
 
     private static MockHttpServletRequest request() {

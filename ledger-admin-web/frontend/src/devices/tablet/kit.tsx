@@ -46,11 +46,11 @@ function Rail({ openMenu }: { openMenu: () => void }) {
                 <Link
                   href={navHref(item, project)}
                   aria-current={item === current ? "page" : undefined}
-                  className="grid min-h-14 w-18 place-content-center justify-items-center gap-1 rounded-md text-center text-xs text-muted aria-[current]:bg-surface aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-[0_0_0_1px_var(--line)]"
+                  className="grid min-h-14 w-19 place-content-center justify-items-center gap-1 rounded-md text-center text-xs text-muted aria-[current]:bg-surface aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-[0_0_0_1px_var(--line)]"
                 >
                   <item.icon aria-hidden="true" className="size-5" />
                   {/* a long name takes a second line instead of losing its end */}
-                  <span className="line-clamp-2 max-w-17 break-words">{navLabel(item)}</span>
+                  <span className="line-clamp-2 max-w-19 break-words">{navLabel(item)}</span>
                 </Link>
               </li>
             ))}

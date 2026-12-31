@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.console.TestsController.RunResultsFilter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.read.Page;
@@ -16,10 +18,14 @@ import org.veridger.application.read.Page;
 @VeridgerKind("UNIT")
 class TestPagesBoundaryTest {
 
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5813")
     @Test
     void testPagesDetailFallbacksFlashKeysRedirectsAndControllerWaiverFailureCallback() {
-        TestPages testPages = new TestPages(new Links());
+        TestPages testPages = beans.open(givens -> {
+        }, ConsoleTestBeans.Tests.class).getBean(TestPages.class);
 
         // caseDetail: valid /tests?from vs invalid/missing from, non-String project, non-Page resultsPage.
         PageModel validCasePage = PageModel.of(Map.of("testsNavProject", "P1", "resultsPage",

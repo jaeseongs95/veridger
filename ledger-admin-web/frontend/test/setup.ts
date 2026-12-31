@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the browsers have and jsdom does not.
 import { configure } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { loadMessages } from "@/lib/i18n";
 import { closePage } from "./page";
 
 // waitFor and findBy give up after one second, which a slow runner can pass; this only tells how long a test waits for what
@@ -40,12 +41,26 @@ window.matchMedia ??= ((query: string) => ({
   removeEventListener() {},
 })) as unknown as typeof window.matchMedia;
 
+// Every test starts with the English texts, whichever language the test before it left or whether one ran at all.
+beforeEach(() => loadMessages("en"));
+
 // A dialog that the end of a test takes away gives the focus back two frames later (keepFocus); those frames run here, so that
 // they never move the focus of the next test.
 const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+// What a test may put in the place of a part of the browser; each test gets the browser as the file found it.
+const replaceable: [object, string][] = [[navigator, "clipboard"], [navigator, "credentials"], [window, "PublicKeyCredential"], [document, "referrer"]];
+const found = replaceable.map(([owner, name]) => Object.getOwnPropertyDescriptor(owner, name));
 afterEach(async () => {
+  // first: the frames below never come while the timers of a test are still fake
+  vi.useRealTimers();
   closePage();
   await twoFrames();
+  replaceable.forEach(([owner, name], index) => {
+    const before = found[index];
+    if (before) Object.defineProperty(owner, name, before);
+    else Reflect.deleteProperty(owner, name);
+  });
+  window.history.replaceState(null, "", "/");
 });
 
 // Enter in a field sends its form by the default button of the form: the first submit button whose form owner it is, also one

@@ -60,8 +60,8 @@ public final class CommandLines {
         words.add("--");
         words.addAll(operands);
         CommandRegistry registry = new CallRegistry(command, call);
-        String line = LedgerCommandParser.line(words.toArray(String[]::new));
-        return new CommandContext(new LedgerCommandParser(registry).parse(line), registry,
+        LedgerCommandParser parser = new LedgerCommandParser(registry, words.toArray(String[]::new));
+        return new CommandContext(parser.parse(""), registry,
                 new PrintWriter(Writer.nullWriter()), new InputReader() {
                 });
     }

@@ -27,8 +27,11 @@ public final class SharedSeeds {
     /** Created by the first call (the server has to run, so it is not created with the bean); calls at the same time wait for it. */
     private final SingletonSupplier<Created> created = SingletonSupplier.of(this::create);
 
-    SharedSeeds(ApplicationContext context) {
+    private final TestSql sql;
+
+    SharedSeeds(ApplicationContext context, TestSql sql) {
         this.context = context;
+        this.sql = sql;
     }
 
     /** The seed of the context. */
@@ -54,7 +57,7 @@ public final class SharedSeeds {
     }
 
     private Written written(String project) {
-        return context.getBean(TestSql.class).sql("""
+        return sql.sql("""
                         SELECT (SELECT COUNT(*) FROM history WHERE project_id = :project) AS history_rows,
                                (SELECT COUNT(*) FROM request_receipt
                                  WHERE author_id LIKE '%-' || :project OR author_id = :ungranted) AS receipts

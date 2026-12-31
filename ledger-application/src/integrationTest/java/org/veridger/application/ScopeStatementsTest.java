@@ -59,17 +59,19 @@ class ScopeStatementsTest {
             + "task that held it shows it as dropped")
     void aLostCaseIsNotReadOneOwnerAtATime(Scenario s) {
         TestRuns.enable(s, MILESTONE);
-        List<TestInput> suite = new ArrayList<>(TestRuns.tests(s, "a::1", "a::2", "a::3"));
+        List<TestInput> suite = new ArrayList<>(TestRuns.tests(s, "a::1", "a::2", "a::3", "a::4"));
         TestRuns.sync(s, MILESTONE, suite);
         List<String> tasks = new ArrayList<>(tasks(s, 8));
-        int few = disable(s, suite, 0);
+        // a milestone with a case that was lost before costs the reads of those records: both measured syncs start with one
+        disable(s, suite, 0);
+        int few = disable(s, suite, 1);
 
         tasks.addAll(tasks(s, 8));
-        int many = disable(s, suite, 1);
+        int many = disable(s, suite, 2);
 
         assertThat(many).isEqualTo(few);
-        String second = suite.get(1).caseIds().getFirst();
-        assertThat(tasks).allSatisfy(task -> assertThat(TestRuns.dropped(s, "TASK", task)).contains(second));
+        String last = suite.get(2).caseIds().getFirst();
+        assertThat(tasks).allSatisfy(task -> assertThat(TestRuns.dropped(s, "TASK", task)).contains(last));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10770")
@@ -82,7 +84,8 @@ class ScopeStatementsTest {
         s.ctx().jdbc().sql("UPDATE test_case_seq SET next_no = 9998 WHERE project_id = ? AND kind_code = 'UNIT'")
                 .param(s.projectId()).update();
         unmet.addAll(link(s, "UNIT", "u2", "u3", "u4"));
-        unmet.addAll(link(s, "INT", "i1", "i2"));
+        // a first page of the gaps is cases of this kind alone, before and after more cases are linked
+        unmet.addAll(link(s, "INT", "i1", "i2", "i3"));
         List<String> met = link(s, "UNIT", "passing");
         TestRuns.publish(s, MILESTONE, "PASS", "passing");
         int few = statementsOfFirstPage(s);
@@ -94,7 +97,7 @@ class ScopeStatementsTest {
         assertThat(tally.met()).isEqualTo(met.size());
 
         link(s, "UNIT", "u5", "u6", "u7", "u8", "u9", "u10");
-        link(s, "INT", "i3", "i4", "i5", "i6");
+        link(s, "INT", "i4", "i5", "i6", "i7");
         assertThat(statementsOfFirstPage(s)).isEqualTo(few);
     }
 
@@ -135,7 +138,7 @@ class ScopeStatementsTest {
     private static List<String> tasks(Scenario s, int count) {
         List<String> tasks = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+            String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                     Fields.of(s.taskFields("task " + i)), Scenario.REASON, MILESTONE)).id();
             s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                     List.of(TestRuns.rule(s, "task", task, null, "KIND", "UNIT")));

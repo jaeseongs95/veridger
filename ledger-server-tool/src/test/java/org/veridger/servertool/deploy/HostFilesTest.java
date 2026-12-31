@@ -32,7 +32,7 @@ class HostFilesTest {
     @TempDir
     Path tmp;
 
-    private final HostFiles host = new HostFiles(new DeployFiles());
+    private final HostFiles host = DeployTestBeans.hostFiles();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6307")
     @Test

@@ -175,7 +175,8 @@ class TestRepositoriesBoundaryTest {
             assertThat(r.durationMs()).isNull();
         });
         assertThat(runs.tally(runLocal).flaky()).isEqualTo(1);
-        assertThat(runs.unfinishedBefore(T0.plusSeconds(50), 10)).extracting(TestRunRepository.Run::id)
+        // the unfinished runs of every project of the shared database
+        assertThat(runs.unfinishedBefore(T0.plusSeconds(50), Integer.MAX_VALUE)).extracting(TestRunRepository.Run::id)
                 .contains(runFailed, runOpen);
         assertThat(runs.countedStates(pid, msId)).containsKeys(c1, c2);
         assertThat(runs.countedStatesAmong(pid, msId, List.of(c1, c2))).containsKeys(c1, c2);

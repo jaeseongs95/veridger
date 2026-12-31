@@ -29,6 +29,7 @@ import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.ServiceAccounts;
+import org.veridger.application.support.TestBeans;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.BroadAccess;
@@ -64,7 +65,7 @@ class AttachmentKeysCreateTest {
         AttachmentProperties properties = new AttachmentProperties(storage, folder, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of(selectable));
-        return new AttachmentKeys(properties, new PrivateFiles(ServiceAccounts.DEFAULT), random, places);
+        return TestBeans.assemble(AttachmentKeys.class, List.of(properties, ServiceAccounts.DEFAULT, random, places));
     }
 
     private static boolean isInTheKeyFolder(Path path) {

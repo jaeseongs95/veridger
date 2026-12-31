@@ -13,7 +13,6 @@ import { useFew } from "@/ui/more";
 import { Badge } from "@/ui/status";
 import { Code } from "@/ui/text";
 import type { Opened } from "./rule-dialog";
-import { PhoneTitle } from "./text";
 import type { Rule, Space, WorkProps } from "./types";
 
 /** What the server narrows the rules by, shared by the filters and the list that they emptied. */
@@ -148,7 +147,7 @@ export function RuleList({
           { key: "version", header: t("rules.field.version"), desktopOnly: true, cell: (rule) => `v${rule.verNo}` },
         ]}
         item={(rule) => ({
-          title: <PhoneTitle>{title(rule)}</PhoneTitle>,
+          title: title(rule),
           subtitle: rule.ruleId,
           facts: [label("ruleLevel", rule.level), phases(rule), label("ruleRole", rule.role)],
         })}

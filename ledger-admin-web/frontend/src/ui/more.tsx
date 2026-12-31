@@ -114,7 +114,7 @@ export function TextBox({ label, children }: { label: string; children: ReactNod
  * A text that shows its beginning when it is long. What gets the focus inside, such as a link, opens it. Opened, it is read with the
  * page: a box that scrolls inside a page or a popup that scrolls makes two scrollbars for one text.
  */
-export function LongText({ children }: { children: ReactNode }) {
+export function LongText({ children, few }: { children: ReactNode; few?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
@@ -133,12 +133,14 @@ export function LongText({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, []);
   const cut = long && !open;
+  // what holds it may give an opened text more room
   return (
-    <div>
+    <div data-whole={(long && open) || undefined}>
       <div
         ref={box}
         onFocusCapture={() => cut && setOpen(true)}
-        className={cx("[--room:22]", cut && "max-h-[22rem] overflow-hidden mask-b-from-75%")}
+        // a few lines in a cell of a list, a page of them elsewhere
+        className={cx(few ? "[--room:4]" : "[--room:22]", cut && (few ? "max-h-[4rem]" : "max-h-[22rem]"), cut && "overflow-hidden mask-b-from-75%")}
       >
         <div>{children}</div>
       </div>

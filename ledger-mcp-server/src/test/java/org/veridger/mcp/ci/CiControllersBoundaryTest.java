@@ -18,20 +18,25 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.veridger.application.ci.CiAuthService;
@@ -84,10 +89,46 @@ class CiControllersBoundaryTest {
             "repo:acme/app", "refs/heads/main", "abc", true);
     private static final String LOGIN = "ci-oidc";
 
-    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
-        ObjectProvider<T> provider = mock();
-        when(provider.getIfAvailable()).thenReturn(value);
-        return provider;
+    private final List<AnnotationConfigApplicationContext> opened = new ArrayList<>();
+
+    @AfterEach
+    void close() {
+        opened.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /**
+     * The CI API as a container puts it together: a part that is not given is missing, as in a server with that part off.
+     *
+     * @param tickets whether the server issues upload tickets
+     */
+    private CiTestsController ciTests(CiAuthService ciAuth, TestSyncService syncService,
+            @Nullable TestIngestService ingestService, @Nullable TestManifestService manifestService, boolean tickets,
+            @Nullable AttachmentTransferProperties transfer) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        opened.add(context);
+        // a registration reads the condition of its class at once: the attachments are on before the first one
+        context.getEnvironment().getPropertySources()
+                .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
+        context.registerBean(CiAuthService.class, () -> ciAuth);
+        context.registerBean(TestSyncService.class, () -> syncService);
+        context.registerBean(Clock.class, () -> FIXED_CLOCK);
+        if (ingestService != null) {
+            context.registerBean(TestIngestService.class, () -> ingestService);
+        }
+        if (manifestService != null) {
+            context.registerBean(TestManifestService.class, () -> manifestService);
+        }
+        if (tickets) {
+            context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
+            context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
+            context.register(TestIngestTickets.class);
+        }
+        if (transfer != null) {
+            context.registerBean(AttachmentTransferProperties.class, () -> transfer);
+        }
+        context.register(CiTestsController.class);
+        context.refresh();
+        return context.getBean(CiTestsController.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6660")
@@ -144,17 +185,13 @@ class CiControllersBoundaryTest {
         TestSyncService syncService = mock(TestSyncService.class);
         TestIngestService ingestService = mock(TestIngestService.class);
         TestManifestService manifestService = mock(TestManifestService.class);
-        TestIngestTickets ticketIssuer = new TestIngestTickets(FIXED_CLOCK, JsonMapper.builder().build(),
-                new SecureRandom());
         AttachmentTransferProperties transferProps = new AttachmentTransferProperties("https://mcp.example", false);
 
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
         when(ciAuth.authenticateBearer(null)).thenReturn(Optional.empty());
 
-        CiTestsController full = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
-                providerOf(manifestService), providerOf(ticketIssuer), providerOf(transferProps), FIXED_CLOCK);
-        CiTestsController noIngest = new CiTestsController(ciAuth, syncService, providerOf(null),
-                providerOf(null), providerOf(null), providerOf(null), FIXED_CLOCK);
+        CiTestsController full = ciTests(ciAuth, syncService, ingestService, manifestService, true, transferProps);
+        CiTestsController noIngest = ciTests(ciAuth, syncService, null, null, false, null);
 
         // Unauthenticated rejected
         assertThatThrownBy(() -> full.ingest(null, null))
@@ -182,8 +219,7 @@ class CiControllersBoundaryTest {
         assertThat(manifestBody.chunkBytes()).isEqualTo(AttachmentProperties.CHUNK_BYTES);
 
         // Ingest results with transferProps=null (open ticket, null transferUrl), plus closed/expired/no-issuer variants
-        CiTestsController openNoTransfer = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
-                providerOf(manifestService), providerOf(ticketIssuer), providerOf(null), FIXED_CLOCK);
+        CiTestsController openNoTransfer = ciTests(ciAuth, syncService, ingestService, manifestService, true, null);
         TestResultsResult resStaged = new TestResultsResult(WriteStatus.COMMITTED, "DEMO", "ms_1", "run_1", "rk",
                 false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), LOGIN, "STAGED", openUpload);
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(resStaged);
@@ -280,8 +316,7 @@ class CiControllersBoundaryTest {
         TestManifestService manifestService = mock(TestManifestService.class);
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
 
-        CiTestsController controller = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
-                providerOf(manifestService), providerOf(null), providerOf(null), FIXED_CLOCK);
+        CiTestsController controller = ciTests(ciAuth, syncService, ingestService, manifestService, false, null);
 
         ResultItem validResult = new ResultItem("c1", "PASS", false, 1, 12L, "ok", null);
         TestItem validTest = new TestItem("k1", "UNIT", List.of(), "junit", "T.java", false);
@@ -373,8 +408,8 @@ class CiControllersBoundaryTest {
         CiAuthService ciAuth = mock(CiAuthService.class);
         TestSyncService syncService = mock(TestSyncService.class);
         when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
-        CiTestsController controller = new CiTestsController(ciAuth, syncService, providerOf(mock(TestIngestService.class)),
-                providerOf(mock(TestManifestService.class)), providerOf(null), providerOf(null), FIXED_CLOCK);
+        CiTestsController controller = ciTests(ciAuth, syncService, mock(TestIngestService.class),
+                mock(TestManifestService.class), false, null);
         Upload upload = new Upload("ing_9", 10L, "a".repeat(64), "MANIFEST_NDJSON", 0L, TestIngestState.STAGED.name(),
                 NOW.plusSeconds(60));
         org.mockito.ArgumentCaptor<org.veridger.application.write.TestSyncCommand> staged = org.mockito.ArgumentCaptor

@@ -21,12 +21,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.hook.keys.HostKey;
+import org.veridger.hook.keys.HostKeyStore;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -46,7 +48,15 @@ class CallAttestationsTest {
     }
 
     private static CallAttestations attestations(Path keys, Clock clock) {
-        return new CallAttestations(HookContext.bean(JsonCodec.class), clock, TestStores.open(keys));
+        HostKeyStore store = TestStores.open(keys);
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(JsonCodec.class, () -> HookContext.bean(JsonCodec.class));
+            context.registerBean(Clock.class, () -> clock);
+            context.registerBean(HostKeyStore.class, () -> store);
+            context.registerBean(CallAttestations.class);
+            context.refresh();
+            return context.getBean(CallAttestations.class);
+        }
     }
 
     /** The signature for artifact_begin of {@code begin}, made ten minutes after the program took the call. */

@@ -6,14 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.time.Duration;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.client.ClientCommands;
 import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.Wire;
 
@@ -24,8 +24,22 @@ class CommandControllerTest {
     private static final long MIB = 1024L * 1024L;
 
     private final CallMemory memory = CallMemory.ofHeap(4 * MIB, Duration.ZERO);
-    private final CommandController controller =
-            new CommandController(new StaticListableBeanFactory().getBeanProvider(ClientCommands.class), memory);
+    /** Open until the test ends: the controller asks it for the commands when a request comes. */
+    private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+    private final CommandController controller = controller();
+
+    /** The controller as a container assembles it: there are no commands, so it has none. */
+    private CommandController controller() {
+        context.registerBean(CallMemory.class, () -> memory);
+        context.registerBean(CommandController.class);
+        context.refresh();
+        return context.getBean(CommandController.class);
+    }
+
+    @AfterEach
+    void closeTheContext() {
+        context.close();
+    }
 
     /** A request that declares this length and has three bytes that are no command. */
     private static MockHttpServletRequest request(int declared) {

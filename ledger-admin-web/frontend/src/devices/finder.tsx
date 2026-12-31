@@ -4,7 +4,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
 import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { stateLabel, label } from "@/lib/labels";
@@ -116,7 +116,8 @@ function Results({ onClose }: { onClose: () => void }) {
   const { touch } = useKit();
   const { groups, project } = useNav();
   const [typed, setTyped] = useState("");
-  const text = useDeferredValue(typed.trim());
+  // the list follows the words at once: the first answer is chosen for Enter only where no older list stood under the new words
+  const text = typed.trim();
   const [found, retry] = useRecords(text, project);
   const input = useRef<HTMLInputElement>(null);
   const pages: Target[] = groups

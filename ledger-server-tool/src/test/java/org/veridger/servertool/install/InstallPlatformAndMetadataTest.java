@@ -13,6 +13,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.BindException;
 import java.net.InetAddress;
@@ -36,8 +37,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -51,6 +56,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
@@ -520,6 +526,26 @@ class InstallPlatformAndMetadataTest {
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme timed out");
         assertThatThrownBy(() -> silent.queryRunningServices(plan))
                 .isInstanceOf(IOException.class).hasMessage("sc.exe query acme names no state of the service");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8836")
+    @Test
+    @DisplayName("the installer stops the two Windows services side by side, and starts them side by side")
+    void stopsAndStartsWindowsServicesSideBySide() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        createFile(plan.lib().resolve("acme.exe"), "wrapper");
+        createFile(plan.lib().resolve("acme-admin.exe"), "wrapper");
+        CountDownLatch stops = new CountDownLatch(2);
+
+        windowsPlatform(spec -> {
+            if (spec.arguments().contains("query")) {
+                return ok("        STATE : 4  RUNNING\r\n");
+            }
+            stops.countDown();
+            return stops.await(1, TimeUnit.MINUTES) ? ok("") : failed(1);
+        }).stopServices(plan);
+
+        assertThat(stops.getCount()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7503")
@@ -1305,14 +1331,19 @@ class InstallPlatformAndMetadataTest {
     /** The command on a host whose tools all succeed and whose standard input is empty. */
     private static InstallCommand installCommand() {
         RecordingOutput output = new RecordingOutput();
-        return new InstallCommand(
-                PACKAGED_DEFAULTS,
-                new InstallPrompts(output, () -> new ByteArrayInputStream(new byte[0]), () -> false),
+        Function<InstallPlatform.Kind, InstallWorkflow> workflows =
                 kind -> {
                     SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of(), NO_ACCESS);
                     return new InstallWorkflow(platform, stepRunner(_ -> ok(""), platform), output, InstallBackup::capture,
                             InstallFiles::readManifestVersion, new AttachmentKeyRelocation());
-                });
+                };
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(InstallPrompts.class, output,
+                    (Supplier<InputStream>) () -> new ByteArrayInputStream(new byte[0]), (BooleanSupplier) () -> false);
+            context.registerBean(InstallCommand.class, PACKAGED_DEFAULTS, workflows);
+            context.refresh();
+            return context.getBean(InstallCommand.class);
+        }
     }
 
     /** The steps of an installation that asks for no secret and checks no health. */
@@ -1384,14 +1415,11 @@ class InstallPlatformAndMetadataTest {
     void refusesAPortThatIsInUse() throws IOException {
         HostCommands commands = _ -> ok("");
         SystemInstallStepRunner runner = stepRunner(commands, linuxPlatform(commands));
-        InstallPlan plan;
-        try (ServerSocket holder = listenBelowTheEphemeralPorts()) {
-            int held = holder.getLocalPort();
-            int free;
-            try (ServerSocket released = listenBelowTheEphemeralPorts()) {
-                free = released.getLocalPort();
-            }
-            plan = InstallOptions.buildPlan(new InstallOptions(
+        try (ServerSocket heldClaim = claimPortBelowTheEphemeralPorts();
+                ServerSocket freeClaim = claimPortBelowTheEphemeralPorts()) {
+            int held = heldClaim.getLocalPort() - 1;
+            int free = freeClaim.getLocalPort() - 1;
+            InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
                     "acme", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
                     Files.createDirectories(tempDir.resolve("jars")), null, createFile(tempDir.resolve("pg.jar"), "drv"),
                     "org.postgresql.Driver", "ledger_owner", "ledger_app",
@@ -1399,22 +1427,37 @@ class InstallPlatformAndMetadataTest {
                     null, "jaeseongs95/veridger", null, null, null,
                     Files.createDirectories(tempDir.resolve("root")), false, true));
 
-            assertThatThrownBy(() -> runner.requireFreePorts(plan)).isInstanceOf(IOException.class)
-                    .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
+            try (ServerSocket _ = listen(held)) {
+                assertThatThrownBy(() -> runner.requireFreePorts(plan)).isInstanceOf(IOException.class)
+                        .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
+            }
+            assertThatCode(() -> runner.requireFreePorts(plan)).doesNotThrowAnyException();
         }
-        assertThatCode(() -> runner.requireFreePorts(plan)).doesNotThrowAnyException();
     }
 
-    /** Listens on a port that no other program gets from the system while this test needs it to be free again. */
-    private static ServerSocket listenBelowTheEphemeralPorts() throws IOException {
-        int port = 20_000;
-        while (true) {
+    /**
+     * Claims a port that no other program gets from the system and no other test chooses: the claim is the port after it, bound until
+     * the caller closes it, the same way as the ports of the system tests are claimed. The claimed port is free at the time.
+     */
+    private static ServerSocket claimPortBelowTheEphemeralPorts() throws IOException {
+        for (int port = 20_000; port < 32_000; port += 2) {
+            ServerSocket claim;
             try {
-                return new ServerSocket(port, 1, InetAddress.getLoopbackAddress());
+                claim = listen(port + 1);
             } catch (BindException taken) {
-                port++;
+                continue;
+            }
+            try (ServerSocket _ = listen(port)) {
+                return claim;
+            } catch (BindException taken) {
+                claim.close();
             }
         }
+        throw new IOException("no port of the loopback address is free below 32000");
+    }
+
+    private static ServerSocket listen(int port) throws IOException {
+        return new ServerSocket(port, 1, InetAddress.getLoopbackAddress());
     }
 
     /** The waits of the product, none of them waited. */

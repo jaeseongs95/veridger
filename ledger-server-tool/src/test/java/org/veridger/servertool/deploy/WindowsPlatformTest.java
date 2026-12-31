@@ -100,7 +100,7 @@ class WindowsPlatformTest {
     void setUp() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(Map.of(), Map.of(), Map.of(WellKnownAccount.SYSTEM, SYSTEM,
                 WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS, WellKnownAccount.SERVICE, SERVICE));
-        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles(), output, messages);
+        platform = DeployTestBeans.windows(accounts, _ -> INSTALLER, access, host, output, messages);
         home = tmp.resolve("C/ProgramData/veridger");
         secrets = home.resolve("etc/secrets");
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
@@ -414,8 +414,7 @@ class WindowsPlatformTest {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp, "NT SERVICE\\veridger-admin", admin), Map.of(),
                 Map.of(WellKnownAccount.SYSTEM, SYSTEM, WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS));
-        WindowsPlatform separated = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles(), output,
-                messages);
+        WindowsPlatform separated = DeployTestBeans.windows(accounts, _ -> INSTALLER, access, host, output, messages);
 
         Map<Path, List<AclEntry>> written = new HashMap<>();
         doAnswer(call -> {

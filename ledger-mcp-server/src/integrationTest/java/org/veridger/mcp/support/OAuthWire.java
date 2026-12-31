@@ -8,9 +8,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -22,6 +19,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import org.veridger.testing.TestHttp;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,8 +40,7 @@ public final class OAuthWire {
     public record Answer(int status, Map<String, String> headers, String body) {
     }
 
-    private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(TIMEOUT).build();
+    private final TestHttp client = new TestHttp(TIMEOUT);
     private final JsonMapper json;
     private final String base;
 
@@ -130,40 +127,37 @@ public final class OAuthWire {
     }
 
     public CompletableFuture<Answer> postAsync(String path, Map<String, String> fields) {
-        return client.sendAsync(request("POST", path, FORM, body(form(fields))), HttpResponse.BodyHandlers.ofString())
-                .thenApply(OAuthWire::answer);
+        return client.sendAsync(request("POST", path, FORM, form(fields))).thenApply(OAuthWire::answer);
     }
 
     public Answer send(String method, String path, @Nullable String contentType, @Nullable String body,
             String... headers) {
-        return send(request(method, path, contentType, body(body), headers));
+        return send(request(method, path, contentType, body, headers));
     }
 
-    /** The body with {@code Transfer-Encoding: chunked}: a publisher of unknown length. */
+    /** The body with {@code Transfer-Encoding: chunked}. */
     public Answer sendChunked(String path, String contentType, String body) {
-        return send(request("POST", path, contentType, HttpRequest.BodyPublishers.fromPublisher(body(body))));
+        return send(request("POST", path, contentType, null).chunkedBody(body));
     }
 
-    private static HttpRequest.BodyPublisher body(@Nullable String body) {
-        return body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body);
-    }
-
-    private HttpRequest request(String method, String path, @Nullable String contentType,
-            HttpRequest.BodyPublisher body, String... headers) {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT)
-                .method(method, body);
+    private TestHttp.Request request(String method, String path, @Nullable String contentType, @Nullable String body,
+            String... headers) {
+        TestHttp.Request request = TestHttp.Request.of(method, URI.create(base + path));
+        if (body != null) {
+            request = request.body(body);
+        }
         if (contentType != null) {
-            request.header("Content-Type", contentType);
+            request = request.header("Content-Type", contentType);
         }
         for (int i = 0; i < headers.length; i += 2) {
-            request.header(headers[i], headers[i + 1]);
+            request = request.header(headers[i], headers[i + 1]);
         }
-        return request.build();
+        return request;
     }
 
-    private Answer send(HttpRequest request) {
+    private Answer send(TestHttp.Request request) {
         try {
-            return answer(client.send(request, HttpResponse.BodyHandlers.ofString()));
+            return answer(client.send(request));
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         } catch (InterruptedException failure) {
@@ -172,7 +166,7 @@ public final class OAuthWire {
         }
     }
 
-    private static Answer answer(HttpResponse<String> response) {
+    private static Answer answer(TestHttp.Reply response) {
         Map<String, String> headers = new TreeMap<>();
         response.headers().map().forEach((name, values) -> {
             String header = name.toLowerCase(Locale.ROOT);
@@ -180,6 +174,6 @@ public final class OAuthWire {
                 headers.put(header, String.join(", ", List.copyOf(values)));
             }
         });
-        return new Answer(response.statusCode(), headers, response.body());
+        return new Answer(response.status(), headers, response.text());
     }
 }

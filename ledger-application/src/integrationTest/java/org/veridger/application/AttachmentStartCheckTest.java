@@ -58,18 +58,22 @@ class AttachmentStartCheckTest {
         Path keyFile = properties.keyDirectory().resolve(keyA);
         byte[] keyBytes = Files.readAllBytes(keyFile);
         Files.delete(keyFile);
-        assertThatThrownBy(startCheck::verify).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
-            assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
-            assertThat(failure.args()).as("the key id and nothing else").isEqualTo(List.of(keyA));
-            assertThat(Expect.message(failure)).contains(keyA).doesNotContain(HexFormat.of().formatHex(keyBytes));
-            assertThat(failure.getMessage()).doesNotContain(HexFormat.of().formatHex(keyBytes));
-        });
-        Expect.fails(() -> flow.read(actor, finished.attachmentId(), 0, 0, 10), InfrastructureCode.ARTIFACT_KEY_MISSING);
+        try {
+            assertThatThrownBy(startCheck::verify).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+                assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
+                assertThat(failure.args()).as("the key id and nothing else").isEqualTo(List.of(keyA));
+                assertThat(Expect.message(failure)).contains(keyA).doesNotContain(HexFormat.of().formatHex(keyBytes));
+                assertThat(failure.getMessage()).doesNotContain(HexFormat.of().formatHex(keyBytes));
+            });
+            Expect.fails(() -> flow.read(actor, finished.attachmentId(), 0, 0, 10), InfrastructureCode.ARTIFACT_KEY_MISSING);
+        } finally {
+            // the folder is that of the shared context: the key comes back also when an assertion fails
+            PrivateFiles files = s.bean(PrivateFiles.class);
+            files.createFile(keyFile);
+            Files.write(keyFile, keyBytes);
+        }
 
-        // the key comes back (the same bytes), the body is written again under the active key, and the old key is not needed any more
-        PrivateFiles files = s.bean(PrivateFiles.class);
-        files.createFile(keyFile);
-        Files.write(keyFile, keyBytes);
+        // with the key back (the same bytes) the body is written again under the active key, and the old key is not needed any more
         startCheck.verify();
         assertThat(s.bean(AttachmentRekey.class).rekey(TestOwners.OWNER, keyA)).isEqualTo(new AttachmentRekey.Result(1, 0));
         Files.delete(keyFile);
