@@ -808,7 +808,7 @@ class BoundedTransportSessionRecoveryTest {
     }
 
     private static void awaitThreadsParked(List<Thread> threads) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        long deadline = System.nanoTime() + Waits.STUCK.toNanos();
         while (System.nanoTime() < deadline) {
             boolean allParked = !threads.isEmpty() && threads.stream().allMatch(t -> {
                 Thread.State state = t.getState();
@@ -819,7 +819,7 @@ class BoundedTransportSessionRecoveryTest {
             }
             Thread.onSpinWait();
         }
-        throw new AssertionError("Follower threads did not park on inFlightRecoveries within 5 seconds");
+        throw new AssertionError("Follower threads did not park on inFlightRecoveries before the deadline");
     }
 
     private static Clock mutableClock(AtomicReference<Instant> now) {
