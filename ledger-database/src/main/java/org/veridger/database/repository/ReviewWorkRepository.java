@@ -70,25 +70,26 @@ public class ReviewWorkRepository {
     private record Statements(String count, String page) {
     }
 
-    private static final Map<Shape, Statements> STATEMENTS = statements();
-
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
+    private final Map<Shape, Statements> statements;
 
     public ReviewWorkRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = StateParameters.binding(jdbc);
         this.sqlBuilder = sqlBuilder;
+        this.statements = statements();
     }
 
     /**
      * The newest row that reported the item as finished is what it waits with. It is looked up for one item at a time, so the
      * history of the other records is not read.
      */
-    private static String waiting(Kind kind, String narrowing) {
-        return select(kind) + " CROSS JOIN LATERAL (SELECT x.id, x.entity, x.author_id, x.occurred_at, x.reason FROM history x "
-                + "WHERE x.entity = " + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.to_state = "
-                + StateParameters.of(kind.reported()) + " ORDER BY x.id DESC FETCH FIRST 1 ROWS ONLY) h WHERE w." + kind.state()
-                + " = " + StateParameters.of(kind.reported()) + narrowing;
+    private String waiting(Kind kind, String narrowing) {
+        String report = "SELECT x.id, x.entity, x.author_id, x.occurred_at, x.reason FROM history x WHERE x.entity = "
+                + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.to_state = "
+                + StateParameters.of(kind.reported()) + " ORDER BY x.id DESC";
+        return sqlBuilder.wrapLateralLimit(select(kind) + " CROSS JOIN LATERAL (", report, "1",
+                ") h WHERE w." + kind.state() + " = " + StateParameters.of(kind.reported()) + narrowing);
     }
 
     /**
@@ -112,7 +113,7 @@ public class ReviewWorkRepository {
                 + " AS state, h.author_id, h.occurred_at, h.reason FROM " + kind.table() + " w";
     }
 
-    private static Map<Shape, Statements> statements() {
+    private Map<Shape, Statements> statements() {
         // every choice of the kinds of record, the empty one among them
         List<Set<DeliverableTarget>> choices = new ArrayList<>(List.of(Set.of()));
         for (Kind kind : KINDS) {
@@ -136,7 +137,7 @@ public class ReviewWorkRepository {
         return Map.copyOf(statements);
     }
 
-    private static Statements statements(Shape shape) {
+    private Statements statements(Shape shape) {
         String narrowing = (shape.inProject() ? IN_PROJECT : "") + (shape.searched() ? WITH_TEXT : "");
         String items = KINDS.stream().filter(kind -> shape.entities().isEmpty() || shape.entities().contains(kind.entity()))
                 .map(kind -> switch (shape.work()) {
@@ -171,10 +172,10 @@ public class ReviewWorkRepository {
                 .query((rs, _) -> item(rs)).list(), maxRows);
     }
 
-    private static Statements statementsOf(ReviewWork work, @Nullable String project, Search search) {
+    private Statements statementsOf(ReviewWork work, @Nullable String project, Search search) {
         boolean inProject = project != null && !project.isEmpty();
         return Objects.requireNonNull(
-                STATEMENTS.get(new Shape(work, Set.copyOf(search.entities()), inProject, search.text() != null)),
+                statements.get(new Shape(work, Set.copyOf(search.entities()), inProject, search.text() != null)),
                 "no statement for these kinds of record");
     }
 
