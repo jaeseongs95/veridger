@@ -420,7 +420,8 @@ class CiWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8801")
     @Test
-    @DisplayName("the system group of Windows gets WinSW from its release, checked against the digests of the installer, and names it to the tests")
+    @DisplayName("the system group of Windows gets WinSW from its release, checked against the digests of the installer, names it to the tests "
+            + "and calls the runner disposable, without which the installation test is skipped")
     void theSystemGroupOfWindowsGetsWinSw() {
         List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
         int got = only(steps, "run", "bash .github/scripts/fetch-winsw.sh \"$RUNNER_TEMP/winsw.exe\" deploy/install.cmd");
@@ -429,6 +430,7 @@ class CiWorkflowTest {
         assertThat(got).isLessThan(checks);
         assertThat(steps.get(got).get("if")).isEqualTo("matrix.group == 'system'");
         assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_WINSW")).isEqualTo("${{ runner.temp }}\\winsw.exe");
+        assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_DISPOSABLE_HOST")).isEqualTo("true");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7999")
