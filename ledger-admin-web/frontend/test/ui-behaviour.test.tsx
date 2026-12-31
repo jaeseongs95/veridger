@@ -132,6 +132,27 @@ test(
 );
 
 test(
+  "the content of a dialog that is longer than its place is reached by the keyboard under the name of the dialog, and one that fits is no stop",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1753", async () => {
+    const opened = async () => {
+      const { user } = await openPage("codes");
+      await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
+      return within(await dialog(t("codes.modal.addTitle")));
+    };
+    expect((await opened()).queryByRole("group", { name: t("codes.modal.addTitle") })).toBeNull();
+
+    const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100);
+    try {
+      const content = (await opened()).getByRole("group", { name: t("codes.modal.addTitle") });
+      expect(content.tabIndex).toBe(0);
+      expect(content.classList.contains("outline-none")).toBe(false);
+    } finally {
+      tall.mockRestore();
+    }
+  }),
+);
+
+test(
   "the link to the milestone among the words over the tests of a record is told by its line too, not by its color alone",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1751", async () => {
     const { user } = await openPage("task");

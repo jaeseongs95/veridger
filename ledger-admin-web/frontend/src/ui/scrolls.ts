@@ -8,10 +8,20 @@ export function useScrollStop<T extends HTMLElement>() {
   useLayoutEffect(() => {
     const box = ref.current!;
     const measure = () => setScrolls(box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
+    // a box at its full height does not change its size when its content grows, so the content is watched too
+    const sizes = new ResizeObserver(measure);
+    const watch = () => {
+      sizes.observe(box);
+      for (const part of box.children) sizes.observe(part);
+      measure();
+    };
+    watch();
+    const parts = new MutationObserver(watch);
+    parts.observe(box, { childList: true });
+    return () => {
+      sizes.disconnect();
+      parts.disconnect();
+    };
   }, []);
   const tabIndex = scrolls ? 0 : undefined;
   return { ref, tabIndex };

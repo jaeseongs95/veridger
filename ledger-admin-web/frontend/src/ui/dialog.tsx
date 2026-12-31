@@ -98,20 +98,48 @@ export function Dialog({
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
           </header>
-          <div ref={inside} tabIndex={-1} inert={!open} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
+          <Content inside={inside} open={open} name={title}>
             <DialogForms value={guard}>
               <FooterPlace value={foot}>
                 {/* opened again before it has left, it starts anew */}
                 <Fragment key={opening.current.times}>{children}</Fragment>
               </FooterPlace>
             </DialogForms>
-          </div>
+          </Content>
           {/* the actions of the content are drawn here: after it in the order of the focus, and never over it */}
           <div ref={setFoot} inert={!open} className="border-t px-5 py-3 empty:hidden" />
           {question}
         </Base.Popup>
       </Base.Portal>
     </Base.Root>
+  );
+}
+
+/**
+ * What a dialog holds. The focus can always be put here; the keyboard stops here only where there is something to scroll to, since
+ * a long text may have no control inside that would bring the rest of it into view.
+ */
+function Content({ inside, open, name, children }: { inside: (box: HTMLDivElement) => () => void; open: boolean; name: string; children: ReactNode }) {
+  const { ref, tabIndex = -1 } = useScrollStop<HTMLDivElement>();
+  const place = useCallback(
+    (box: HTMLDivElement) => {
+      ref.current = box;
+      return inside(box);
+    },
+    [ref, inside],
+  );
+  const stop = tabIndex === 0;
+  return (
+    <div
+      ref={place}
+      tabIndex={tabIndex}
+      role={stop ? "group" : undefined}
+      aria-label={stop ? name : undefined}
+      inert={!open}
+      className={cx("min-h-0 flex-1 overflow-y-auto overscroll-contain p-5", stop ? "-outline-offset-2" : "outline-none")}
+    >
+      {children}
+    </div>
   );
 }
 
