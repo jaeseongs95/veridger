@@ -1,0 +1,1 @@
+var e=(e,t=80)=>{let n=[...e];return n.length>t?`${n.slice(0,t).join(``)}…`:e},t=e=>e===`P1`?`bad`:e===`P2`?`warn`:`neutral`;export{e as n,t};

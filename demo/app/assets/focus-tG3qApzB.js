@@ -1,0 +1,1 @@
+var e=e=>e?.focus();export{e as t};

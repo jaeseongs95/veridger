@@ -1,0 +1,1 @@
+var e=null;typeof document<`u`&&document.addEventListener(`compositionend`,t=>e=t.timeStamp,!0);function t(t){(function(t){let n=`nativeEvent`in t?t.nativeEvent:t;return n.key===`Enter`?n.isComposing?!0:e!==null&&Math.abs(n.timeStamp-e)<50:!1})(t)&&(t.preventDefault(),t.preventBaseUIHandler?.())}export{t};

@@ -1,0 +1,1 @@
+import{O as e,S as t,j as n}from"./button-Bp2X4B0j.js";var r=n(e(),1),i=n(t(),1);function a(){let e=r.useRef(null);return{onFocus:t=>{t.currentTarget.contains(t.target)&&(e.current=t.target)},back:t=>{i.flushSync(t),e.current?.focus()}}}export{a as t};

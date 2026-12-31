@@ -1,0 +1,1 @@
+import{O as e,j as t}from"./button-Bp2X4B0j.js";var n=t(e(),1);function r(){let e=n.useRef(null),[t,r]=n.useState(!1);return n.useLayoutEffect(()=>{let t=e.current,n=()=>r(t.scrollWidth>t.clientWidth||t.scrollHeight>t.clientHeight);n();let i=new ResizeObserver(n);return i.observe(t),()=>i.disconnect()},[]),{ref:e,tabIndex:t?0:void 0}}export{r as t};
