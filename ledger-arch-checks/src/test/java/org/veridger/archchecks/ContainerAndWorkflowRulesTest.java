@@ -271,7 +271,7 @@ class ContainerAndWorkflowRulesTest {
         String install = "python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt";
         int installed = runs.indexOf(install);
         assertThat(installed).isNotNegative();
-        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core' || matrix.group == 'system'");
+        assertThat(text(steps.get(installed), "if")).isEqualTo("matrix.group == 'core' || startsWith(matrix.group, 'system')");
         int checks = steps.stream().map(step -> text(step, "name")).toList().indexOf("Run the checks of the group");
         assertThat(checks).isGreaterThan(installed);
     }

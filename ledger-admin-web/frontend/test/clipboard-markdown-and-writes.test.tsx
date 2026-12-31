@@ -3,10 +3,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { kit } from "@/devices/desktop/kit";
 import { KitContext } from "@/devices/kit";
-import { loadMessages, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { connectRequests } from "@/lib/requests";
 import type { BaseProps } from "@/lib/types";
 import { Markdown } from "@/ui/markdown";
@@ -16,7 +16,6 @@ import app from "./app.json";
 
 veridgerKind("UNIT");
 
-beforeEach(() => loadMessages("en"));
 afterEach(() => {
   cleanup();
   vi.useRealTimers();

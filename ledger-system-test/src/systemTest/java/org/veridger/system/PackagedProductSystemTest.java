@@ -326,7 +326,7 @@ class PackagedProductSystemTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0014")
     @Test
     @DisplayName("SYS-004: migrate as the owner account creates the schema, applies the files and grants the application account")
-    void migrateAsOwner() {
+    void migrateAsOwner() throws IOException {
         assertThat(owner.schemaExists(schema)).isTrue();
         List<String> tables = owner.tableNames(schema);
         assertThat(tables).contains("project", "issue", "spec", "task", "deliverable", "history",

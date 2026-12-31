@@ -15,13 +15,13 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.admin.support.FirefoxBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.browser.FirefoxBrowser;
 
 /**
  * The console in Firefox. The tests of the pages run in Chromium, so what Firefox draws by its own rules is looked at here: the
@@ -65,7 +65,7 @@ class FirefoxLayoutTest {
 
     private final GrantService grants;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA501")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10772")
     @Test
     @DisplayName("in Firefox a list with chosen column widths keeps its rows in one line each, a long text fades and opens, and "
             + "no screen scrolls sideways, on a desktop and on a phone")

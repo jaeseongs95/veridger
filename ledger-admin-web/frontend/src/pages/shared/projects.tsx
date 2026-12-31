@@ -205,7 +205,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
                     {tests(project)}
                     {text && (
                       <LongText few key={text}>
-                        <span className="block w-max max-w-72 2xl:max-w-96 whitespace-normal break-words">{text}</span>
+                        <span className="block w-max max-w-72 2xl:max-w-96 in-data-whole:max-w-[30vw] whitespace-normal break-words">{text}</span>
                       </LongText>
                     )}
                     {!text && !project.testsEnabled && <None />}

@@ -2,7 +2,6 @@
 
 package org.veridger.admin;
 
-import org.veridger.database.driver.RegistrationYaml;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -37,6 +36,7 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.Bean;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.setup.DriverRegistrationService;
 import org.veridger.testing.DirectoryLinks;
@@ -114,15 +114,26 @@ class DriverRegistrationServiceTest {
     /** The beans the service needs in setup mode (no audit writer, no transaction manager). */
     private static ApplicationContextRunner runner(Path registrationFile, Path driverDirectory, String url) {
         return new ApplicationContextRunner()
-                .withBean(DriverRegistrationFile.class,
-                        () -> new DriverRegistrationFile(new DriverRegistrationFile.Location(registrationFile), new RegistrationYaml()))
+                .withBean(DriverRegistrationFile.Location.class,
+                        () -> new DriverRegistrationFile.Location(registrationFile))
+                .withUserConfiguration(DriverRegistrationFile.class)
                 .withBean(LedgerJdbcProperties.class, () -> new LedgerJdbcProperties(url, "", "", 1,
                         new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null))
                 .withBean(Clock.class, () -> CLOCK)
                 .withBean(LedgerAdminProperties.class, () -> adminProperties(registrationFile, driverDirectory))
                 .withBean(DriverLoader.class)
-                .withBean(DriverRegistrar.class, () -> new DriverRegistrar(new DriverLoader(), url, driverDirectory))
+                .withUserConfiguration(Registrar.class)
                 .withBean(DriverRegistrationService.class);
+    }
+
+    /** The driver checks on the URL and the driver folder of the settings, as the configuration of the application makes them. */
+    @Configuration(proxyBeanMethods = false)
+    static class Registrar {
+
+        @Bean
+        DriverRegistrar driverRegistrar(DriverLoader loader, LedgerJdbcProperties jdbc, LedgerAdminProperties admin) {
+            return new DriverRegistrar(loader, jdbc.url(), admin.driverDirectory());
+        }
     }
 
     private static void withService(Path registrationFile, Path driverDirectory, String url, Body body) {

@@ -4,6 +4,7 @@ package org.veridger.testing;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -48,6 +49,11 @@ public final class TestHttp implements AutoCloseable {
             return new Request(method, uri, List.of(), null, false);
         }
 
+        /** The same request with another method. */
+        public Request method(String other) {
+            return new Request(other, uri, headers, body, chunked);
+        }
+
         public Request header(String name, String value) {
             List<Header> all = new ArrayList<>(headers);
             all.add(new Header(name, value));
@@ -63,8 +69,22 @@ public final class TestHttp implements AutoCloseable {
         }
 
         public Request chunkedBody(String text) {
-            return new Request(method, uri, headers, text.getBytes(StandardCharsets.UTF_8), true);
+            return chunkedBody(text.getBytes(StandardCharsets.UTF_8));
         }
+
+        public Request chunkedBody(byte[] bytes) {
+            return new Request(method, uri, headers, bytes, true);
+        }
+    }
+
+    /** Adds a header to a request that another client is about to send, for the customizer of that client. */
+    public static void addHeader(HttpRequest.Builder request, String name, String value) {
+        request.header(name, value);
+    }
+
+    /** A header of a request that another client is about to send; the builder stays as it is. */
+    public static Optional<String> headerOf(HttpRequest.Builder request, String name) {
+        return request.copy().build().headers().firstValue(name);
     }
 
     /** The headers of an answer; the names are compared without regard to case. */
@@ -105,8 +125,23 @@ public final class TestHttp implements AutoCloseable {
 
     /** @param timeout the limit to connect, and for each request */
     public TestHttp(Duration timeout) {
+        this(timeout, null);
+    }
+
+    /**
+     * @param timeout the limit to connect, and for each request
+     * @param from    the local address the requests are sent from, which the server sees as its peer; null: the system
+     *                chooses
+     */
+    public TestHttp(Duration timeout, @Nullable InetAddress from) {
         this.timeout = timeout;
-        this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout).build();
+        HttpClient.Builder builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout);
+        this.client = (from == null ? builder : builder.localAddress(from)).build();
+    }
+
+    /** Whether a client of the product has ended, waiting for it at most {@code within}. */
+    public static boolean ended(HttpClient client, Duration within) throws InterruptedException {
+        return client.awaitTermination(within);
     }
 
     public Reply send(Request request) throws IOException, InterruptedException {

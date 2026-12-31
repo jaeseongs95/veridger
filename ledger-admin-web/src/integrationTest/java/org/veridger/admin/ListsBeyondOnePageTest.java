@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -14,9 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTestInfrastructure;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.testing.TestOwners;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
@@ -54,10 +59,11 @@ class ListsBeyondOnePageTest {
                 INSERT INTO project (id, code, title, version, created_by)
                 SELECT 'zl' || lpad(n::text, 4, '0'), 'ZL' || lpad(n::text, 4, '0'), 'Project ' || n, 0, 'user:owner'
                 FROM generate_series(1, :rows) AS n""").param("rows", ROWS).update();
-        jdbc.sql("""
-                INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by)
-                SELECT 'ISSUE_CATEGORY', 'K' || lpad(n::text, 4, '0'), 'k', 'k', 1000 + n, 'ACTIVE', 'user:owner'
-                FROM generate_series(1, :rows) AS n""").param("rows", ROWS).update();
+        // the codes go in as the product adds them, which raises the code revision that the kept catalogs are checked against
+        context.getBean(CommonCodeService.class).seed(IntStream.rangeClosed(1, ROWS)
+                .mapToObj(n -> new CodeCommand(CodeGroup.ISSUE_CATEGORY.name(), "K%04d".formatted(n), "k", "k", null,
+                        null, 1000 + n, CodeState.ACTIVE.name(), null, null))
+                .toList(), TestOwners.OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7727")

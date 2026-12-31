@@ -2,7 +2,7 @@
 // What the screens call the clients, the permissions of a session and the operations of the audit list.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { loadMessages, t } from "@/lib/i18n";
 import { label, namesOf } from "@/lib/labels";
 import type { AppInfo } from "@/lib/types";
@@ -11,10 +11,6 @@ import { authorFilter } from "@/pages/parts/records/authors";
 import { openPage, openRow, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
-
-afterEach(async () => {
-  await loadMessages("en");
-});
 
 const PERMISSIONS = [
   "read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update", "deliverable_create",

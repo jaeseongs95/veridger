@@ -386,7 +386,7 @@ function Table<T>(props: TableProps<T>) {
                             )
                           : cx(
                               "whitespace-nowrap",
-                              !fixed && "max-w-96",
+                              !fixed && "max-w-96 has-data-whole:max-w-none",
                               column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal"),
                             ),
                       )}

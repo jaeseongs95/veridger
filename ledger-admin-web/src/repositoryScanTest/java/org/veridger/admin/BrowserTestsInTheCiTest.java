@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -41,9 +42,16 @@ class BrowserTestsInTheCiTest {
         int after = workflow.indexOf("\n  licenses:");
         assertThat(List.of(ubuntu, windows, after)).isSorted().doesNotContain(-1);
         for (String jobs : List.of(workflow.substring(ubuntu, windows), workflow.substring(windows, after))) {
-            assertThat(found("(?m)^ +opened: (\\w+)\\r?$", jobs))
-                    .containsExactlyInAnyOrder("none", "phone", "tablet", "desktop");
-            assertThat(jobs).contains("OPENED_PARTS: ${{ matrix.opened }}", "-Pledger.test.openedParts=");
+            assertThat(found("(?m)^ +opened: (\\w+)\\r?$", jobs)).containsOnly("none", "phone", "tablet", "desktop");
+            // a device that is walked in shards has a job for each of them, and another one a single job
+            for (String device : devices) {
+                List<String> shards = found("(?m)^ +opened: " + device + "\\r?\\n(?: +shard: \"([^\"]+)\")?", jobs);
+                int count = shards.size();
+                assertThat(shards).as(device).containsExactlyInAnyOrderElementsOf(count == 1 ? Arrays.asList((String) null)
+                        : IntStream.rangeClosed(1, count).mapToObj(part -> part + "/" + count).toList());
+            }
+            assertThat(jobs).contains("OPENED_PARTS: ${{ matrix.opened }}", "-Pledger.test.openedParts=",
+                    "OPENED_PARTS_SHARD: ${{ matrix.shard }}", "-Pledger.test.openedPartsShard=");
         }
     }
 

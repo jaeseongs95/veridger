@@ -5,10 +5,6 @@ package org.veridger.mcp.support;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.List;
 import org.veridger.mcp.support.RawHttp.Header;
@@ -23,8 +19,7 @@ public final class BrowserHttp {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
-    private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(TIMEOUT).build();
+    private final TestHttp client = new TestHttp(TIMEOUT);
     private final String base;
 
     public BrowserHttp(int port) {
@@ -38,31 +33,32 @@ public final class BrowserHttp {
 
     /** A CORS preflight with explicit requested method and headers from the origin. */
     public Reply preflight(String path, String origin, String requestMethod, String requestHeaders) {
-        return send(request(path, List.of(Header.origin(origin),
+        return send(request("OPTIONS", path, List.of(Header.origin(origin),
                 new Header("Access-Control-Request-Method", requestMethod),
-                new Header("Access-Control-Request-Headers", requestHeaders)))
-                .method("OPTIONS", BodyPublishers.noBody()).build());
+                new Header("Access-Control-Request-Headers", requestHeaders))));
     }
 
     public Reply get(String path, Header... headers) {
-        return send(request(path, List.of(headers)).GET().build());
+        return send(request("GET", path, List.of(headers)));
     }
 
     public Reply post(String path, String contentType, String body, Header... headers) {
-        return send(request(path, List.of(headers)).header("Content-Type", contentType)
-                .header("Accept", "application/json").POST(BodyPublishers.ofString(body)).build());
+        return send(request("POST", path, List.of(headers)).header("Content-Type", contentType)
+                .header("Accept", "application/json").body(body));
     }
 
-    private HttpRequest.Builder request(String path, List<Header> headers) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT);
-        headers.forEach(header -> builder.header(header.name(), header.value()));
-        return builder;
+    private TestHttp.Request request(String method, String path, List<Header> headers) {
+        TestHttp.Request request = TestHttp.Request.of(method, URI.create(base + path));
+        for (Header header : headers) {
+            request = request.header(header.name(), header.value());
+        }
+        return request;
     }
 
-    private Reply send(HttpRequest request) {
+    private Reply send(TestHttp.Request request) {
         try {
-            var response = client.send(request, BodyHandlers.ofString());
-            return new Reply(response.statusCode(), new TestHttp.Headers(response.headers().map()), response.body());
+            TestHttp.Reply reply = client.send(request);
+            return new Reply(reply.status(), reply.headers(), reply.text());
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         } catch (InterruptedException failure) {

@@ -37,7 +37,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.Milestone;
-import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.ci.CiOidcExchangeService.ExchangeResult;
@@ -50,6 +49,7 @@ import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.ci.ProjectCiScreens.IssueTokenInput;
 import org.veridger.application.ci.ProjectCiScreens.TrustPolicyInput;
 import org.veridger.application.read.CatalogService;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
@@ -104,7 +104,8 @@ class CiServicesAndScreensBoundaryTest {
         MilestoneService milestones = mock(MilestoneService.class);
         CiTokenService tokenService = mock(CiTokenService.class);
         OidcTrustService trustService = mock(OidcTrustService.class);
-        ProjectCiScreens screens = new ProjectCiScreens(projects, catalog, milestones, tokenService, trustService, FIXED_CLOCK);
+        ProjectCiScreens screens = TestBeans.assemble(ProjectCiScreens.class, List.of(projects, catalog, milestones,
+                tokenService, trustService, FIXED_CLOCK));
 
         // Missing project throws NOT_FOUND
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
@@ -271,7 +272,8 @@ class CiServicesAndScreensBoundaryTest {
         CiTokenRepository ciTokens = mock(CiTokenRepository.class);
         CiExchangeTokenRepository ciExchanges = mock(CiExchangeTokenRepository.class);
         OidcTrustRepository oidcTrusts = mock(OidcTrustRepository.class);
-        CiAuthService auth = new CiAuthService(tokenService, exchangeService, ciTokens, ciExchanges, oidcTrusts, FIXED_CLOCK);
+        CiAuthService auth = TestBeans.assemble(CiAuthService.class, List.of(tokenService, exchangeService, ciTokens,
+                ciExchanges, oidcTrusts, FIXED_CLOCK));
 
         assertThat(CiAuthService.looksLikeCiToken(null)).isFalse();
         assertThat(CiAuthService.looksLikeCiToken("vdu_abc")).isTrue();
@@ -387,8 +389,8 @@ class CiServicesAndScreensBoundaryTest {
         OwnerAuditRepository auditRepo = mock(OwnerAuditRepository.class);
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L, 4L);
-        OwnerAuditWriter audit = new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
-        CiTokenService service = new CiTokenService(tokens, projects, milestones, audit, FIXED_CLOCK, new SecureRandom());
+        CiTokenService service = TestBeans.assemble(CiTokenService.class, List.of(tokens, projects, milestones, auditRepo, ids,
+                FIXED_CLOCK, new SecureRandom()));
 
         assertThatThrownBy(() -> service.issue(null, ACTOR)).satisfies(refusal("ci_token", ValidationReason.REQUIRED));
         when(projects.existsById(ProjectId.of("MISSING"))).thenReturn(false);
@@ -481,9 +483,8 @@ class CiServicesAndScreensBoundaryTest {
         OidcJtiRepository jtis = mock(OidcJtiRepository.class);
         CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
         TestClock clock = new TestClock(NOW);
-        CiOidcExchangeSteps steps = new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges);
-        CiOidcExchangeService service = new CiOidcExchangeService(steps, verifier, clock, new SecureRandom(),
-                new ExchangeRateLimitConfiguration().exchangeRateLimiter(clock));
+        CiOidcExchangeService service = TestBeans.assemble(CiOidcExchangeService.class, List.of(trustService, trusts, jtis,
+                exchanges, verifier, clock, new SecureRandom()));
 
         // Blank projectId, bad JWT, blank issuer, empty candidates
         assertThatThrownBy(() -> service.exchange(null, "jwt", null))

@@ -30,8 +30,13 @@ dependencies {
     systemTestImplementation(testFixtures(project(":ledger-database")))
     // ChildEnvironment: the variables of the programs that a test starts in the place of a user.
     systemTestImplementation(testFixtures(project(":ledger-attestation")))
-    // The waits of the test platform (its main part only: no database support of its own, no Spring).
+    // The waits of the test platform, and of its database part the transaction that a test holds open.
     systemTestImplementation(project(":ledger-test-platform"))
+    systemTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
     // The headless browser in which the owner of the installed product reads and handles the ledger.
     systemTestImplementation(project(":ledger-test-platform")) {
         capabilities {
@@ -43,7 +48,29 @@ dependencies {
     systemTestImplementation("tools.jackson.core:jackson-databind")
 }
 
+// The tests of the installed services install them on the host, so they run one after the other and take most of the time of the
+// suite on Windows. The CI shares them between two runners (-Pledger.test.serviceAccountShard=1/2 or 2/2) and runs the other
+// tests of the suite on a third one (none). Without the property all tests run.
+val serviceAccountShard = providers.gradleProperty("ledger.test.serviceAccountShard").orNull
+val serviceAccountShards = mapOf(
+    "1/2" to listOf("aNewInstallationRunsEachServiceUnderItsOwnAccount", "anInstallationOfLocalServiceIsChangedToVirtualAccounts"),
+    "2/2" to listOf("anInstallationWithOAuthIsChangedToVirtualAccounts", "theUpdaterMakesTheCachesThatTheServicesStartWith"),
+)
+require(serviceAccountShard == null || serviceAccountShard == "none" || serviceAccountShard in serviceAccountShards) {
+    "ledger.test.serviceAccountShard must be one of ${serviceAccountShards.keys} or none, but is '$serviceAccountShard'"
+}
 tasks.named<Test>("systemTest") {
+    val serviceAccountTest = "org.veridger.system.ServiceAccountSystemTest"
+    if (serviceAccountShard == "none") {
+        filter.excludeTestsMatching(serviceAccountTest)
+    } else if (serviceAccountShard != null) {
+        serviceAccountShards.getValue(serviceAccountShard).forEach { filter.includeTestsMatching("$serviceAccountTest.$it") }
+        // the CI puts the coverage files of all its runners into one folder, so this one has a name of its own
+        extensions.configure<JacocoTaskExtension> {
+            val name = "jacoco/systemTest-service-accounts-${serviceAccountShard.replace("/", "of")}.exec"
+            destinationFile = layout.buildDirectory.file(name).get().asFile
+        }
+    }
     // The classes share one installation (MCP server, admin web, CLI, resident hook). PackagedProductSystemTest installs, restarts
     // and stops one of its own. Each is on a schema and ports of its own, with pools of two connections. The child JVMs set how
     // many classes run at the same time. Fixed, also when -Pledger.test.forks is passed.
