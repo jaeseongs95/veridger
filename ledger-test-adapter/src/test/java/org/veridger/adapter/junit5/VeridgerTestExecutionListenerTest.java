@@ -1127,6 +1127,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(results).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8838")
     @Test
     @DisplayName("A run whose output another run holds leaves its files as they are and names the path")
     void anOutputThatAnotherRunHoldsIsLeftAlone() throws IOException {
@@ -1150,6 +1151,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(manifest).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8839")
     @Test
     @DisplayName("A run writes its outputs after the run before it has ended, whose lock files are still there")
     void theLockFilesOfAnEndedRunDoNoHarm() throws IOException {

@@ -1749,7 +1749,7 @@ class PagesInTheBrowserTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10774")
     @Test
     @DisplayName("the record coverage, the review guidelines, the rule sets, a verification record, the permissions of a session, the "
             + "files of an attachment and the rule proposals stay within a few windows and never scroll sideways when they hold many "

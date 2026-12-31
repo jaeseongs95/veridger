@@ -125,7 +125,7 @@ class ReviewWorkSearchTest {
         assertThat(work.count(ReviewWork.WAITING, project.id().value(), issues)).isOne();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWK01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10775")
     @Test
     @DisplayName("the returned work of every kind reads the history once, and an item reported again after its return is left out")
     void returnsOfEveryKindReadTheHistoryOnce() {

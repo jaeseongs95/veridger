@@ -138,6 +138,7 @@ class MavenWrapperProcessTest {
                 .contains("test", "-Pveridger-tests", "-Dveridger.tool.name=veridger-maven-adapter");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1747")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a file that another run puts at a named path during the Maven run does not pass for the one of this run")
@@ -153,6 +154,7 @@ class MavenWrapperProcessTest {
         assertThat(results).hasContent(OTHERS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1748")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a failing Maven run leaves the files that it wrote at the named paths, and no file of a name of the run")
