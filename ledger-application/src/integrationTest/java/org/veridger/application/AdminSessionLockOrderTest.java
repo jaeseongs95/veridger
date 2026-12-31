@@ -183,6 +183,8 @@ class AdminSessionLockOrderTest {
         AdminSessionRepository repository = ctx.bean(AdminSessionRepository.class);
         PasskeyService passkeys = ctx.bean(PasskeyService.class);
 
+        // the last count is of every live family of the shared database: end those other tests left
+        sessions.revokeAll(OWNER);
         List<String> keys = livePasskeys(ctx, 3);
         List<String> passkeyFamilies = familiesCreated20MinutesAgo(ctx, PASSKEY, 3);
         List<String> tokenFamilies = familiesCreated20MinutesAgo(ctx, TOKEN, 1);

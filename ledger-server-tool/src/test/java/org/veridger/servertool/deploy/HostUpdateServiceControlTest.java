@@ -63,7 +63,7 @@ class HostUpdateServiceControlTest {
         assertThat(calls.getLast()).containsExactly(mcp, "status");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS204")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8835")
     @Test
     @DisplayName("the two services are stopped side by side: each stop begins while the other still runs, and a failed one "
             + "does not keep the other from being stopped")

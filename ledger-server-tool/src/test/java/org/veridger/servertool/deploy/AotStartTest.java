@@ -166,7 +166,7 @@ class AotStartTest {
         assertThat(builds(AotStart.Program.MCP)).containsExactlyInAnyOrder(first.getParent(), foreign);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS201")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8832")
     @Test
     @DisplayName("a build over the same JAR keeps the cache that the JVM takes, and trains nothing")
     void theCacheOfTheSameJarIsKept() throws Exception {
@@ -183,7 +183,7 @@ class AotStartTest {
         assertThat(started).filteredOn(command -> command.contains("-XX:AOTMode=on")).hasSize(3);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS202")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8833")
     @Test
     @DisplayName("a kept cache stands beside a fresh extraction, and one that the JVM refuses is made anew")
     void onlyTheCacheOfAnEarlierBuildIsKept() throws Exception {
@@ -208,7 +208,7 @@ class AotStartTest {
                 .hasSize(3);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS203")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8834")
     @Test
     @DisplayName("the programs are built side by side on a host with two processors and 8 GiB or more, else one after another")
     void fewProcessorsOrLittleMemoryBuildInTurn() {

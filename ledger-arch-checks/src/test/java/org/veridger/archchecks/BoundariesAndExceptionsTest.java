@@ -155,27 +155,15 @@ class BoundariesAndExceptionsTest {
                 "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b"
                         + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
         Set<String> skipped = Set.of(".git", "build", ".gradle", "__pycache__", "node_modules", ".pytest_cache");
-        try (var walk = Files.walk(adaptersDir)) {
-            for (Path file : walk.filter(Files::isRegularFile).sorted().toList()) {
-                boolean skip = false;
-                for (Path part : adaptersDir.relativize(file)) {
-                    if (skipped.contains(part.toString())) {
-                        skip = true;
-                        break;
-                    }
-                }
-                if (skip) {
-                    continue;
-                }
-                String name = file.getFileName().toString();
-                if (!name.endsWith(".js") && !name.endsWith(".py")) {
-                    continue;
-                }
-                var match = adapterOsSniff.matcher(Files.readString(file));
-                if (match.find()) {
-                    problems.add(repoRoot.relativize(file).toString().replace('\\', '/')
-                            + ": adapter OS sniffing '" + match.group() + "'");
-                }
+        for (Path file : RepositoryFiles.under(adaptersDir, skipped)) {
+            String name = file.getFileName().toString();
+            if (!name.endsWith(".js") && !name.endsWith(".py")) {
+                continue;
+            }
+            var match = adapterOsSniff.matcher(Files.readString(file));
+            if (match.find()) {
+                problems.add(repoRoot.relativize(file).toString().replace('\\', '/')
+                        + ": adapter OS sniffing '" + match.group() + "'");
             }
         }
         assertThat(problems).isEmpty();

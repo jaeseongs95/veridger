@@ -440,7 +440,10 @@ class PermissionPurposeTest {
         assertThat(product.send("ledger_task_save", signed).path("ok").asBoolean()).as("the call of the permitted session").isTrue();
     }
 
-    /** Permissions that end soon: the tests look at their sessions after that, so they wait for it once and together. */
+    /**
+     * Permissions with an end. The ones that end soon are looked at after that, so the class waits for it once and together.
+     * What has to work before an end has an end far off, so no result depends on how long a step takes.
+     */
     @Nested
     @TestInstance(TestInstance.Lifecycle.PER_CLASS)
     class AtTheEnd {
@@ -452,16 +455,17 @@ class PermissionPurposeTest {
         private final Session shortened = ledger.hooked(VAULT, READ);
         /** The owner set another end after that. */
         private final Session extended = ledger.hooked(SHOP, READ);
+        /** Like {@link #untouched}, with an end that does not come: a permission with an end works before it. */
+        private final Session lasting = ledger.hooked(SHOP, READ);
         /** The owner consented to its sign-in once more, to more than before. */
         private final Session consentedAgain = ledger.cloud().consentedTo("again", VAULT, READ);
 
         AtTheEnd() throws InterruptedException {
+            ledger.edit(lasting, VAULT, READ, farOff().toString());
             endsSoon(untouched);
             endsSoon(shortened);
-            endsSoon(extended);
-            ledger.edit(extended, VAULT, READ, Instant.now().plus(Duration.ofHours(1)).toString());
-            Instant last = endsSoon(consentedAgain);
-            ledger.cloud().consentedTo("again", VAULT, List.of("read", "issue_create"));
+            Instant last = endsSoon(extended);
+            ledger.edit(extended, VAULT, READ, farOff().toString());
             Waits.untilOrFail("the time " + last, Duration.ofMinutes(1), () -> !Instant.now().isBefore(last));
         }
 
@@ -472,26 +476,31 @@ class PermissionPurposeTest {
             assertThat(reads(untouched).refusal()).isEqualTo(REFUSED);
             assertThat(reads(shortened).refusal()).isEqualTo(REFUSED);
             reads(extended).data();
+            reads(lasting).data();
         }
 
         @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0091")
         @Test
         @DisplayName("a second consent adds what is new and does not prolong what the session had")
         void aSecondConsentProlongsNothing() {
-            assertThat(reads(consentedAgain).refusal()).isEqualTo(REFUSED);
+            Instant end = farOff();
+            ledger.edit(consentedAgain, VAULT, READ, end.toString());
+
+            ledger.cloud().consentedTo("again", VAULT, List.of("read", "issue_create"));
+
+            JsonNode held = consentedAgain.does("ledger_whoami", Map.of()).path("grants").valueStream()
+                    .filter(grant -> VAULT.equals(grant.path("project").asString())).findFirst().orElseThrow();
+            assertThat(Instant.parse(held.path("expiring").path("read").asString())).as("the end of what it had").isEqualTo(end);
             consentedAgain.creates(Unit.ISSUE);
         }
 
-        /**
-         * Lets the permission end in a while and reads with it at once: a permission that does not work before its end fails here, so
-         * the refusal after the end shows the end. The time begins with each session, so only this one form and this one read
-         * have to be done within it; if they are not, the read is refused and the test fails, it never passes unseen.
-         */
+        private static Instant farOff() {
+            return Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+        }
+
+        /** Lets the permission end in a while: the form that says so is refused if it arrives after that end. */
         private Instant endsSoon(Session session) {
-            Instant end = Instant.now().plusSeconds(15).truncatedTo(ChronoUnit.SECONDS);
-            ledger.edit(session, VAULT, READ, end.toString());
-            reads(session).data();
-            return end;
+            return ledger.editToEndIn(session, VAULT, READ, Duration.ofSeconds(15));
         }
 
         private static Answer reads(Session session) {

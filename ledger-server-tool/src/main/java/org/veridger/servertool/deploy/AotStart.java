@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -223,9 +224,9 @@ public final class AotStart {
 
         boolean service = program != Program.SERVER_TOOL;
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
-        Optional<Path> earlier = earlierBuild(programFolder, digest, folder);
-        if (earlier.isPresent() && putInPlaceOf(earlier.get(), folder)) {
-            folder = earlier.get();
+        Path earlier = earlierBuild(programFolder, digest, folder).orElse(null);
+        if (earlier != null && putInPlaceOf(earlier, folder)) {
+            folder = earlier;
             if (accepts(commands, program, folder, java, options)) {
                 return Optional.of(folder);
             }
@@ -292,7 +293,10 @@ public final class AotStart {
             return false;
         }
         Files.move(fresh, earlier, StandardCopyOption.ATOMIC_MOVE);
-        Files.copy(aside.resolve(CACHE), earlier.resolve(CACHE));
+        // into a file that is made new; one that was cut short is refused when the JVM is asked
+        try (InputStream bytes = Files.newInputStream(aside.resolve(CACHE), LinkOption.NOFOLLOW_LINKS)) {
+            Files.copy(bytes, earlier.resolve(CACHE));
+        }
         FolderRemoval.remove(aside);
         return true;
     }

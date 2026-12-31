@@ -65,7 +65,7 @@ class FirefoxLayoutTest {
 
     private final GrantService grants;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA501")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10772")
     @Test
     @DisplayName("in Firefox a list with chosen column widths keeps its rows in one line each, a long text fades and opens, and "
             + "no screen scrolls sideways, on a desktop and on a phone")

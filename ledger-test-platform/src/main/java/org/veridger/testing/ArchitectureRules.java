@@ -516,7 +516,7 @@ public final class ArchitectureRules {
                         .flatMap(unit -> fetchedBy(unit, beans)).collect(Collectors.toSet());
                 made.forEach(whole -> fetched.stream()
                         .filter(part -> !java.util.Objects.equals(part, whole.getTargetOwner())
-                                && takes((JavaClass) whole.getTargetOwner(), part))
+                                && takes(whole.getTargetOwner(), part))
                         .findFirst()
                         .ifPresent(part -> events.add(SimpleConditionEvent.violated(whole, whole.getDescription()
                                 + ": takes " + part.getSimpleName() + " that the test fetched from a container"))));
