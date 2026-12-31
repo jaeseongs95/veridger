@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -168,8 +169,10 @@ public class SecretStore {
         for (Path segment : floor == null ? List.of(directory) : floor.relativize(directory)) {
             next = next == null ? segment : next.resolve(segment);
             if (!Files.exists(next)) {
-                Files.createDirectory(next, protection.directoryAttributes());
-                protection.settle(next);
+                SecretProtection made = Objects.equals(next, directory) ? protection
+                        : SecretProtection.above(next.getParent(), processUser, readers);
+                Files.createDirectory(next, made.directoryAttributes());
+                made.settle(next);
             }
         }
     }
