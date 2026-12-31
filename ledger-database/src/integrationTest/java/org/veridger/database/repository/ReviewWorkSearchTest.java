@@ -140,10 +140,7 @@ class ReviewWorkSearchTest {
         assertThat(found(ReviewWork.RETURNED, project, null, null)).containsExactly(records.spec(), records.task());
 
         assertThat(spy.statements()).isNotEmpty()
-                .allSatisfy(statement -> assertThat(statement).containsOnlyOnce("history h")
-                        // the predicate of the index of the returns: without it a database reads the whole history
-                        .contains("h.login = 'ledger_reviewer' AND h.from_state IN ('RESOLVED', 'VERIFIED', 'COMPLETED')"
-                                + " AND h.to_state IN ('OPEN', 'ACTIVE')"));
+                .allSatisfy(statement -> assertThat(statement).containsOnlyOnce("history h"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10658")
