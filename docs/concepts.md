@@ -25,7 +25,7 @@
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
   `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec` or `task`). An author
   marks that the work on an `issue` has started with `ACTIVE`, which is entered from `OPEN` only: it still counts as open,
-  and a reviewer returns work to `OPEN`. The session that started the work took part in it. `VERIFIED`
+  and a reviewer returns work to `OPEN`. The session that started the work of an issue took part in it. `VERIFIED`
   is set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
   `verify`. Every new deliverable and review decision requires the `attachment_id` of a server-archived file bundle. Upload the files and
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
@@ -33,7 +33,7 @@
   that owned or edited the issue, started the work (moved it to `ACTIVE`), reported it resolved, recorded a case, or recorded or changed a deliverable, cannot (the work on an
   issue that was merged into it counts too). A
   specification or task is verified only by a session that did not create or edit it, never owned it, never recorded a deliverable on it and
-  never reported it completed (otherwise `SAME_SESSION`). The owner in the admin web can judge it. A deliverable
+  never reported it completed (otherwise `SAME_SESSION`); moving it to `ACTIVE` alone does not count. The owner in the admin web can judge it. A deliverable
   reports completion only with `mark_done=true`, which also needs the update scope of the record; only then does the session that
   recorded it become the owner of the record. Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
   (`check_ref`, `check_result`) is optional and vendor-neutral. A `VERIFIED` entity takes no `ledger_record_deliverable` and no edit
