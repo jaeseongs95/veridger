@@ -184,11 +184,11 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 의존성을 추가하거나 버전을 올리면 새 산출물의 체크섬과 키를 기록합니다.
 
 ```shell
-./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help :build-logic:testClasses
+./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help checkLicense :build-logic:testClasses
 ```
 
-`help`만으로 루트 빌드의 모든 모듈에 있는 해석 가능한 구성(모든 시험 소스 집합 포함)이 기록됩니다. 나머지 둘은 `:build-logic:testClasses`가
-build-logic의 시험 의존성을, `-Ppitest=true`가 변이 시험 도구를 더합니다. `--warning-mode=summary`는 그 도구의 Gradle 사용 중단 경고 때문에
+`help`만으로 루트 빌드의 모든 모듈에 있는 해석 가능한 구성(모든 시험 소스 집합 포함)이 기록됩니다. `checkLicense`는 라이선스 검사가
+읽는 POM 파일을, `:build-logic:testClasses`는 build-logic의 시험 의존성을, `-Ppitest=true`는 변이 시험 도구를 더합니다. `--warning-mode=summary`는 그 도구의 Gradle 사용 중단 경고 때문에
 명령이 실패하지 않게 합니다. Gradle은 기록하는 동안에는 `<key-servers enabled="false"/>`와 상관없이 키 서버에서 키를 받습니다. Gradle은 새 키를 그룹 전체로 신뢰하는 키(`<trusted-keys>`)로, 받지 못한 키를 무시할 키(`<ignored-keys>`)로
 적습니다. 커밋하기 전에 그런 항목을 그 키가 서명한 산출물마다의 `<pgp value="..."/>` 줄(주 키 지문)로 바꾸고 `<sha256>` 줄은 남깁니다.
 저장소 검사는 두 목록을 거절합니다. 제작자가 지문을 공개한 새 키는 그 지문과 대조합니다.

@@ -197,12 +197,12 @@ file name.
 When you add or upgrade a dependency, record the checksums and the keys of the new artifacts:
 
 ```shell
-./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help :build-logic:testClasses
+./gradlew -Ppitest=true --warning-mode=summary --write-verification-metadata pgp,sha256 --export-keys help checkLicense :build-logic:testClasses
 ```
 
 `help` alone records every resolvable configuration of every module of the root build, those of all test source sets included.
-`:build-logic:testClasses` adds the dependencies of the tests of build-logic and `-Ppitest=true` the tools of the mutation
-tests, and `--warning-mode=summary` keeps their deprecation warnings from failing the command. While Gradle writes, it takes
+`checkLicense` adds the POM files that the license check reads, `:build-logic:testClasses` the dependencies of the tests of
+build-logic and `-Ppitest=true` the tools of the mutation tests, and `--warning-mode=summary` keeps their deprecation warnings from failing the command. While Gradle writes, it takes
 keys from the key servers in spite of `<key-servers enabled="false"/>`.
 Gradle records a new key as a key that is trusted for a whole group
 (`<trusted-keys>`) and one that it cannot get as a key to ignore (`<ignored-keys>`). Before you commit, replace each such entry
