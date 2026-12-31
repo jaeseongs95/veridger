@@ -195,7 +195,7 @@ class ReadQueryTest {
         SaveResult i = s.newIssue("i");
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "two")));
-        var correction = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
+        var correction = s.bean(CorrectService.class).correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(),
                 edited.historyId(), Scenario.REASON));
         List<HistoryView> rows = rows(s);
         HistoryView edit = rows.stream().filter(h -> h.id() == edited.historyId()).findFirst().orElseThrow();
@@ -213,7 +213,7 @@ class ReadQueryTest {
     @DisplayName("MCR-H09: the history row of a write has the operation key and author of the call")
     void h09_historyIsTheReceipt(Scenario s) {
         String operationKey = Scenario.uuid();
-        SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", null, 0L,
+        SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(operationKey, "issue", null, 0L,
                 Fields.of(s.issueFields("i")), Scenario.REASON));
         var page = history(s).history(new HistoryQuery(List.of(i.historyId()), null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null));
@@ -259,7 +259,7 @@ class ReadQueryTest {
                 Scenario.REASON, null));
         var unlinked = s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task",
                 i.id(), t.id(), Scenario.REASON, true));
-        var kept = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+        var kept = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(),
                 i.id(), "seen", Scenario.REASON, null, null, null));
         assertThat(history(s).history(history(s.projectId(), null)).items()).allSatisfy(h -> assertThat(
                 h.beforeData()).isNull());
@@ -301,7 +301,7 @@ class ReadQueryTest {
     }
 
     private Page<SearchService.Hit> search(Scenario s, List<String> keywords, @Nullable String match) {
-        return s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, keywords, match, null, null,
+        return s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), null, keywords, match, null, null,
                 null, null, null));
     }
 
@@ -309,7 +309,7 @@ class ReadQueryTest {
     private static String withKeywords(Scenario s, List<String> keywords) {
         Map<String, String> fields = s.issueFields("words");
         fields.put("symptom", String.join(" ", keywords));
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(fields), Scenario.REASON)).id();
     }
 
@@ -333,7 +333,7 @@ class ReadQueryTest {
         List<String> paged = new ArrayList<>();
         String cursor = null;
         do {
-            Page<SearchService.Hit> page = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, all, "ANY", null,
+            Page<SearchService.Hit> page = s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), null, all, "ANY", null,
                     null, null, 1, cursor));
             assertThat(page.items()).hasSize(1);
             paged.add(page.items().getFirst().id());
@@ -413,7 +413,7 @@ class ReadQueryTest {
             s.ctx().clock().set(Instant.parse(stamps.get(i)));
             return s.newIssue("ranged " + i).id();
         }).toList();
-        var page = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, List.of("ranged"), null,
+        var page = s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), null, List.of("ranged"), null,
                 null, "2026-11-05T00:00:00Z", "2026-11-05T14:59:59Z", null, null));
         assertThat(page.items()).extracting(SearchService.Hit::id).containsExactlyInAnyOrder(ids.get(1), ids.get(2));
     }
@@ -432,17 +432,17 @@ class ReadQueryTest {
         var elsewhere = s.issueFields("common word elsewhere");
         elsewhere.put("project_id", other);
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, elsewhere));
-        var onlyIssues = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("issue"),
+        var onlyIssues = s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), List.of("issue"),
                 List.of("common"), null, null, null, null, null, null));
         assertThat(onlyIssues.items()).hasSize(2);
-        var withoutMerged = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, List.of("common"),
+        var withoutMerged = s.bean(SearchService.class).search(SearchQuery.of(s.projectId(), null, List.of("common"),
                 null, List.of("MERGED", "NOT_AN_ISSUE"), null, null, null, null));
         assertThat(withoutMerged.items()).extracting(SearchService.Hit::id).doesNotContain(merged.id());
         assertThat(withoutMerged.items()).hasSize(3);
-        assertThat(s.bean(SearchService.class).search(new SearchQuery(null, null, List.of("common word elsewhere"),
+        assertThat(s.bean(SearchService.class).search(SearchQuery.of(null, null, List.of("common word elsewhere"),
                 null, null, null, null, null, null)).items()).hasSize(1);
         ValidationException unknownKind = (ValidationException) Expect.failure(() -> s.bean(SearchService.class).search(
-                new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
+                SearchQuery.of(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "adr");
         assertThat(unknownKind).satisfies(refusal("entities", ValidationReason.UNKNOWN_VALUE, "Issue"));
@@ -515,15 +515,15 @@ class ReadQueryTest {
         var elsewhere = s.issueFields("theirs");
         elsewhere.put("project_id", other);
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, elsewhere));
-        var mine = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null,
+        var mine = s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null,
                 null, null));
         assertThat(mine.items()).extracting(ListService.IssueItem::title).containsExactly("mine");
-        LedgerException missing = Expect.failure(() -> s.bean(ListService.class).issues(new IssuesQuery(null, null, null,
+        LedgerException missing = Expect.failure(() -> s.bean(ListService.class).issues(IssuesQuery.of(null, null, null,
                 null, null, null, null, null)), ValidationCode.VALIDATION_FAILED);
         assertThat(missing.args()).containsExactly("project");
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
         assertThat(Expect.firstIssue(missing).reasonArgs()).isEmpty();
-        LedgerException longOwner = Expect.failure(() -> s.bean(ListService.class).issues(new IssuesQuery(
+        LedgerException longOwner = Expect.failure(() -> s.bean(ListService.class).issues(IssuesQuery.of(
                 s.projectId(), null, null, null, "o".repeat(201), null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(longOwner.args()).containsExactly("owner");
@@ -542,28 +542,28 @@ class ReadQueryTest {
         SaveResult urgent = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, p1));
         SaveResult unowned = s.newIssue("deliverable without an owner");
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", unowned.id(), "code_change",
+                s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", unowned.id(), "code_change",
                         Scenario.ref('b'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null,
                         false)));
         // SQL, not a service: UNRATED is a severity of old rows only, no save accepts it (SVC-SAV-03)
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         ListService lists = s.bean(ListService.class);
-        assertThat(lists.issues(new IssuesQuery(s.projectId(), "RESOLVED", null, null, null, null, null, null))
+        assertThat(lists.issues(IssuesQuery.of(s.projectId(), "RESOLVED", null, null, null, null, null, null))
                 .items()).extracting(ListService.IssueItem::id).containsExactly(resolved.id());
-        assertThat(lists.issues(new IssuesQuery(s.projectId(), null, "P1", null, null, null, null, null)).items())
+        assertThat(lists.issues(IssuesQuery.of(s.projectId(), null, "P1", null, null, null, null, null)).items())
                 .extracting(ListService.IssueItem::id).containsExactly(urgent.id());
-        assertThat(lists.issues(new IssuesQuery(s.projectId(), null, "UNRATED", null, null, null, null, null))
+        assertThat(lists.issues(IssuesQuery.of(s.projectId(), null, "UNRATED", null, null, null, null, null))
                 .items()).extracting(ListService.IssueItem::id).containsExactly(open.id());
-        assertThat(lists.issues(new IssuesQuery(s.projectId(), null, null, "ARC", Scenario.AUTHOR, null, null, null))
+        assertThat(lists.issues(IssuesQuery.of(s.projectId(), null, null, "ARC", Scenario.AUTHOR, null, null, null))
                 .items()).extracting(ListService.IssueItem::id).containsExactly(resolved.id());
-        assertThat(lists.issues(new IssuesQuery(s.projectId(), "OPEN", "P1", null, null, "OPEN_NO_OWNER", null,
+        assertThat(lists.issues(IssuesQuery.of(s.projectId(), "OPEN", "P1", null, null, "OPEN_NO_OWNER", null,
                 null)).items()).extracting(ListService.IssueItem::id).containsExactly(urgent.id());
-        assertThat(lists.issues(new IssuesQuery(s.projectId(), null, null, null, null, "OPEN_WITH_DELIVERABLE", null,
+        assertThat(lists.issues(IssuesQuery.of(s.projectId(), null, null, null, null, "OPEN_WITH_DELIVERABLE", null,
                 null)).items()).singleElement().satisfies(item -> {
             assertThat(item.id()).isEqualTo(unowned.id());
             assertThat(item.owner()).isNull();
         });
-        ValidationException e = (ValidationException) Expect.failure(() -> lists.issues(new IssuesQuery(
+        ValidationException e = (ValidationException) Expect.failure(() -> lists.issues(IssuesQuery.of(
                 s.projectId(), "FIXED", null, null, null, null, null, null)), ValidationCode.VALIDATION_FAILED);
         assertThat(e).satisfies(refusal("status", ValidationReason.UNKNOWN_VALUE, "FIXED"));
         assertThat(e.issues().getFirst().allowed()).contains("OPEN", "RESOLVED");
@@ -590,13 +590,13 @@ class ReadQueryTest {
         SaveResult plain = s.newTask("plain");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", plain.id(), 1, "ACTIVE", null));
         ListService lists = s.bean(ListService.class);
-        assertThat(lists.specs(new SpecsQuery(s.projectId(), "PLANNED", parentSpec.id(), "P1", "codex:owner1", null, null,
+        assertThat(lists.specs(SpecsQuery.of(s.projectId(), "PLANNED", parentSpec.id(), "P1", "codex:owner1", null, null,
                 null)).items()).extracting(ListService.SpecItem::id).containsExactly(savedChild.id());
-        assertThat(lists.tasks(new TasksQuery(s.projectId(), "ACTIVE", null, null, null, null)).items())
+        assertThat(lists.tasks(TasksQuery.of(s.projectId(), "ACTIVE", null, null, null, null)).items())
                 .extracting(ListService.TaskItem::id).containsExactly(plain.id());
-        assertThat(lists.tasks(new TasksQuery(s.projectId(), null, "codex:owner1", null, null, null)).items())
+        assertThat(lists.tasks(TasksQuery.of(s.projectId(), null, "codex:owner1", null, null, null)).items())
                 .extracting(ListService.TaskItem::title).containsExactly("owned");
-        assertThat(lists.tasks(new TasksQuery(s.projectId(), null, null, null, null, null)).items()
+        assertThat(lists.tasks(TasksQuery.of(s.projectId(), null, null, null, null, null)).items()
                 .getFirst().title()).as("newest first").isEqualTo("plain");
     }
 
@@ -606,7 +606,7 @@ class ReadQueryTest {
     void l04_attentionKinds(Scenario s) {
         SaveResult withDeliverable = s.newIssue("with deliverable");
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", withDeliverable.id(), "code_change",
+                s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", withDeliverable.id(), "code_change",
                         Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null,
                         false)));
         SaveResult noDeliverable = s.newIssue("no deliverable");
@@ -623,7 +623,7 @@ class ReadQueryTest {
                 Scenario.EVIDENCE)));
         AttentionService attention = s.bean(AttentionService.class);
         SaveResult bare = s.newIssue("bare");
-        List<String> found = attention.attention(new AttentionQuery(s.projectId(), null, 1000, null)).items().stream()
+        List<String> found = attention.attention(AttentionQuery.of(s.projectId(), null, 1000, null)).items().stream()
                 .map(i -> i.kind() + ":" + i.id()).toList();
         assertThat(found).contains(
                 "OPEN_WITH_DELIVERABLE:" + withDeliverable.id(),
@@ -637,9 +637,9 @@ class ReadQueryTest {
                 Scenario.EVIDENCE)));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("spec", completedSpec.id(), 2, "VERIFIED",
                 Scenario.EVIDENCE)));
-        assertThat(attention.attention(new AttentionQuery(s.projectId(), "DONE_NOT_VERIFIED", 1000, null)).items())
+        assertThat(attention.attention(AttentionQuery.of(s.projectId(), "DONE_NOT_VERIFIED", 1000, null)).items())
                 .isEmpty();
-        assertThat(attention.attention(new AttentionQuery(s.projectId(), "SPEC_COMPLETED_NOT_VERIFIED", 1000, null))
+        assertThat(attention.attention(AttentionQuery.of(s.projectId(), "SPEC_COMPLETED_NOT_VERIFIED", 1000, null))
                 .items()).isEmpty();
     }
 
@@ -650,10 +650,10 @@ class ReadQueryTest {
         s.newIssue("one");
         s.newTask("two");
         AttentionService attention = s.bean(AttentionService.class);
-        assertThat(attention.attention(new AttentionQuery(s.projectId(), "OPEN_NO_OWNER", null, null)).items())
+        assertThat(attention.attention(AttentionQuery.of(s.projectId(), "OPEN_NO_OWNER", null, null)).items())
                 .hasSize(1);
-        assertThat(attention.attention(new AttentionQuery(s.otherProject(), null, null, null)).items()).isEmpty();
-        assertThat(attention.attention(new AttentionQuery(null, "TASK_UNKNOWN", null, null)).items())
+        assertThat(attention.attention(AttentionQuery.of(s.otherProject(), null, null, null)).items()).isEmpty();
+        assertThat(attention.attention(AttentionQuery.of(null, "TASK_UNKNOWN", null, null)).items())
                 .allSatisfy(i -> assertThat(i.entity()).isEqualTo("task"));
     }
 
@@ -669,7 +669,7 @@ class ReadQueryTest {
         s.newSpec("sp1");
         s.newTask("t1");
         MergeFixture.merge(s, source.id(), 1, open.id());
-        StatsService.Stats stats = s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null));
+        StatsService.Stats stats = s.bean(StatsService.class).stats(StatsQuery.of(s.projectId(), null));
         assertThat(stats.issuesByStatus()).containsEntry("OPEN", 2L).containsEntry("MERGED", 1L)
                 .containsEntry("VERIFIED", 0L)
                 .containsOnlyKeys(Arrays.stream(IssueStatus.values()).map(Enum::name).toArray(String[]::new));
@@ -680,7 +680,7 @@ class ReadQueryTest {
         assertThat(stats.issues()).isEqualTo(s.issueCountInProject());
         assertThat(stats.specs()).isEqualTo(1);
         assertThat(stats.tasks()).isEqualTo(1);
-        assertThat(s.bean(StatsService.class).stats(new StatsQuery(null, null)).issues())
+        assertThat(s.bean(StatsService.class).stats(StatsQuery.of(null, null)).issues())
                 .isGreaterThanOrEqualTo(3);
     }
 
@@ -694,11 +694,11 @@ class ReadQueryTest {
             s.ctx().clock().set(Instant.parse(stamp));
             s.newIssue("at " + stamp);
         });
-        var days = s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "day")).createdPerDay();
+        var days = s.bean(StatsService.class).stats(StatsQuery.of(s.projectId(), "day")).createdPerDay();
         assertThat(days).extracting(StatsService.DayCount::day).containsExactly(LocalDate.of(2026, 11, 5),
                 LocalDate.of(2026, 11, 6));
         assertThat(days).extracting(StatsService.DayCount::issues).containsExactly(3L, 1L);
-        Expect.refused(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")), "bucket",
+        Expect.refused(() -> s.bean(StatsService.class).stats(StatsQuery.of(s.projectId(), "hour")), "bucket",
                 ValidationReason.UNKNOWN_VALUE, "hour");
     }
 
@@ -728,7 +728,7 @@ class ReadQueryTest {
         int small = (int) Math.max(1, count / 3);
         for (int pageSize : new int[] {1000, small}) {
             List<CatalogService.ProjectView> all = everyPage(pageSize,
-                    cursor -> catalog.projects(new ProjectsQuery(pageSize, cursor)));
+                    cursor -> catalog.projects(ProjectsQuery.of(pageSize, cursor)));
             assertThat(all).as("page size %d", pageSize).hasSize((int) count)
                     .extracting(CatalogService.ProjectView::id).doesNotHaveDuplicates().contains(s.projectId());
             assertThat(all.stream().map(CatalogService.ProjectView::code).toList()).isSorted();
@@ -746,8 +746,8 @@ class ReadQueryTest {
         String added = "UI_" + s.code();
         String retired = "OLD_" + s.code();
         CommonCodeService codes = s.bean(CommonCodeService.class);
-        codes.set(new CodeCommand("ISSUE_CATEGORY", added, "화면", "UI", "설명", "description", 33, null), TestOwners.OWNER);
-        codes.set(new CodeCommand("ISSUE_CATEGORY", retired, "옛", "Old", null, null, 34, "INACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", added, "화면", "UI", "설명", "description", 33, null), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", retired, "옛", "Old", null, null, 34, "INACTIVE"), TestOwners.OWNER);
         CatalogService catalog = s.bean(CatalogService.class);
         var active = everyPage(1000, cursor -> catalog.codes(new CodesQuery("ISSUE_CATEGORY", null, 1000, cursor)));
         assertThat(active).extracting(CatalogService.CodeView::code).contains(added).doesNotContain(retired);
@@ -812,11 +812,11 @@ class ReadQueryTest {
     @DisplayName("MCR-012: every instant of an output ends with Z")
     void mcr012_instantsEndWithZ(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), i.id(), "seen",
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(), i.id(), "seen",
                 Scenario.REASON, null, null, "2026-11-05T09:00:00+01:00"));
         LedgerJson json = s.bean(LedgerJson.class);
         List<String> outputs = List.of(json.write(s.bean(DetailService.class).issue(i.id())).text(),
-                json.write(rows(s)).text(), json.write(s.bean(ListService.class).issues(new IssuesQuery(
+                json.write(rows(s)).text(), json.write(s.bean(ListService.class).issues(IssuesQuery.of(
                         s.projectId(), null, null, null, null, null, null, null)).items()).text());
         assertThat(outputs).allSatisfy(text -> {
             var matcher = INSTANT.matcher(text);

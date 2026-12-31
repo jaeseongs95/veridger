@@ -91,7 +91,7 @@ public class SetupCommand implements LedgerCommand {
         appAccount.ifPresent(migration::grant);
         requireApplicationAccount();
         CliLedger target = DatabaseBeans.require(ledger);
-        List<CodeCommand> commands = wanted.stream().map(code -> new CodeCommand(code.group().name(), code.code(),
+        List<CodeCommand> commands = wanted.stream().map(code -> CodeCommand.of(code.group().name(), code.code(),
                 code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), code.state().name())).toList();
         // one use case, one service method, one transaction: a seed that fails half way leaves no part of it behind
         int added = target.call(() -> DatabaseBeans.require(codes).seed(commands, target.actor()));

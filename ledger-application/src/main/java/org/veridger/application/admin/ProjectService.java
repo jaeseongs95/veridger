@@ -61,12 +61,12 @@ public class ProjectService {
             this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title, @Nullable String displayName) {
-            this(id, code, title, displayName, null);
+        public static ProjectCommand of(@Nullable String id, @Nullable String code, @Nullable String title, @Nullable String displayName) {
+            return new ProjectCommand(id, code, title, displayName, null);
         }
 
-        public ProjectCommand(@Nullable String id, @Nullable String code, @Nullable String title) {
-            this(id, code, title, null, null);
+        public static ProjectCommand of(@Nullable String id, @Nullable String code, @Nullable String title) {
+            return new ProjectCommand(id, code, title, null, null);
         }
     }
 
@@ -88,13 +88,13 @@ public class ProjectService {
             this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public EditCommand(String id, String displayName, String title, @Nullable Boolean active,
+        public static EditCommand of(String id, String displayName, String title, @Nullable Boolean active,
                 @Nullable Long version) {
-            this(id, displayName, title, active, version, null);
+            return new EditCommand(id, displayName, title, active, version, null);
         }
 
-        public EditCommand(String id, String displayName, String title, @Nullable Long version) {
-            this(id, displayName, title, null, version, null);
+        public static EditCommand of(String id, String displayName, String title, @Nullable Long version) {
+            return new EditCommand(id, displayName, title, null, version, null);
         }
     }
 

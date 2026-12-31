@@ -70,9 +70,9 @@ class ClosedWithoutVerificationTest {
         assertThat(readiness(s, "m").closedUnverified()).isEqualTo(4);
         assertThat(readiness(s, "m").readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
         assertThat(readiness(s, "other").closedUnverified()).isZero();
-        assertThat(Objects.requireNonNull(s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null, "m"))
+        assertThat(Objects.requireNonNull(s.bean(StatsService.class).stats(StatsQuery.of(s.projectId(), null, "m"))
                 .readiness()).closedUnverified()).isEqualTo(4);
-        ProjectView project = new ProjectView(s.projectId(), s.code(), "t", "t", 1);
+        ProjectView project = ProjectView.of(s.projectId(), s.code(), "t", "t", 1);
         assertThat(s.bean(CatalogService.class).milestonesByProject(List.of(project), false).get(s.projectId()))
                 .filteredOn(row -> milestone.equals(row.milestoneId())).singleElement()
                 .satisfies(row -> assertThat(row.closedUnverified()).isEqualTo(4));

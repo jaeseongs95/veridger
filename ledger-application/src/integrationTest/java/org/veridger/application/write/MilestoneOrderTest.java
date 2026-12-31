@@ -114,7 +114,7 @@ class MilestoneOrderTest {
         assertThat(creation.entries().get("sort_order").after()).isEqualTo("4");
         // a row of a milestone is not corrected: a new operation on the milestone changes it
         ValidationIssue corrected = Expect.firstIssue(Expect.failure(() -> s.bean(CorrectService.class).correct(
-                Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), created.getFirst().id(), Scenario.REASON)),
+                Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), created.getFirst().id(), Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED));
         assertThat(corrected.path()).isEqualTo("history_id");
         assertThat(corrected.reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);

@@ -132,13 +132,13 @@ class AttachmentRecordTest {
                 author("ledger_batch: transition", s -> {
                     SaveResult i = s.newIssue("i");
                     return new Prepared(i.id(), (att, rid) -> s.bean(BatchService.class).batch(Scenario.AUTHOR, rid,
-                            List.of(new BatchOpInput.Transition("issue", i.id(), 1L, "DISPUTED", Scenario.REASON,
+                            List.of(BatchOpInput.Transition.of("issue", i.id(), 1L, "DISPUTED", Scenario.REASON,
                                     Scenario.EVIDENCE, null, null, att))));
                 }),
                 author("ledger_batch: record_deliverable", s -> {
                     SaveResult i = s.newIssue("i");
                     return new Prepared(i.id(), (att, rid) -> s.bean(BatchService.class).batch(Scenario.AUTHOR, rid,
-                            List.of(new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change",
+                            List.of(BatchOpInput.RecordDeliverable.of("issue", i.id(), "code_change",
                                     Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null,
                                     null, null, att))));
                 }),

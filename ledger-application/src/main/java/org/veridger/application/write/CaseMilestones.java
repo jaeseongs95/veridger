@@ -59,7 +59,7 @@ class CaseMilestones {
     /** Holds a milestone that results are sent for; one without test cases takes none. */
     TestRunRepository.Summary holdForResults(String project, String milestone) {
         TestRunRepository.Summary summary = hold(project, milestone);
-        if (cases.milestoneLinks(project, milestone).isEmpty()) {
+        if (!cases.hasMilestoneLinks(project, milestone)) {
             throw ValidationException.invalid("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY);
         }
         return summary;

@@ -69,17 +69,17 @@ public record HookInstallOptions(
         if (!help) {
             validateVersion(version);
             if (releaseTag != null && !VERSION_TAG.matcher(releaseTag).matches()) {
-                throw new HookInstallException("invalid --release-tag value (expected vX.Y.Z)");
+                throw new HookInstallException("invalid --release-tag value (expected vX.Y.Z)", null);
             }
             if (!REPO_PATTERN.matcher(repo).matches()) {
-                throw new HookInstallException("invalid --repo value");
+                throw new HookInstallException("invalid --repo value", null);
             }
             if (hosts.isEmpty()) {
-                throw new HookInstallException("at least one host must be selected");
+                throw new HookInstallException("at least one host must be selected", null);
             }
             String computed = resolveInstallTag(version, versionGiven, releaseTag);
             if (!INSTALL_TAG.matcher(computed).matches()) {
-                throw new HookInstallException("invalid install tag: " + computed);
+                throw new HookInstallException("invalid install tag: " + computed, null);
             }
         }
     }
@@ -196,12 +196,12 @@ public record HookInstallOptions(
                     cursor++;
                 }
                 if (collected.isEmpty()) {
-                    throw new HookInstallException("missing value for option: --hosts");
+                    throw new HookInstallException("missing value for option: --hosts", null);
                 }
                 hostsCsv = collected.toString();
                 index = cursor;
             } else {
-                throw new HookInstallException("unknown option: " + raw);
+                throw new HookInstallException("unknown option: " + raw, null);
             }
         }
 
@@ -221,13 +221,13 @@ public record HookInstallOptions(
                 Client host = HOSTS_BY_NAME.get(normalized);
                 if (host == null) {
                     throw new HookInstallException(
-                            "unknown host: " + normalized + " (expected codex, claude, antigravity or gemini)");
+                            "unknown host: " + normalized + " (expected codex, claude, antigravity or gemini)", null);
                 }
                 selected.add(host);
             }
         }
         if (selected.isEmpty()) {
-            throw new HookInstallException("at least one host must be selected");
+            throw new HookInstallException("at least one host must be selected", null);
         }
         return Collections.unmodifiableSet(selected);
     }
@@ -248,13 +248,13 @@ public record HookInstallOptions(
 
     private static void validateVersion(String version) {
         if (!"latest".equals(version) && !VERSION_TAG.matcher(version).matches()) {
-            throw new HookInstallException("invalid --version tag (expected latest or vX.Y.Z)");
+            throw new HookInstallException("invalid --version tag (expected latest or vX.Y.Z)", null);
         }
     }
 
     private static String requireNextValue(List<String> args, int index, String option) {
         if (index + 1 >= args.size() || args.get(index + 1).isEmpty() || args.get(index + 1).startsWith("--")) {
-            throw new HookInstallException("missing value for option: " + option);
+            throw new HookInstallException("missing value for option: " + option, null);
         }
         return args.get(index + 1);
     }
@@ -262,7 +262,7 @@ public record HookInstallOptions(
     private static String requireInlineValue(String raw, String prefix) {
         String value = raw.substring(prefix.length());
         if (value.isEmpty()) {
-            throw new HookInstallException("missing value for option: " + raw);
+            throw new HookInstallException("missing value for option: " + raw, null);
         }
         return value;
     }

@@ -74,7 +74,7 @@ class OAuthApplicationFlowTest {
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
     private static final String LOCK_ORDER_REDIRECT = "https://client.example.test/lock-order";
-    private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
+    private static final TokenPolicy POLICY = TokenPolicy.of(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
 
     private static String pkceChallenge(String verifier) throws Exception {

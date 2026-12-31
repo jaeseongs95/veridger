@@ -62,7 +62,7 @@ class OAuthOperationsLogTest {
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE = "https://mcp.example.test/mcp";
     private static final String CALLBACK = "http://127.0.0.1:43210/oauth/callback";
-    private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE, Duration.ofMinutes(15), Duration.ofDays(30));
+    private static final TokenPolicy POLICY = TokenPolicy.of(ISSUER, RESOURCE, Duration.ofMinutes(15), Duration.ofDays(30));
     private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-operations-log";
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8446")

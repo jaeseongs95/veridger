@@ -439,7 +439,8 @@ class OAuthAccessTokenProviderBoundaryTest {
     private OAuthLogin impatientProvider(String name) throws IOException {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(),
                 OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), new SecureRandom(), Duration.ofSeconds(2),
-                HttpConnections.clientOfThisProcess()), Calls.writing(new RecordingOutput(), messages()));
+                HttpConnections.clientOfThisProcess(),
+                OAuthConfiguration.tokenRequests()), Calls.writing(new RecordingOutput(), messages()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9226")
@@ -603,7 +604,8 @@ class OAuthAccessTokenProviderBoundaryTest {
     private OAuthLogin provider(OAuthTokenCache cache, RecordingOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.clientOfThisProcess()),
+                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.clientOfThisProcess(),
+                OAuthConfiguration.tokenRequests()),
                 Calls.writing(output, messages()));
     }
 

@@ -101,7 +101,7 @@ public record HostHookCommand(String command, List<String> arguments) {
     private static String cmdWord(String path, Client client) {
         if (path.indexOf('%') >= 0 || path.indexOf('!') >= 0 || path.indexOf('"') >= 0) {
             throw new HookInstallException(client.argument() + " runs its hook in cmd.exe, which cannot take the path " + path
-                    + ": choose a folder without a percent sign, an exclamation mark or a quote (--data-dir, --java)");
+                    + ": choose a folder without a percent sign, an exclamation mark or a quote (--data-dir, --java)", null);
         }
         return "\"" + forwardSlashes(path) + "\"";
     }

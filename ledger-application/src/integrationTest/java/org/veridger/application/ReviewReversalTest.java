@@ -148,7 +148,7 @@ class ReviewReversalTest {
         };
         if (kind == HistoryEntity.ISSUE) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(), "code_change", Scenario.ref('c'),
+                    RecordDeliverableCommand.of(Scenario.uuid(), "issue", record.id(), "code_change", Scenario.ref('c'),
                             Scenario.REASON, "repo/e2e", "the fix", null, null, null, Boolean.FALSE, null)));
         } else {
             s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
@@ -199,7 +199,7 @@ class ReviewReversalTest {
 
     private void deliverMore(Scenario s, String issueId, char ref) {
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
+                RecordDeliverableCommand.of(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
                         Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.FALSE, null)));
     }
 
@@ -260,7 +260,7 @@ class ReviewReversalTest {
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, HistoryEntity.ISSUE, first.id());
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "issue", first.id(), "code_change", Scenario.ref('b'),
+                RecordDeliverableCommand.of(Scenario.uuid(), "issue", first.id(), "code_change", Scenario.ref('b'),
                         Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.FALSE, null)));
         assertThat(s.stateOf(HistoryEntity.ISSUE, first.id())).isEqualTo("OPEN");
         Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, first.id(), 4, "VERIFIED", EVIDENCE),
@@ -319,9 +319,9 @@ class ReviewReversalTest {
         String reviewer = s.actorWith("verify");
         TransitionResult returned = returned(s, reviewer, HistoryEntity.ISSUE, record.id());
         s.bean(ReviewService.class).reviewCorrect(reviewer,
-                new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON));
+                CorrectCommand.of(Scenario.uuid(), returned.historyId(), Scenario.REASON));
         long created = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, record.id()).getFirst().id());
-        s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), created,
+        s.bean(CorrectService.class).correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), created,
                 Scenario.REASON));
 
         Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, record.id(), 3, "VERIFIED", EVIDENCE),
@@ -330,7 +330,7 @@ class ReviewReversalTest {
         SaveResult other = s.resolvedIssue("reviewer correction only");
         TransitionResult otherReturn = returned(s, reviewer, HistoryEntity.ISSUE, other.id());
         s.bean(ReviewService.class).reviewCorrect(reviewer,
-                new CorrectCommand(Scenario.uuid(), otherReturn.historyId(), Scenario.REASON));
+                CorrectCommand.of(Scenario.uuid(), otherReturn.historyId(), Scenario.REASON));
         assertThat(review(s, reviewer, HistoryEntity.ISSUE, other.id(), 3, "VERIFIED", EVIDENCE).to())
                 .isEqualTo("VERIFIED");
     }
@@ -348,7 +348,7 @@ class ReviewReversalTest {
         TransitionResult restored = reviews.review(reviewer, command);
 
         assertThat(reviews.review(reviewer, command)).isEqualTo(restored);
-        var correction = new CorrectCommand(Scenario.uuid(), restored.historyId(), Scenario.REASON);
+        var correction = CorrectCommand.of(Scenario.uuid(), restored.historyId(), Scenario.REASON);
         Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         assertThat(reviews.reviewCorrect(reviewer, correction).corrects()).isEqualTo(restored.historyId());

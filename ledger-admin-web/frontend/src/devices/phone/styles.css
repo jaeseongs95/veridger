@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* what gets the focus comes to rest between the bars, never under them */
+@layer base {
+  html:where([data-device="phone"]) {
+    scroll-padding: 4.5rem 0 6.5rem;
+  }
+}
+
+/*
+ * What is typed or chosen is 16px at least, or the browser zooms into the field. It stands outside every layer, so it holds
+ * over any size or class that a control names.
+ */
+[data-device="phone"] :is(input, select, textarea) {
+  font-size: var(--text-md);
+}

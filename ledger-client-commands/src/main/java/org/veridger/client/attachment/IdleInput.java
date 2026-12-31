@@ -7,12 +7,12 @@ import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.core.task.AsyncTaskExecutor;
 
 /**
  * An input stream that gives up when it delivers nothing for the idle time. The request timeout of the HTTP client only covers
@@ -25,16 +25,19 @@ final class IdleInput implements AutoCloseable {
 
     private final InputStream source;
     private final Duration idle;
-    private final ExecutorService reader = Executors.newSingleThreadExecutor(
-            Thread.ofPlatform().daemon().name("idle-input").factory());
+    /** Runs each read on a thread other than the caller's; the program owns it, so this stream does not end it. */
+    private final AsyncTaskExecutor reader;
+    /** The read in flight, cancelled when the stream is closed under it. */
+    private @Nullable Future<Integer> pending;
 
     /** As {@link InputStream#read(byte[])}; a read that does not end within the idle time closes the stream and fails. */
     int read(byte[] buffer) throws IOException {
-        Future<Integer> pending = reader.submit(() -> source.read(buffer));
+        Future<Integer> submitted = reader.submit(() -> source.read(buffer));
+        pending = submitted;
         try {
-            return pending.get(idle.toNanos(), TimeUnit.NANOSECONDS);
+            return submitted.get(idle.toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException stalled) {
-            pending.cancel(true);
+            submitted.cancel(true);
             SocketTimeoutException timeout = new SocketTimeoutException("no data for " + idle);
             timeout.initCause(stalled);
             throw closedAfter(timeout);
@@ -63,7 +66,9 @@ final class IdleInput implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        reader.shutdownNow();
+        if (pending != null) {
+            pending.cancel(true);
+        }
         source.close();
     }
 }

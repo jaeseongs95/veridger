@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -208,17 +209,41 @@ public class TestsScanCommand implements LedgerCommand {
     }
 
     private ScanOutcome scan(CommandCall call, List<SourceFiles.SourceFile> found, Path projectRoot, @Nullable String framework) {
-        List<JavaSourceFile> javaFiles = new ArrayList<>();
+        List<Path> javaFiles = new ArrayList<>();
         Map<SourceScanLanguage, List<Path>> delegated = new EnumMap<>(SourceScanLanguage.class);
         for (SourceFiles.SourceFile file : found) {
             if (file.language() == SourceScanLanguage.JAVA) {
-                javaFiles.add(JavaSourceFile.parse(sources.text(call, file.path()), SourceFiles.relativize(file.path(), projectRoot)));
+                javaFiles.add(file.path());
             } else {
                 // JS/TS and Python are read by the parsers of their own languages (LanguageDiscovery).
                 delegated.computeIfAbsent(file.language(), ignored -> new ArrayList<>()).add(file.path());
             }
         }
-        return collect(call, javaFiles, delegated, projectRoot, framework, found.size());
+        return collect(call, parseJava(call, javaFiles, projectRoot), delegated, projectRoot, framework, found.size());
+    }
+
+    /**
+     * Reads and parses the Java files side by side, on the common pool of the JVM, which bounds all scans of a resident
+     * program together; the other requests have threads of their own. The files come in the order of {@code paths}, and of
+     * several that cannot be read or parsed, the first of that order is told.
+     */
+    private List<JavaSourceFile> parseJava(CommandCall call, List<Path> paths, Path projectRoot) {
+        return paths.parallelStream()
+                .map(path -> attempt(() -> JavaSourceFile.parse(sources.text(call, path),
+                        SourceFiles.relativize(path, projectRoot))))
+                .toList().stream().map(Supplier::get).toList();
+    }
+
+    /** What {@code work} gave, or the refusal that it ended with, to be thrown where it is asked for. */
+    private static <T> Supplier<T> attempt(Supplier<T> work) {
+        try {
+            T done = work.get();
+            return () -> done;
+        } catch (RuntimeException refused) {
+            return () -> {
+                throw refused;
+            };
+        }
     }
 
     /** Puts the tests of all languages together, so that a number on two tests is found whatever they are written in. */

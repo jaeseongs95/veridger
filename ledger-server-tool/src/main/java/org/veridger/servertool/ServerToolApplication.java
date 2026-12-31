@@ -5,7 +5,6 @@ package org.veridger.servertool;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -16,6 +15,7 @@ import org.springframework.core.env.MapPropertySource;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.commandline.CliHelp;
 import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.LedgerCommandParser;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.commandline.StandaloneCommand;
 import org.veridger.commandline.StreamCliOutput;
@@ -72,7 +72,7 @@ public class ServerToolApplication {
 
     /** Runs a command line of {@code ledger-server-tool} and returns its exit code. */
     static int runProgram(String[] args, CliOutput output) {
-        return new DefaultApplicationArguments(args).getNonOptionArgs().stream().findFirst().flatMap(ServerCommand::parse)
+        return LedgerCommandParser.commandWord(args).flatMap(ServerCommand::parse)
                 .map(_ -> run(args, PROGRAM_BASENAMES, output))
                 .orElseGet(() -> StandaloneCommand.refuse(program(), args, output));
     }
@@ -89,7 +89,9 @@ public class ServerToolApplication {
                     InstallCommandConfiguration.class, InstallCommand.class), args, basenames, output);
             case HOST_UPDATE -> StandaloneCommand.run(new SmallContextCommand(ServerCommand.HOST_UPDATE, HostUpdateCommand.EVERY_OPTION,
                     HostUpdateConfiguration.class, HostUpdateCommand.class), args, basenames, output);
-            case null, default -> SpringApplication.exit(application(basenames).run(args));
+            // Spring Boot would refuse an option without a name with the word, and so its value, in the message
+            case null, default -> LedgerCommandParser.hasUnnamedOption(args) ? StandaloneCommand.refuse(program(), args, output)
+                    : SpringApplication.exit(application(basenames).run(args));
         };
     }
 
