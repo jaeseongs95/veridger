@@ -21,12 +21,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
+import java.util.function.LongSupplier;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -35,11 +36,11 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.WorkRuleConsoleService;
 import org.veridger.admin.security.AdminTokenProvider;
-import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.FailurePage;
@@ -78,6 +79,8 @@ class StepUpReauthPolicyTest {
             List.of());
     private final OwnerActorResolver owners = mock(OwnerActorResolver.class);
     private final WorkRuleScreens screens = mock(WorkRuleScreens.class);
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7331")
     @Test
@@ -85,8 +88,9 @@ class StepUpReauthPolicyTest {
     void ruleSetPublishSpendsTheProofForEveryOtherSensitiveAction() {
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         MockHttpServletRequest request = signedIn(owner);
-        StepUpReauthResolver stepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
-        WorkRuleConsoleService rules = rules(stepUps);
+        BeanFactory console = console(screens);
+        StepUpReauthResolver stepUps = console.getBean(StepUpReauthResolver.class);
+        WorkRuleConsoleService rules = console.getBean(WorkRuleConsoleService.class);
         when(screens.isGlobalSet(SET)).thenReturn(true);
         doAnswer(inv -> {
             inv.getArgument(5, Runnable.class).run();
@@ -105,12 +109,9 @@ class StepUpReauthPolicyTest {
 
         // When the locked set is not global (callback skipped), the proof stays unspent and blank inline token is ignored.
         WorkRuleScreens localScreens = mock(WorkRuleScreens.class);
-        StepUpReauthResolver localStepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
-        LedgerAdminProperties properties = tokenProperties();
-        LoginAttempts localAttempts = new LoginAttempts(properties, () -> 0L);
-        ReauthService localReauth = new ReauthService(new AdminTokenProvider(properties, localAttempts, NO_DELAY),
-                localAttempts, NO_DELAY, none(), none(), FIXED_CLOCK);
-        WorkRuleConsoleService localRules = new WorkRuleConsoleService(localScreens, localStepUps, localReauth);
+        BeanFactory local = console(localScreens);
+        StepUpReauthResolver localStepUps = local.getBean(StepUpReauthResolver.class);
+        WorkRuleConsoleService localRules = local.getBean(WorkRuleConsoleService.class);
         ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, NOW);
         localRules.publishSharedSet(SET, 4L, "Publish project-linked rules", "", owner, request, NO_RECOVERY);
         verify(localScreens).publishSharedSet(eq(SET), eq(4L), eq("Publish project-linked rules"), eq(owner), any(),
@@ -124,8 +125,9 @@ class StepUpReauthPolicyTest {
     void stepUpActionSpendsTheProofForTheRuleSetActions() {
         OwnerIdentity owner = OwnerIdentity.of("passkey:cred-1");
         MockHttpServletRequest request = signedIn(owner);
-        StepUpReauthResolver stepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
-        WorkRuleConsoleService rules = rules(stepUps);
+        BeanFactory console = console(screens);
+        StepUpReauthResolver stepUps = console.getBean(StepUpReauthResolver.class);
+        WorkRuleConsoleService rules = console.getBean(WorkRuleConsoleService.class);
         ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_PASSKEY, NOW);
 
         StepUpState ciArgument = stepUps.resolve(request);
@@ -172,13 +174,15 @@ class StepUpReauthPolicyTest {
 
         ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, verifiedAt);
         Clock lastSecond = Clock.fixed(verifiedAt.plus(ReauthSession.REAUTH_TTL).minusSeconds(1), ZoneOffset.UTC);
-        StepUpState inTime = new StepUpReauthResolver(owners, lastSecond).resolve(request);
+        StepUpState inTime = console(lastSecond, SignInMethod.TOKEN, screens).getBean(StepUpReauthResolver.class)
+                .resolve(request);
         assertThat(inTime.verified()).isTrue();
         assertThat(inTime.verifiedAt()).isEqualTo(verifiedAt);
         inTime.requireAndConsume();
 
         ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, verifiedAt);
-        StepUpReauthResolver atTheEnd = new StepUpReauthResolver(owners, FIXED_CLOCK);
+        BeanFactory end = console(screens);
+        StepUpReauthResolver atTheEnd = end.getBean(StepUpReauthResolver.class);
         StepUpState expired = atTheEnd.resolve(request);
         assertThat(expired.verified()).isFalse();
         assertRefused(expired::requireAndConsume);
@@ -188,15 +192,16 @@ class StepUpReauthPolicyTest {
             return null;
         }).when(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish after the window"), eq(owner), any(),
                 any(Runnable.class));
-        assertRefused(() -> rules(atTheEnd).publishSharedSet(SET, 3L, "Publish after the window", null, owner,
+        assertRefused(() -> end.getBean(WorkRuleConsoleService.class).publishSharedSet(SET, 3L, "Publish after the window", null, owner,
                 request, NO_RECOVERY));
         verify(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish after the window"), eq(owner), any(),
                 any(Runnable.class));
 
         // A valid inline token is verified before locking and spent when the locked set is global.
         ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, NOW.minusSeconds(600));
-        StepUpReauthResolver inlineStepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
-        rules(inlineStepUps).publishSharedSet(SET, 3L, "Publish after the window", OWNER_TOKEN, owner, request,
+        BeanFactory inline = console(screens);
+        StepUpReauthResolver inlineStepUps = inline.getBean(StepUpReauthResolver.class);
+        inline.getBean(WorkRuleConsoleService.class).publishSharedSet(SET, 3L, "Publish after the window", OWNER_TOKEN, owner, request,
                 NO_RECOVERY);
         assertThat(inlineStepUps.resolve(request).verified()).isFalse();
     }
@@ -207,8 +212,9 @@ class StepUpReauthPolicyTest {
     void inlineTokenIsOneReauthenticationOfTheSameService() {
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         MockHttpServletRequest request = signedIn(owner);
-        StepUpReauthResolver stepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
-        WorkRuleConsoleService rules = rules(stepUps);
+        BeanFactory console = console(screens);
+        StepUpReauthResolver stepUps = console.getBean(StepUpReauthResolver.class);
+        WorkRuleConsoleService rules = console.getBean(WorkRuleConsoleService.class);
 
         assertThatThrownBy(() -> rules.toggleAllProjects(SET, true, 0L, "Promote the rules to every project",
                 "wrong-secret-token-99999", owner, request, NO_RECOVERY))
@@ -236,14 +242,14 @@ class StepUpReauthPolicyTest {
     @EnumSource(value = SignInMethod.class, names = "TOKEN", mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("where the owner signs in with a passkey or OpenID Connect, the admin token as a bearer is never the proof of a re-authentication")
     void theBearerTokenProvesNothingWhereItIsNotTheSignIn(SignInMethod signIn) {
-        LedgerAdminProperties properties = properties(signIn);
-        Authentication bearer = new AdminTokenProvider(properties, new LoginAttempts(properties, () -> 0L), NO_DELAY)
+        BeanFactory console = console(FIXED_CLOCK, signIn, screens);
+        Authentication bearer = console.getBean(AdminTokenProvider.class)
                 .authenticate(new BearerTokenAuthenticationToken(OWNER_TOKEN));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setUserPrincipal(bearer);
         when(owners.of(bearer)).thenReturn(OwnerIdentity.of("token:owner"));
 
-        StepUpState state = new StepUpReauthResolver(owners, FIXED_CLOCK).resolve(request);
+        StepUpState state = console.getBean(StepUpReauthResolver.class).resolve(request);
 
         assertThat(state.verified()).isFalse();
         assertRefused(state::requireAndConsume);
@@ -264,12 +270,20 @@ class StepUpReauthPolicyTest {
         return request;
     }
 
-    private WorkRuleConsoleService rules(StepUpReauthResolver stepUps) {
-        LedgerAdminProperties properties = tokenProperties();
-        LoginAttempts attempts = new LoginAttempts(properties, () -> 0L);
-        ReauthService reauth = new ReauthService(new AdminTokenProvider(properties, attempts, NO_DELAY), attempts,
-                NO_DELAY, none(), none(), FIXED_CLOCK);
-        return new WorkRuleConsoleService(screens, stepUps, reauth);
+    /** The token console on the fixed clock over {@code rules}, with a re-authentication of its own. */
+    private BeanFactory console(WorkRuleScreens rules) {
+        return console(FIXED_CLOCK, SignInMethod.TOKEN, rules);
+    }
+
+    private BeanFactory console(Clock clock, SignInMethod signIn, WorkRuleScreens rules) {
+        return beans.open(givens -> {
+            givens.registerBean(LedgerAdminProperties.class, () -> properties(signIn));
+            givens.registerBean(LongSupplier.class, () -> () -> 0L);
+            givens.registerBean(LoginDelay.class, () -> NO_DELAY);
+            givens.registerBean(Clock.class, () -> clock);
+            givens.registerBean(OwnerActorResolver.class, () -> owners);
+            givens.registerBean(WorkRuleScreens.class, () -> rules);
+        }, AdminTestBeans.RuleConsole.class);
     }
 
     private static void assertRefused(Runnable sensitiveAction) {
@@ -277,10 +291,6 @@ class StepUpReauthPolicyTest {
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.REAUTH_REQUIRED);
-    }
-
-    private static LedgerAdminProperties tokenProperties() {
-        return properties(SignInMethod.TOKEN);
     }
 
     private static LedgerAdminProperties properties(SignInMethod signIn) {
@@ -294,14 +304,5 @@ class StepUpReauthPolicyTest {
                 new LedgerAdminProperties.Passkey("localhost", List.of("http://localhost:8081"), "Veridger"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));
-    }
-
-    private static <T> ObjectProvider<T> none() {
-        return new ObjectProvider<>() {
-            @Override
-            public @Nullable T getIfAvailable() {
-                return null;
-            }
-        };
     }
 }
