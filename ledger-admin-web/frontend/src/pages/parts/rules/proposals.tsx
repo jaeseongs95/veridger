@@ -14,7 +14,7 @@ import { Badge, Notice, Status } from "@/ui/status";
 import { Code, None, Time } from "@/ui/text";
 import { Approve, DraftsLink, Reject, rejects } from "./decision";
 import { useNarrow } from "./narrow";
-import { Compare, PhoneTitle } from "./text";
+import { Compare } from "./text";
 import type { Proposal, Space, WorkProps } from "./types";
 
 /** The proposal in the popup: read first, or with the form of a decision. */
@@ -153,7 +153,7 @@ function Pending({ decide }: { decide: (opened: Opened) => void }) {
         { key: "at", header: t("rules.proposal.proposedAtSorted"), essential: true, cell: (proposal) => <Time at={proposal.proposedAt} /> },
       ]}
       item={(proposal) => ({
-        title: <PhoneTitle>{title(proposal)}</PhoneTitle>,
+        title: title(proposal),
         subtitle: proposal.proposalId,
         status: kind(proposal),
         facts: [level(proposal), proposer(proposal), <Time key="at" at={proposal.proposedAt} />],
@@ -213,7 +213,7 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
           { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },
         ]}
         item={(proposal) => ({
-          title: <PhoneTitle>{title(proposal)}</PhoneTitle>,
+          title: title(proposal),
           subtitle: proposal.proposalId,
           status: state(proposal),
           facts: [
