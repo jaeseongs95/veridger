@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -30,7 +31,9 @@ class AotStartTest {
     /** What the training start of the stand-in does: it succeeds, fails with a cache, or fails without one. */
     private int trainingExit;
     private boolean cacheMade = true;
-    private final List<List<String>> started = new ArrayList<>();
+    /** Whether the JVM of the stand-in takes a cache that is there. */
+    private boolean cacheAccepted = true;
+    private final List<List<String>> started = Collections.synchronizedList(new ArrayList<>());
 
     @BeforeEach
     void install() throws IOException {
@@ -56,6 +59,9 @@ class AotStartTest {
                 Path destination = Files.createDirectories(Path.of(arguments.getLast()));
                 Files.copy(jar, destination.resolve(jar.getFileName().toString()));
                 return new HostCommands.CommandResult(0, "", "", false);
+            }
+            if (arguments.contains("-XX:AOTMode=on")) {
+                return new HostCommands.CommandResult(cacheAccepted ? 0 : 1, "", "", false);
             }
             String output = "-XX:AOTCacheOutput=";
             Path cache = Path.of(arguments.stream().filter(word -> word.startsWith(output)).findFirst().orElseThrow()
@@ -158,5 +164,58 @@ class AotStartTest {
         AotStart.removeUnused(lib);
 
         assertThat(builds(AotStart.Program.MCP)).containsExactlyInAnyOrder(first.getParent(), foreign);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS201")
+    @Test
+    @DisplayName("a build over the same JAR keeps the cache that the JVM takes, and trains nothing")
+    void theCacheOfTheSameJarIsKept() throws Exception {
+        AotStart.build(jvm(), lib, etc, "java");
+        Path first = named(AotStart.Program.MCP);
+        AotStart.reset(lib);
+        started.clear();
+
+        assertThat(AotStart.build(jvm(), lib, etc, "java")).isEmpty();
+
+        assertThat(named(AotStart.Program.MCP)).isEqualTo(first);
+        assertThat(builds(AotStart.Program.MCP)).containsExactly(first.getParent());
+        assertThat(started).noneMatch(command -> command.stream().anyMatch(word -> word.startsWith("-XX:AOTCacheOutput=")));
+        assertThat(started).filteredOn(command -> command.contains("-XX:AOTMode=on")).hasSize(3);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS202")
+    @Test
+    @DisplayName("a kept cache stands beside a fresh extraction, and one that the JVM refuses is made anew")
+    void onlyTheCacheOfAnEarlierBuildIsKept() throws Exception {
+        AotStart.build(jvm(), lib, etc, "java");
+        Path first = named(AotStart.Program.MCP);
+        Files.writeString(first, "changed");
+        Path added = Files.writeString(first.resolveSibling("added.jar"), "added");
+
+        AotStart.build(jvm(), lib, etc, "java");
+
+        assertThat(named(AotStart.Program.MCP)).isEqualTo(first).hasContent("first mcp");
+        assertThat(added).doesNotExist();
+
+        cacheAccepted = false;
+        Files.writeString(first.resolveSibling("app.aot"), "refused");
+        started.clear();
+        assertThat(AotStart.build(jvm(), lib, etc, "java")).isEmpty();
+
+        assertThat(named(AotStart.Program.MCP).resolveSibling("app.aot")).hasContent("cache");
+        assertThat(builds(AotStart.Program.MCP)).hasSize(1);
+        assertThat(started).filteredOn(command -> command.stream().anyMatch(word -> word.startsWith("-XX:AOTCacheOutput=")))
+                .hasSize(3);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS203")
+    @Test
+    @DisplayName("the programs are built side by side on a host with two processors and 8 GiB or more, else one after another")
+    void fewProcessorsOrLittleMemoryBuildInTurn() {
+        long gibibyte = 1024L * 1024 * 1024;
+
+        assertThat(AotStart.buildsAtOnce(2, 8 * gibibyte)).isEqualTo(3);
+        assertThat(AotStart.buildsAtOnce(1, 64 * gibibyte)).isEqualTo(1);
+        assertThat(AotStart.buildsAtOnce(16, 8 * gibibyte - 1)).isEqualTo(1);
     }
 }
