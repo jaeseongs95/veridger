@@ -19,6 +19,8 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -26,6 +28,7 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,11 +36,17 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.testing.EnglishMessages;
+import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.AclAccess;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.servertool.secret.SecretFolder;
@@ -52,6 +61,7 @@ import org.veridger.servertool.support.RecordingHostAccounts;
  * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@code WindowsSecretsTest} and the Windows test server.
  */
 @VeridgerKind("UNIT")
+@ExtendWith(EnglishMessages.class)
 class WindowsPlatformTest {
 
     private record Principal(String name) implements UserPrincipal {
@@ -72,6 +82,8 @@ class WindowsPlatformTest {
 
     private final WindowsAccess access = mock(WindowsAccess.class);
     private final HostFiles host = mock(HostFiles.class);
+    private final RecordingOutput output = new RecordingOutput();
+    private final CliMessages messages = CliMessages.of(List.of("server-messages"));
     private final DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
     private WindowsPlatform platform;
     private Path home;
@@ -85,7 +97,7 @@ class WindowsPlatformTest {
     void setUp() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(Map.of(), Map.of(), Map.of(WellKnownAccount.SYSTEM, SYSTEM,
                 WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS, WellKnownAccount.SERVICE, SERVICE));
-        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
+        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles(), output, messages);
         home = tmp.resolve("C/ProgramData/veridger");
         secrets = home.resolve("etc/secrets");
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
@@ -217,6 +229,68 @@ class WindowsPlatformTest {
         verify(access, never()).set(argThat(path -> path != null && path.startsWith(secrets)), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC05")
+    @Test
+    @DisplayName("a secret that the running account may not give to the host updater is left as it is: the run goes on, takes nothing back and says which folder, what follows and what to do, without the name of a secret")
+    void aSecretThatIsRefusedDoesNotStopTheRun() throws IOException {
+        installed();
+        secretsAsAnEarlierReleaseLeftThem();
+        Path refused = secrets.resolve("admin").resolve("ledger.admin.token");
+        doThrow(new AccessDeniedException(refused.toString())).when(access).set(eq(refused), any());
+
+        prepare();
+
+        verify(access).set(eq(secrets.resolve("admin")), any());
+        verify(access).set(eq(secrets.resolve("common").resolve("ledger.jdbc.password")), any());
+        verify(access, never()).restore(any());
+        assertThat(output.warnings()).singleElement().asString()
+                .contains(secrets.resolve("admin").toString(), "without an AOT cache", "installer")
+                .doesNotContain("ledger.admin.token", "never-printed");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC06")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("folders of secrets that are closed to the running account, as those of another administrator are, are left as they are with a warning each and the run goes on")
+    void foldersThatAreClosedDoNotStopTheRun() throws IOException {
+        installed();
+        UserPrincipal other = FileSystems.getDefault().getUserPrincipalLookupService()
+                .lookupPrincipalByName("NT SERVICE\\EventLog");
+        Path common = secrets.resolve("common");
+        Map<Path, List<AclEntry>> before = new LinkedHashMap<>();
+        for (Path path : List.of(common, secrets)) {
+            before.put(path, AclAccess.read(path));
+        }
+        try {
+            for (Path path : before.keySet()) {
+                AclAccess.set(path, List.of(WindowsAccess.allow(other, ServicePrincipalAcl.READ_FOLDER, false)));
+            }
+            when(access.save(argThat(path -> path != null && path.startsWith(common))))
+                    .thenThrow(new AccessDeniedException(common.toString()));
+
+            prepare();
+
+            assertThat(output.warnings()).anySatisfy(warning -> assertThat(warning).contains(common.toString()));
+            verify(access, never()).set(eq(common), any());
+        } finally {
+            for (Path path : List.of(secrets, common)) {
+                AclAccess.set(path, before.get(path));
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC07")
+    @Test
+    @DisplayName("a failure to add the read of the host updater that is no refusal of access fails the run")
+    void anotherFailureStillFailsTheRun() throws IOException {
+        installed();
+        secretsAsAnEarlierReleaseLeftThem();
+        IOException broken = new IOException("the device is not ready");
+        doThrow(broken).when(access).set(eq(secrets.resolve("admin")), any());
+
+        assertThatThrownBy(this::prepare).isSameAs(broken);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6341")
     @Test
     @DisplayName("PCS-034 / SPL-005 only the folders that are missing are made when the secrets folder exists without them (an installation made before the folders of the uses and before the attachments)")
@@ -316,7 +390,8 @@ class WindowsPlatformTest {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp, "NT SERVICE\\veridger-admin", admin), Map.of(),
                 Map.of(WellKnownAccount.SYSTEM, SYSTEM, WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS));
-        WindowsPlatform separated = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
+        WindowsPlatform separated = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles(), output,
+                messages);
 
         Map<Path, List<AclEntry>> written = new HashMap<>();
         doAnswer(call -> {

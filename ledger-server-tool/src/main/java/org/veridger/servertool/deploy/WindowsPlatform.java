@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
@@ -10,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.ArrayList;
@@ -22,6 +24,8 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.ErrorCode;
@@ -68,6 +72,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     private final WindowsAccess access;
     private final HostFiles host;
     private final DeployFiles files;
+    private final CliOutput output;
+    private final CliMessages messages;
 
     @Override
     public Platform platform() {
@@ -189,7 +195,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
             // inherits, so the ACL is written at once, not left to inheritance. The host updater also reads the folders of the
             // uses; an existing one and its secrets get that read added and nothing else.
             for (ServiceGrants.Grant secrets : ServiceGrants.secrets(path -> hostPath(root, path), layout)) {
-                if (!Files.isDirectory(secrets.folder(), LinkOption.NOFOLLOW_LINKS)) {
+                // neither there nor missing is a folder that is closed to the running account: it is not made again
+                if (Files.notExists(secrets.folder(), LinkOption.NOFOLLOW_LINKS)) {
                     Files.createDirectories(secrets.folder());
                     List<AclEntry> acl = new ArrayList<>(ServicePrincipalAcl.ownerOnly(installer, true));
                     ServiceGrants.entries(secrets, services, true, true).stream()
@@ -208,25 +215,38 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         }
     }
 
-    /** Adds the read of the host updater to an existing folder of secrets and its files, keeping what was there for a put-back. */
+    /**
+     * Adds the read of the host updater to an existing folder of secrets and its files, keeping what was there for a put-back.
+     * The read only makes the start after an automatic update faster, so a path that the running account may not change (made
+     * by another administrator) is left as it is with a warning, and the run goes on. No ownership is taken to get at it.
+     */
     private void letTheUpdaterRead(ServiceGrants.Grant secrets, UserPrincipal system, List<WindowsAccess.Saved> saved)
             throws IOException {
         List<Path> paths = new ArrayList<>(List.of(secrets.folder()));
+        boolean refused = false;
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(secrets.folder())) {
-            for (Path entry : entries) {
-                if (Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
-                    paths.add(entry);
-                }
-            }
+            entries.forEach(paths::add);
+        } catch (AccessDeniedException closed) {
+            refused = true;
         }
         for (Path path : paths) {
-            WindowsAccess.Saved before = access.save(path);
-            List<AclEntry> acl = ServiceGrants.withUpdaterRead(secrets, before.acl(), system,
-                    Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS));
-            if (!Objects.equals(acl, before.acl())) {
-                saved.add(before);
-                access.set(path, acl);
+            try {
+                BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                boolean folder = Objects.equals(path, secrets.folder());
+                if (folder || attributes.isRegularFile()) {
+                    WindowsAccess.Saved before = access.save(path);
+                    List<AclEntry> acl = ServiceGrants.withUpdaterRead(secrets, before.acl(), system, folder);
+                    if (!Objects.equals(acl, before.acl())) {
+                        access.set(path, acl);
+                        saved.add(before);
+                    }
+                }
+            } catch (AccessDeniedException closed) {
+                refused = true;
             }
+        }
+        if (refused) {
+            output.warn(messages.get("prepare-host.updater-not-let", secrets.folder().toString()));
         }
     }
 
