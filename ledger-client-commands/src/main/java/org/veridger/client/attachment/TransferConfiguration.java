@@ -33,12 +33,12 @@ public class TransferConfiguration {
         return new DownloadClient(endpoint, transfer, DownloadClient.IDLE, idleReadExecutor);
     }
 
-    /** The reads of a download, each on a virtual thread, so that a body that stops can be given up. */
+    /** The reads of a download, each on a thread of its own that no end of the program waits for, so that a body that stops can be given up. */
     @Bean
     @Lazy
     SimpleAsyncTaskExecutor idleReadExecutor() {
         SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("idle-input-");
-        executor.setVirtualThreads(true);
+        executor.setDaemon(true);
         return executor;
     }
 }

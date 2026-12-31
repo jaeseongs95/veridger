@@ -224,9 +224,9 @@ public final class AotStart {
 
         boolean service = program != Program.SERVER_TOOL;
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
-        Optional<Path> earlier = earlierBuild(programFolder, digest, folder);
-        if (earlier.isPresent() && putInPlaceOf(earlier.get(), folder)) {
-            folder = earlier.get();
+        Path earlier = earlierBuild(programFolder, digest, folder).orElse(null);
+        if (earlier != null && putInPlaceOf(earlier, folder)) {
+            folder = earlier;
             if (accepts(commands, program, folder, java, options)) {
                 return Optional.of(folder);
             }
