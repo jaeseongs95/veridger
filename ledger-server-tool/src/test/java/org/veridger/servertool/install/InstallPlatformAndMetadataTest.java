@@ -35,6 +35,7 @@ import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -54,7 +55,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
@@ -93,6 +93,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.HostUpdateHealthProbe;
 import org.veridger.servertool.secret.SecretInput;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.Logs;
 import org.w3c.dom.Document;
 
 @VeridgerKind("UNIT")
@@ -775,7 +776,7 @@ class InstallPlatformAndMetadataTest {
             return calls.size() == 1 ? failed(1) : new CommandResult(-1, "", "", true);
         });
 
-        Logger logger = (Logger) LoggerFactory.getLogger(SystemInstallPlatform.class);
+        Logger logger = Logs.logger(SystemInstallPlatform.class);
         ListAppender<ILoggingEvent> logged = new ListAppender<>();
         logged.start();
         logger.addAppender(logged);
@@ -1106,7 +1107,9 @@ class InstallPlatformAndMetadataTest {
         assertThat(specs).singleElement().satisfies(spec -> {
             assertThat(spec.strippedEnvPrefixes())
                     .containsAll(CommandSpec.MIGRATION_STRIPPED_PREFIXES);
-            assertThat(spec.environmentOverrides()).isEmpty();
+            // on Windows the step runs as the administrator, who reads nothing that the admin web writes
+            assertThat(spec.environmentOverrides()).containsExactly(
+                    Map.entry("LEDGER_SECRETS_DRIVER_STATE", plan.etc().resolve(".no-driver-state").toString()));
             assertThat(spec.arguments()).noneMatch(arg -> arg.contains("top-secret-pw"))
                     .contains("secret-set", "ledger.jdbc.password", "--if-absent", "--stdin");
         });

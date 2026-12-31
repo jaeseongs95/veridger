@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -44,6 +45,8 @@ class RealSchedulerProcessTest {
     /** The one start at login of the account, which the tests that change it take in turn. */
     static final String START_AT_LOGIN = "the start at login of the account";
 
+    private static final ThreadFactory READERS = Thread.ofPlatform().daemon().factory();
+
     @TempDir
     Path temp;
 
@@ -53,7 +56,9 @@ class RealSchedulerProcessTest {
     void theSchedulerRunsWhatTheInstallerRegisters() throws Exception {
         Map<String, String> host = new HashMap<>(System.getenv());
         host.put("java.home", System.getProperty("java.home"));
-        HookInstallEnvironment environment = HookInstallBootstrap.buildEnvironment(host);
+        HookInstallBootstrap.InstallFolders folders = HookInstallBootstrap.folders(host);
+        HookInstallEnvironment environment = HookInstallBootstrap.environment(folders,
+                HookInstallBootstrap.autostart(folders, READERS), new JarResidentControl(READERS), READERS);
         HookAutostart autostart = environment.autostart();
         SchedulerKind kind = autostart.kind();
         Path folder = Files.createDirectory(temp.toRealPath().resolve("a folder"));
@@ -68,7 +73,7 @@ class RealSchedulerProcessTest {
             if (kind == SchedulerKind.SCHTASKS) {
                 // systemd starts the service with its registration; a task waits for the next logon, or for this
                 assertThat(SystemHookAutostart.runCommand(List.of("schtasks.exe", "/Run", "/TN", entry.name()),
-                        Duration.ofSeconds(30), null)).returns(0, SystemHookAutostart.CommandOutput::exitCode);
+                        Duration.ofSeconds(30), null, READERS)).returns(0, SystemHookAutostart.CommandOutput::exitCode);
             }
             Waits.untilOrFail("the scheduler runs the start of the program", Duration.ofSeconds(60),
                     () -> Files.exists(folder.resolve("start")));

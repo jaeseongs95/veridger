@@ -23,9 +23,9 @@ import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SharedResources;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
-import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.Logs;
 
 /**
  * MCC-PRN-01: the HTTP errors of the server are answered by the one advice, also the failure nobody expected. (The size
@@ -48,8 +48,7 @@ class HttpErrorsTest {
     void anUnexpectedFailureIsTheCatchAll500(RawHttp http, McpSession session) {
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
-        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory
-                .getLogger(McpHttpExceptionAdvice.class);
+        ch.qos.logback.classic.Logger logger = Logs.logger(McpHttpExceptionAdvice.class);
         logger.addAppender(log);
         Reply reply;
         try {

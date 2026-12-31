@@ -34,7 +34,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
@@ -58,6 +57,7 @@ import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.testing.Logs;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -288,7 +288,7 @@ class TestsScanCommandBoundaryUnitTest {
 
     /** What the logger of {@code type} writes while {@code work} runs; a class that runs beside this one may add to it. */
     private static List<ILoggingEvent> logOf(Class<?> type, Runnable work) {
-        Logger logger = (Logger) LoggerFactory.getLogger(type);
+        Logger logger = Logs.logger(type);
         ListAppender<ILoggingEvent> events = new ListAppender<>();
         events.list = new CopyOnWriteArrayList<>();
         events.start();

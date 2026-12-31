@@ -152,7 +152,8 @@ class WindowsServiceAccessTest {
             }
             List<AclEntry> acl = new ArrayList<>(AclAccess.read(path));
             acl.add(WindowsAccess.allow(localService(), ServicePrincipalAcl.READ_FOLDER, Files.isDirectory(path)));
-            AclAccess.set(path, acl);
+            // the operator's folder outside the home takes what the folders above it give, as a folder that is made there does
+            AclAccess.set(path, acl, path.startsWith(home));
         }
         return home;
     }
@@ -364,6 +365,36 @@ class WindowsServiceAccessTest {
         assertThat(after).isEqualTo(before);
         assertThat(rights(made, localService())).isNotEmpty();
         assertThat(rights(made, mcp())).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10781")
+    @Test
+    @DisplayName("a folder outside the home goes on taking what the folders above give, after the change and after it is "
+            + "taken back")
+    void aFolderOutsideTheHomeKeepsItsInheritance() throws IOException {
+        installed();
+        Path outside = tmp.resolve("outside");
+        assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
+
+        AttachmentKeyRelocation.Reversal change = access().apply(separated, host, InstalledServices.localService());
+        assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
+
+        change.run();
+        assertThat(AclAccess.keepsOutInherited(outside)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10782")
+    @Test
+    @DisplayName("a file that has another name keeps its access: the account change adds no entry to it")
+    void aFileWithAnotherNameKeepsItsAccess() throws IOException {
+        Path home = installed();
+        Path elsewhere = Files.writeString(tmp.resolve("elsewhere"), "content");
+        Files.createLink(home.resolve("logs/second-name"), elsewhere);
+        List<AclEntry> before = AclAccess.read(elsewhere);
+
+        access().apply(separated, host, InstalledServices.localService());
+
+        assertThat(AclAccess.read(elsewhere)).isEqualTo(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10746")

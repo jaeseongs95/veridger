@@ -17,7 +17,6 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -26,6 +25,7 @@ import org.veridger.mcp.support.MutableTestClock;
 import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.OAuthWire;
 import org.veridger.mcp.support.OAuthWire.Answer;
+import org.veridger.testing.Logs;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -57,11 +57,11 @@ class OAuthLoggingTest {
                 Level.TRACE, "org.veridger", Level.DEBUG);
         Map<Logger, Level> before = new LinkedHashMap<>();
         levels.forEach((name, level) -> {
-            Logger logger = (Logger) LoggerFactory.getLogger(name);
+            Logger logger = Logs.logger(name);
             before.put(logger, logger.getLevel());
             logger.setLevel(level);
         });
-        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        Logger root = Logs.logger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
         root.addAppender(log);
