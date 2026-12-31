@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileOwnerAttributeView;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -331,7 +332,7 @@ public final class AotStart {
             // "... -u <account> --"
             UserPrincipal owner = output.getFileSystem().getUserPrincipalLookupService()
                     .lookupPrincipalByName(as.get(as.size() - 2));
-            Files.setOwner(output, owner);
+            own(output, owner);
             Path made = output.resolve(CACHE);
             List<String> train = new ArrayList<>(as);
             train.add(java);
@@ -344,7 +345,7 @@ public final class AotStart {
             DeployLayout layout = layout(lib, etc);
             train.add("--spring.config.import=" + DeployRenderer.configImport(layout, service(program, layout)));
             boolean succeeded = run(commands, train, folder).succeeded();
-            Files.setOwner(output, caller);
+            own(output, caller);
             if (!succeeded || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
                     || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
                 return false;
@@ -356,6 +357,12 @@ public final class AotStart {
         } finally {
             FolderRemoval.remove(output);
         }
+    }
+
+    /** Gives {@code path} itself this owner, never what a link points to. */
+    private static void own(Path path, UserPrincipal owner) throws IOException {
+        Objects.requireNonNull(Files.getFileAttributeView(path, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS),
+                "a file system without owners").setOwner(owner);
     }
 
     /** An earlier build of the same JAR with a cache that no other account than this one or an administrator can change. */

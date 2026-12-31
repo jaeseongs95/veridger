@@ -26,7 +26,7 @@ class AdministratorSettingsTest {
     @TempDir
     Path home;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS212")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8844")
     @Test
     @DisplayName("a command that an administrator's step runs takes nothing from the driver registration folder, and a command "
             + "that an operator types reads it")

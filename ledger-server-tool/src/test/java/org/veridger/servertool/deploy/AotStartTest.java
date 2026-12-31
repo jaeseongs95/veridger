@@ -224,7 +224,7 @@ class AotStartTest {
         assertThat(AotStart.buildsAtOnce(16, 8 * gibibyte - 1)).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS207")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8842")
     @Test
     @DisplayName("a training start reads nothing from a folder that a service may write, and takes the driver of the caller")
     void aTrainingStartReadsNothingThatAServiceWrites() throws Exception {
@@ -248,7 +248,7 @@ class AotStartTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS208")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8843")
     @Test
     @DisplayName("without a driver that only an administrator can change, no service is trained, and the server tool is")
     void noServiceIsTrainedWithoutATrustedDriver() throws Exception {
@@ -258,7 +258,7 @@ class AotStartTest {
         assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS213")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8845")
     @Test
     @DisplayName("where the services have an account, their JVMs start as it with the settings of the service, and no JVM of "
             + "the caller takes their cache")
@@ -274,12 +274,12 @@ class AotStartTest {
                             .asString().contains("/driver-state/jdbc-driver.yaml");
                 });
         // what starts as the caller and names a cache is the server tool's alone
-        assertThat(started).filteredOn(command -> !command.getFirst().equals("runuser"))
+        assertThat(started).filteredOn(command -> !"runuser".equals(command.getFirst()))
                 .allSatisfy(command -> assertThat(command).noneMatch(word -> word.contains("-XX:AOTCache")
                         && (word.contains("/run/mcp/") || word.contains("/run/admin/"))));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS214")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8846")
     @Test
     @DisplayName("where the account of the services cannot be used, no service is trained or tried")
     void noServiceIsTrainedWithoutItsAccount() throws Exception {
