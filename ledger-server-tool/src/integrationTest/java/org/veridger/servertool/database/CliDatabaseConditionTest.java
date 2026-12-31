@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
@@ -71,7 +72,14 @@ class CliDatabaseConditionTest {
     void register() throws Exception {
         Path drivers = OwnerOnlyFiles.restrict(Files.createDirectories(directory.toRealPath().resolve("drivers"))).toRealPath();
         jar = OwnerOnlyFiles.copy(PostgresDriverJar.path(), drivers.resolve("postgresql.jar")).toRealPath();
-        registration = new DriverRegistrar(new DriverLoader(), TestDatabaseSettings.fromSystemProperties().url(), drivers)
+        DriverRegistrar registrar;
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.register(DriverLoader.class);
+            context.registerBean(DriverRegistrar.class, TestDatabaseSettings.fromSystemProperties().url(), drivers);
+            context.refresh();
+            registrar = context.getBean(DriverRegistrar.class);
+        }
+        registration = registrar
                 .check(jar.toString(), PostgresDriverJar.DRIVER_CLASS, Instant.now());
     }
 

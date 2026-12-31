@@ -54,133 +54,136 @@ class VerificationQueryPlanTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0168")
     @Test
     @DisplayName("latestOnly verification page and counts avoid Seq Scan on verification_target and aggregate counts in one record scan on 1,000+ records")
-    void latestOnlyUsesTargetIndexesAndSinglePassCountsOnThousandRecords(LedgerTestContext ctx) {
-        Seed seed = new Seed(ctx);
-        Project project = seed.project();
-        VerificationRepository verifications = ctx.bean(VerificationRepository.class);
-        VerificationQueryRepository queries = ctx.bean(VerificationQueryRepository.class);
-        HistoryRepository history = ctx.bean(HistoryRepository.class);
-        IdAllocator ids = ctx.bean(IdAllocator.class);
-        org.springframework.jdbc.core.simple.JdbcClient jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
+    void latestOnlyUsesTargetIndexesAndSinglePassCountsOnThousandRecords() {
+        // the unfiltered plans and their buffer counts span every record of the database: a database of its own
+        try (LedgerTestContext ctx = LedgerTestContext.create()) {
+            Seed seed = new Seed(ctx);
+            Project project = seed.project();
+            VerificationRepository verifications = ctx.bean(VerificationRepository.class);
+            VerificationQueryRepository queries = ctx.bean(VerificationQueryRepository.class);
+            HistoryRepository history = ctx.bean(HistoryRepository.class);
+            IdAllocator ids = ctx.bean(IdAllocator.class);
+            org.springframework.jdbc.core.simple.JdbcClient jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
 
-        int taskCount = 50;
-        int recordsPerTask = 20;
-        String firstTaskId = ctx.tx(() -> {
-            long verNo = 0;
-            String taskZeroId = null;
-            for (int t = 0; t < taskCount; t++) {
-                Task task = seed.task(project, t + 1L, "Perf task " + t);
-                if (t == 0) {
-                    taskZeroId = task.id().value();
+            int taskCount = 50;
+            int recordsPerTask = 20;
+            String firstTaskId = ctx.tx(() -> {
+                long verNo = 0;
+                String taskZeroId = null;
+                for (int t = 0; t < taskCount; t++) {
+                    Task task = seed.task(project, t + 1L, "Perf task " + t);
+                    if (t == 0) {
+                        taskZeroId = task.id().value();
+                    }
+                    for (int r = 0; r < recordsPerTask; r++) {
+                        verNo++;
+                        String verId = project.code().value() + "-VER-" + String.format("%04d", verNo);
+                        Instant at = T0.plusSeconds(verNo);
+                        VerificationVerdict verdict = (r % 2 == 0) ? VerificationVerdict.FAIL : VerificationVerdict.PASS;
+                        CheckOutcome outcome = (r % 2 == 0) ? CheckOutcome.FAIL : CheckOutcome.PASS;
+                        verifications.insert(
+                                new Stored(verId, project.id().value(), verNo, verdict, "checked", "pg18", at, at,
+                                        "claude:perf"),
+                                List.of(new Target(DeliverableTarget.TASK, task.id().value())),
+                                List.of(Item.of(1, "check", "run", "ok", "ok", outcome)),
+                                List.of());
+                        history.insert(new HistoryEntry(ids.next(Counter.HISTORY), at, AuthorId.of("claude:perf"),
+                                "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, verId,
+                                HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null, "perf seed record",
+                                null, null, null, new OperationKey(UUID.randomUUID().toString()), null, null, null,
+                                project.id().value()));
+                    }
                 }
-                for (int r = 0; r < recordsPerTask; r++) {
-                    verNo++;
-                    String verId = project.code().value() + "-VER-" + String.format("%04d", verNo);
-                    Instant at = T0.plusSeconds(verNo);
-                    VerificationVerdict verdict = (r % 2 == 0) ? VerificationVerdict.FAIL : VerificationVerdict.PASS;
-                    CheckOutcome outcome = (r % 2 == 0) ? CheckOutcome.FAIL : CheckOutcome.PASS;
-                    verifications.insert(
-                            new Stored(verId, project.id().value(), verNo, verdict, "checked", "pg18", at, at,
-                                    "claude:perf"),
-                            List.of(new Target(DeliverableTarget.TASK, task.id().value())),
-                            List.of(Item.of(1, "check", "run", "ok", "ok", outcome)),
-                            List.of());
-                    history.insert(new HistoryEntry(ids.next(Counter.HISTORY), at, AuthorId.of("claude:perf"),
-                            "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, verId,
-                            HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null, "perf seed record",
-                            null, null, null, new OperationKey(UUID.randomUUID().toString()), null, null, null,
-                            project.id().value()));
-                }
-            }
-            // Add one extra record on task 0 so total is 1,001 records across 50 tasks.
-            verNo++;
-            String extraId = project.code().value() + "-VER-" + String.format("%04d", verNo);
-            Instant extraAt = T0.plusSeconds(verNo);
-            verifications.insert(
-                    new Stored(extraId, project.id().value(), verNo, VerificationVerdict.PASS, "checked", "pg18",
-                            extraAt, extraAt, "claude:perf"),
-                    List.of(new Target(DeliverableTarget.TASK, taskZeroId)),
-                    List.of(Item.of(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
-                    List.of());
-            history.insert(new HistoryEntry(ids.next(Counter.HISTORY), extraAt, AuthorId.of("claude:perf"),
-                    "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, extraId,
-                    HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null, "perf seed record",
-                    null, null, null, new OperationKey(UUID.randomUUID().toString()), null, null, null,
-                    project.id().value()));
-            return taskZeroId;
-        });
-        assertThat(firstTaskId).isNotBlank();
+                // Add one extra record on task 0 so total is 1,001 records across 50 tasks.
+                verNo++;
+                String extraId = project.code().value() + "-VER-" + String.format("%04d", verNo);
+                Instant extraAt = T0.plusSeconds(verNo);
+                verifications.insert(
+                        new Stored(extraId, project.id().value(), verNo, VerificationVerdict.PASS, "checked", "pg18",
+                                extraAt, extraAt, "claude:perf"),
+                        List.of(new Target(DeliverableTarget.TASK, taskZeroId)),
+                        List.of(Item.of(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
+                        List.of());
+                history.insert(new HistoryEntry(ids.next(Counter.HISTORY), extraAt, AuthorId.of("claude:perf"),
+                        "ledger_author", ActorAssurance.DECLARED, HistoryEntity.VERIFICATION, extraId,
+                        HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null, "perf seed record",
+                        null, null, null, new OperationKey(UUID.randomUUID().toString()), null, null, null,
+                        project.id().value()));
+                return taskZeroId;
+            });
+            assertThat(firstTaskId).isNotBlank();
 
-        jdbc.sql("ANALYZE verification").update();
-        jdbc.sql("ANALYZE verification_target").update();
-        jdbc.sql("ANALYZE verification_retraction").update();
-        jdbc.sql("ANALYZE history").update();
+            jdbc.sql("ANALYZE verification").update();
+            jdbc.sql("ANALYZE verification_target").update();
+            jdbc.sql("ANALYZE verification_retraction").update();
+            jdbc.sql("ANALYZE history").update();
 
-        Filter latestProjectFilter = Filter.of(project.id().value(), null, List.of(), null, List.of(), null, null, true);
-        Filter latestGlobalFilter = Filter.of(null, null, List.of(), null, List.of(), null, null, true);
+            Filter latestProjectFilter = Filter.of(project.id().value(), null, List.of(), null, List.of(), null, null, true);
+            Filter latestGlobalFilter = Filter.of(null, null, List.of(), null, List.of(), null, null, true);
 
-        ctx.spy().clear();
-        KeysetPage<Row> page = queries.page(latestProjectFilter, MaxRows.DEFAULT, null);
-        Counts counts = queries.counts(latestProjectFilter);
-        List<String> executedSql = ctx.spy().statements();
+            ctx.spy().clear();
+            KeysetPage<Row> page = queries.page(latestProjectFilter, MaxRows.DEFAULT, null);
+            Counts counts = queries.counts(latestProjectFilter);
+            List<String> executedSql = ctx.spy().statements();
 
-        assertThat(page.rows()).hasSize(taskCount);
-        assertThat(counts.passed()).isEqualTo(taskCount);
-        assertThat(counts.failed()).isZero();
-        assertThat(counts.retracted()).isZero();
-        // counts() runs exactly 1 record-aggregate query + 1 waiver count query (down from 3 record scans + 1 waiver).
-        long verificationCountQueries = executedSql.stream()
-                .filter(s -> s.contains("FROM verification v LEFT JOIN verification_retraction vr"))
-                .count();
-        assertThat(verificationCountQueries).isEqualTo(1L);
+            assertThat(page.rows()).hasSize(taskCount);
+            assertThat(counts.passed()).isEqualTo(taskCount);
+            assertThat(counts.failed()).isZero();
+            assertThat(counts.retracted()).isZero();
+            // counts() runs exactly 1 record-aggregate query + 1 waiver count query (down from 3 record scans + 1 waiver).
+            long verificationCountQueries = executedSql.stream()
+                    .filter(s -> s.contains("FROM verification v LEFT JOIN verification_retraction vr"))
+                    .count();
+            assertThat(verificationCountQueries).isEqualTo(1L);
 
-        // 1. Global latestOnly page on 1,001 records: no quadratic (loops > 1) Seq Scan on verification_target.
-        ctx.spy().clear();
-        queries.page(latestGlobalFilter, MaxRows.DEFAULT, null);
-        List<String> pagePlan = explain(ctx, pageStatement(ctx));
-        String pagePlanText = String.join("\n", pagePlan);
-        LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly page:\n{}", pagePlanText);
+            // 1. Global latestOnly page on 1,001 records: no quadratic (loops > 1) Seq Scan on verification_target.
+            ctx.spy().clear();
+            queries.page(latestGlobalFilter, MaxRows.DEFAULT, null);
+            List<String> pagePlan = explain(ctx, pageStatement(ctx));
+            String pagePlanText = String.join("\n", pagePlan);
+            LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly page:\n{}", pagePlanText);
 
-        assertNoRepeatedTargetSeqScan(pagePlan, "global latestOnly page");
-        assertThat(rootSharedBuffers(pagePlan))
-                .as("global latestOnly page shared buffer hits must stay O(N) well below quadratic scans")
-                .isLessThanOrEqualTo(2_000L);
+            assertNoRepeatedTargetSeqScan(pagePlan, "global latestOnly page");
+            assertThat(rootSharedBuffers(pagePlan))
+                    .as("global latestOnly page shared buffer hits must stay O(N) well below quadratic scans")
+                    .isLessThanOrEqualTo(2_000L);
 
-        // 2. Global latestOnly counts on 1,001 records: single aggregate query, linear buffer hits.
-        ctx.spy().clear();
-        queries.counts(latestGlobalFilter);
-        String globalCountSql = ctx.spy().statements().stream()
-                .filter(s -> s.contains("FROM verification v LEFT JOIN verification_retraction vr"))
-                .findFirst().orElseThrow();
+            // 2. Global latestOnly counts on 1,001 records: single aggregate query, linear buffer hits.
+            ctx.spy().clear();
+            queries.counts(latestGlobalFilter);
+            String globalCountSql = ctx.spy().statements().stream()
+                    .filter(s -> s.contains("FROM verification v LEFT JOIN verification_retraction vr"))
+                    .findFirst().orElseThrow();
 
-        List<String> countPlan = explain(ctx, globalCountSql);
-        String countPlanText = String.join("\n", countPlan);
-        LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly counts:\n{}", countPlanText);
+            List<String> countPlan = explain(ctx, globalCountSql);
+            String countPlanText = String.join("\n", countPlan);
+            LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly counts:\n{}", countPlanText);
 
-        assertNoRepeatedTargetSeqScan(countPlan, "global latestOnly counts");
-        assertThat(rootSharedBuffers(countPlan))
-                .as("global latestOnly counts shared buffer hits must stay O(N)")
-                .isLessThanOrEqualTo(500L);
+            assertNoRepeatedTargetSeqScan(countPlan, "global latestOnly counts");
+            assertThat(rootSharedBuffers(countPlan))
+                    .as("global latestOnly counts shared buffer hits must stay O(N)")
+                    .isLessThanOrEqualTo(500L);
 
-        // 3. Single-target latestOnly page uses ix_vt_task with zero Seq Scan on verification_target.
-        Filter singleTargetFilter = Filter.of(null, firstTaskId, List.of(DeliverableTarget.TASK), null, List.of(), null, null,
-                true);
-        ctx.spy().clear();
-        KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
-        assertThat(singlePage.rows()).hasSize(1);
-        List<String> singlePlan = explain(ctx, pageStatement(ctx));
-        String singlePlanText = String.join("\n", singlePlan);
-        LOG.info("EXPLAIN (ANALYZE, BUFFERS) single-target latestOnly page:\n{}", singlePlanText);
-        assertThat(singlePlanText).contains("ix_vt_task");
-        assertThat(singlePlanText).doesNotContain("Seq Scan on verification_target");
+            // 3. Single-target latestOnly page uses ix_vt_task with zero Seq Scan on verification_target.
+            Filter singleTargetFilter = Filter.of(null, firstTaskId, List.of(DeliverableTarget.TASK), null, List.of(), null, null,
+                    true);
+            ctx.spy().clear();
+            KeysetPage<Row> singlePage = queries.page(singleTargetFilter, MaxRows.DEFAULT, null);
+            assertThat(singlePage.rows()).hasSize(1);
+            List<String> singlePlan = explain(ctx, pageStatement(ctx));
+            String singlePlanText = String.join("\n", singlePlan);
+            LOG.info("EXPLAIN (ANALYZE, BUFFERS) single-target latestOnly page:\n{}", singlePlanText);
+            assertThat(singlePlanText).contains("ix_vt_task");
+            assertThat(singlePlanText).doesNotContain("Seq Scan on verification_target");
 
-        // 4. Global unfiltered page uses V40 global ordering index ix_verification_rec.
-        ctx.spy().clear();
-        queries.page(Filter.NONE, MaxRows.DEFAULT, null);
-        List<String> unfilteredPlan = explain(ctx, pageStatement(ctx));
-        String unfilteredPlanText = String.join("\n", unfilteredPlan);
-        LOG.info("EXPLAIN (ANALYZE, BUFFERS) global unfiltered page:\n{}", unfilteredPlanText);
-        assertThat(unfilteredPlanText).contains("ix_verification_rec");
+            // 4. Global unfiltered page uses V40 global ordering index ix_verification_rec.
+            ctx.spy().clear();
+            queries.page(Filter.NONE, MaxRows.DEFAULT, null);
+            List<String> unfilteredPlan = explain(ctx, pageStatement(ctx));
+            String unfilteredPlanText = String.join("\n", unfilteredPlan);
+            LOG.info("EXPLAIN (ANALYZE, BUFFERS) global unfiltered page:\n{}", unfilteredPlanText);
+            assertThat(unfilteredPlanText).contains("ix_verification_rec");
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0167")
@@ -193,8 +196,8 @@ class VerificationQueryPlanTest {
         VerificationQueryRepository queries = ctx.bean(VerificationQueryRepository.class);
 
         Task task = ctx.tx(() -> seed.task(project, 1L, "Tie-break task"));
-        String lowerVerHigherId = "ZZZ-VER-0001";
-        String higherVerLowerId = "AAA-VER-0002";
+        String lowerVerHigherId = "ZZZ-" + project.code().value();
+        String higherVerLowerId = "AAA-" + project.code().value();
         List<Target> theTask = List.of(new Target(DeliverableTarget.TASK, task.id().value()));
 
         ctx.txVoid(() -> {

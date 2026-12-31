@@ -24,6 +24,7 @@ import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.application.support.AttachmentSettings;
 import org.veridger.application.support.StoreFixture;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.InfrastructureCode;
@@ -62,8 +63,10 @@ class UnreadableKeysAndLocationsTest {
     @DisplayName("a key file or a key folder that cannot be looked at is a failure of the storage; only a missing file is a missing key")
     void anUnreadableKeyIsNotMissing() {
         Path keyFolder = fixture.properties().keyDirectory();
-        AttachmentKeys keys = new AttachmentKeys(AttachmentSettings.properties(fixture.properties().directory(),
-                faults.wrap(keyFolder), fixture.keyId()), fixture.files(), new SecureRandom(), List::of);
+        AttachmentKeys.UploadPlaces noUploads = List::of;
+        AttachmentKeys keys = TestBeans.assemble(AttachmentKeys.class, List.of(AttachmentSettings.properties(
+                fixture.properties().directory(), faults.wrap(keyFolder), fixture.keyId()), fixture.files(), new SecureRandom(),
+                noUploads));
         Path keyFile = keyFolder.resolve(fixture.keyId());
 
         faults.failing(Operation.READ_ATTRIBUTES, keyFile::equals);
@@ -89,8 +92,9 @@ class UnreadableKeysAndLocationsTest {
         AttachmentLocationRepository repository = mock(AttachmentLocationRepository.class);
         UploadStagingRepository uploads = mock(UploadStagingRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        AttachmentLocations locations = new AttachmentLocations(AttachmentSettings.properties(faults.wrap(directory),
-                fixture.properties().keyDirectory(), fixture.keyId()), repository, uploads, audit);
+        AttachmentLocations locations = TestBeans.assemble(AttachmentLocations.class, List.of(
+                AttachmentSettings.properties(faults.wrap(directory),
+                fixture.properties().keyDirectory(), fixture.keyId()), repository, uploads, audit));
 
         for (Path unreadable : List.of(root, place)) {
             faults.failing(Operation.READ_ATTRIBUTES, unreadable::equals);

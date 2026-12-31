@@ -10,24 +10,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.context.MessageSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.console.OAuthUiProperties;
 import org.veridger.admin.web.ViewModeService;
-import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.SessionAliasService;
-import org.veridger.application.attachment.AttachmentPanels;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,14 +36,23 @@ class PageDeviceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static PageRenderer renderer() {
-        StaticListableBeanFactory none = new StaticListableBeanFactory();
-        PageShell shell = new PageShell(AdminMode.CONSOLE,
-                new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY),
-                new OAuthUiProperties(false, "http://127.0.0.1:8765/mcp"), new ViewModeService(new ServerProperties()),
-                none.getBeanProvider(ChoiceLists.class), none.getBeanProvider(SessionAliasService.class),
-                none.getBeanProvider(AttachmentPanels.class), new BuildProperties(new Properties()));
-        return new PageRenderer(new PageAssets(JSON), shell, JSON, new StaticMessageSource());
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
+    private BeanFactory pages() {
+        return beans.open(givens -> {
+            givens.registerBean(AdminMode.class, () -> AdminMode.CONSOLE);
+            givens.registerBean(LedgerSourceProperties.class,
+                    () -> new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY));
+            givens.registerBean(OAuthUiProperties.class, () -> new OAuthUiProperties(false, "http://127.0.0.1:8765/mcp"));
+            givens.registerBean(ServerProperties.class, ServerProperties::new);
+            givens.registerBean("messageSource", MessageSource.class, StaticMessageSource::new);
+            givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
+        }, AdminTestBeans.Rendering.class, PageViewResolver.class);
+    }
+
+    private PageRenderer renderer() {
+        return pages().getBean(PageRenderer.class);
     }
 
     /** A request that a page sends by itself, so it is answered with the JSON of the page. */
@@ -106,7 +115,7 @@ class PageDeviceTest {
         request.addHeader("X-Inertia-Version", "another build");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        Objects.requireNonNull(new PageViewResolver(renderer()).resolveViewName("verifications", Locale.ENGLISH))
+        Objects.requireNonNull(pages().getBean(PageViewResolver.class).resolveViewName("verifications", Locale.ENGLISH))
                 .render(Map.of(), request, response);
 
         assertThat(response.getStatus()).isEqualTo(409);

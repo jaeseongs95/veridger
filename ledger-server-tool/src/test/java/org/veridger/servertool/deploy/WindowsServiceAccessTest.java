@@ -32,10 +32,14 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.springframework.mock.env.MockEnvironment;
@@ -86,9 +90,12 @@ class WindowsServiceAccessTest {
         return ServicePrincipalAcl.principal(FileSystems.getDefault());
     }
 
-    /** The commands of the host: an elevated run takes over the folders that the accounts of the services close. */
-    private static HostCommands commands() {
-        return new SystemHostCommands(new HostCommandThreads().hostCommandExecutor());
+    /** The containers of this test: the commands of one run on the threads of its container until the test ends. */
+    private final List<AnnotationConfigApplicationContext> contexts = new ArrayList<>();
+
+    @AfterEach
+    void closeTheContexts() {
+        contexts.forEach(AnnotationConfigApplicationContext::close);
     }
 
     private static MockEnvironment environment() {
@@ -98,7 +105,28 @@ class WindowsServiceAccessTest {
     private WindowsServiceAccess access() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of());
-        return new WindowsServiceAccess(accounts, new WindowsTools(commands(), environment()));
+        return serviceAccess(accounts, null);
+    }
+
+    /**
+     * The access step as a container assembles it. The commands of the host are the product's (an elevated run takes over the
+     * folders that the accounts of the services close) unless a test hands in others.
+     */
+    private WindowsServiceAccess serviceAccess(HostAccounts accounts, @Nullable HostCommands commands) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        contexts.add(context);
+        context.setEnvironment(environment());
+        context.registerBean(HostAccounts.class, () -> accounts);
+        if (commands == null) {
+            context.registerBean("hostCommandExecutor", SimpleAsyncTaskExecutor.class,
+                    () -> new HostCommandThreads().hostCommandExecutor());
+            context.register(SystemHostCommands.class);
+        } else {
+            context.registerBean(HostCommands.class, () -> commands);
+        }
+        context.register(WindowsTools.class, WindowsServiceAccess.class);
+        context.refresh();
+        return context.getBean(WindowsServiceAccess.class);
     }
 
     /** An installation whose files name LocalService, with an attachment folder outside the home. */
@@ -138,15 +166,14 @@ class WindowsServiceAccessTest {
 
     /** The names that the change looks up, with the account of the test as the former account of the services. */
     private WindowsServiceAccess accessFromTheTestAccount() throws IOException {
-        return accessFromTheTestAccount(commands());
+        return accessFromTheTestAccount(null);
     }
 
-    private WindowsServiceAccess accessFromTheTestAccount(HostCommands commands) throws IOException {
+    private WindowsServiceAccess accessFromTheTestAccount(@Nullable HostCommands commands) throws IOException {
         UserPrincipal self = Files.getOwner(tmp);
-        return new WindowsServiceAccess(new RecordingHostAccounts(
+        return serviceAccess(new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of(),
-                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)),
-                new WindowsTools(commands, environment()));
+                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)), commands);
     }
 
     /**

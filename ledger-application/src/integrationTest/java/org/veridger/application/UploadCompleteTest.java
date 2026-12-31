@@ -30,6 +30,7 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.Uploads;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
@@ -84,10 +85,10 @@ class UploadCompleteTest {
             closed.add(new ClosedFile(row.id(), store.finish(row.storageKey(), row.keyId(), row.storedBytes(), row.nextSequence(),
                     row.declaredSize(), row.declaredSha256())));
         }
-        UploadService completing = new UploadService(ctx.bean(WriteGate.class), reaperBeforeTheSecondRow(ctx),
-                ctx.bean(KeptAttachments.class), ctx.bean(AttachmentReaders.class), ctx.bean(LedgerJson.class),
-                ctx.bean(AttachmentProperties.class), ctx.bean(StorageKeys.class),
-                ctx.bean(Clock.class));
+        UploadService completing = TestBeans.assemble(UploadService.class, List.of(ctx.bean(WriteGate.class),
+                reaperBeforeTheSecondRow(ctx), ctx.bean(KeptAttachments.class), ctx.bean(AttachmentReaders.class),
+                ctx.bean(LedgerJson.class), ctx.bean(AttachmentProperties.class), ctx.bean(StorageKeys.class),
+                ctx.bean(Clock.class)));
 
         UploadStagingRepository.QuotaCounters counters = ctx.bean(UploadStagingRepository.class).quotaCounters();
 

@@ -13,7 +13,7 @@ import { Empty, Facts, Section } from "@/ui/layout";
 import { Parts } from "@/ui/parts";
 import { Badge } from "@/ui/status";
 import { Code, CopyText, Time } from "@/ui/text";
-import { PhoneTitle, RuleBrief, RuleContent } from "./text";
+import { RuleBrief, RuleContent } from "./text";
 import type { Revision, Rule, Space, WorkProps } from "./types";
 
 interface Compared {
@@ -46,7 +46,7 @@ function Differences({ rows }: { rows: Compared[] }) {
           { key: "level", header: t("rules.field.level"), cell: level },
           { key: "version", header: t("rules.field.version"), cell: (row) => row.version },
         ]}
-        item={(row) => ({ title: <PhoneTitle>{row.rule.title}</PhoneTitle>, subtitle: row.ruleId, status: row.kind, facts: [level(row), row.version] })}
+        item={(row) => ({ title: row.rule.title, subtitle: row.ruleId, status: row.kind, facts: [level(row), row.version] })}
         empty={null}
       />
       <Dialog open={!!one} onClose={() => setOpened(null)} title={one?.rule.title ?? ""} description={one?.ruleId} side wide>
@@ -125,7 +125,7 @@ export function Revisions({ space, ask }: { space: Space; ask: Ask }) {
         { key: "at", header: t("col.at"), essential: true, cell: (revision) => <Time at={revision.publishedAt} /> },
       ]}
       item={(revision) => ({
-        title: <PhoneTitle>{revision.reason}</PhoneTitle>,
+        title: revision.reason,
         subtitle: `${t("rules.revisions.rev")} ${revision.revNo}`,
         facts: [publisher(revision), <Time key="at" at={revision.publishedAt} />],
       })}

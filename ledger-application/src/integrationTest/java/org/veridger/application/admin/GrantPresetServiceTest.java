@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -205,13 +206,14 @@ class GrantPresetServiceTest {
 
         // more than fifty presets, each with more than ten years of days, are kept
         List<GrantPreset> createdInTest = new ArrayList<>();
+        // the database holds the presets of other tests too: create and count fifty-one of this run's own
+        String prefix = "Preset " + UUID.randomUUID() + " #";
         try {
-            int existing = presets.list().size();
-            for (int i = existing; i <= 50; i++) {
+            for (int i = 0; i < 51; i++) {
                 createdInTest.add(presets.create(
-                        new CreateCommand("Preset #" + i, null, List.of("read"), 3651), TestOwners.OWNER));
+                        new CreateCommand(prefix + i, null, List.of("read"), 3651), TestOwners.OWNER));
             }
-            assertThat(presets.list()).hasSize(51).filteredOn(p -> p.name().startsWith("Preset #"))
+            assertThat(presets.list()).filteredOn(p -> p.name().startsWith(prefix)).hasSize(51)
                     .extracting(GrantPreset::defaultExpiryDays).containsOnly(3651);
         } finally {
             for (GrantPreset p : createdInTest) {

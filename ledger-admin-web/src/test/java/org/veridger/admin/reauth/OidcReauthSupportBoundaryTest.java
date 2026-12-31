@@ -25,10 +25,11 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.context.MessageSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -52,9 +53,12 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResp
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.RequestCache;
+import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.i18n.FixedLocaleResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionCookies;
@@ -80,9 +84,16 @@ class OidcReauthSupportBoundaryTest {
     private final AdminSessionService sessions = mock(AdminSessionService.class);
     private final CorrelatedAuthorizationRequestRepository repository = new CorrelatedAuthorizationRequestRepository(
             FIXED_CLOCK, new ServerProperties(), JsonMapper.builder().build(), new SecureRandom());
-    private final OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK,
-            new StaticListableBeanFactory(Map.of("sessions", sessions)).getBeanProvider(AdminSessionService.class),
-            messages(), new FixedLocaleResolver(Locale.ENGLISH), new HttpSessionRequestCache());
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+    private final OidcReauthSupport support = beans.open(givens -> {
+        givens.registerBean(OwnerActorResolver.class, () -> owners);
+        givens.registerBean(Clock.class, () -> FIXED_CLOCK);
+        givens.registerBean(AdminSessionService.class, () -> sessions);
+        givens.registerBean("messageSource", MessageSource.class, OidcReauthSupportBoundaryTest::messages);
+        givens.registerBean(LocaleResolver.class, () -> new FixedLocaleResolver(Locale.ENGLISH));
+        givens.registerBean(RequestCache.class, HttpSessionRequestCache::new);
+    }, OidcReauthSupport.class).getBean(OidcReauthSupport.class);
 
     @AfterEach
     void clearContext() {

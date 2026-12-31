@@ -146,8 +146,8 @@ class CiAuthAndGateIntegrationTest {
 
         // Refused on another project
         String otherProject = s.bean(ProjectService.class).add(new ProjectCommand(
-                "other-" + UUID.randomUUID().toString().substring(0, 6),
-                "OT" + UUID.randomUUID().toString().substring(0, 3).toUpperCase(Locale.ROOT), "Other", null, List.of()),
+                "other-" + UUID.randomUUID().toString().substring(0, 8),
+                "OT" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT), "Other", null, List.of()),
                 TestOwners.OWNER).id().value();
         Expect.fails(() -> testSync.resultsAsCi(caller, TestResultsCommand.of(UUID.randomUUID().toString(),
                 otherProject, ms1, null, "rk-other-proj", "ci-env",

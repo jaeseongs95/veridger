@@ -35,10 +35,11 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
     return `${flag ? title(flag) : def.showWhen} = ${t("common.yes")}`;
   };
   const system = (def: AttributeDef) => def.system && <Badge className="shrink-0">{t("attrs.system")}</Badge>;
-  // in the table the badge stands beside the label, not after it in the run of text
+  // in the table the badge stands beside the label, not after it in the run of text; where both have no room it goes below, so
+  // that the words of the label stay whole
   const name = (def: AttributeDef) => (
-    <span className="flex items-center gap-2">
-      <span className="min-w-0 whitespace-normal wrap-anywhere">{title(def)}</span>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="min-w-0 whitespace-normal break-words">{title(def)}</span>
       {system(def)}
     </span>
   );

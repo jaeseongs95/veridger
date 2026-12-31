@@ -174,9 +174,9 @@ test("the answer of a search that a newer text replaced is left alone", veridger
   try {
     const field = screen.getByRole("textbox", { name: t("tests.cases.specId") });
     await user.clear(field);
-    await user.type(field, "old");
+    fireEvent.change(field, { target: { value: "old" } });
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
-    await user.type(field, "er");
+    fireEvent.change(field, { target: { value: "older" } });
     await act(async () => read({ items: [{ entity: "spec", id: "STALE-S-0001", title: "the old answer" }] }));
     expect(screen.queryByText("STALE-S-0001")).toBeNull();
   } finally {

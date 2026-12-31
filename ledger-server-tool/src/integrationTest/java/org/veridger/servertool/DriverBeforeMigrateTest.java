@@ -2,7 +2,7 @@
 
 package org.veridger.servertool;
 
-import org.veridger.database.driver.RegistrationYaml;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.InvocationTargetException;
@@ -108,7 +108,12 @@ class DriverBeforeMigrateTest {
     }
 
     private DriverRegistrationFile.Entry registered() {
-        return new DriverRegistrationFile(new DriverRegistrationFile.Location(file), new RegistrationYaml()).read().orElseThrow();
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(DriverRegistrationFile.Location.class, () -> new DriverRegistrationFile.Location(file));
+            context.register(DriverRegistrationFile.class);
+            context.refresh();
+            return context.getBean(DriverRegistrationFile.class).read().orElseThrow();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8958")

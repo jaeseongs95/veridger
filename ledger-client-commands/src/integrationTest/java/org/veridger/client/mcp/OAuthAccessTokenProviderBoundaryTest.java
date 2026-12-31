@@ -64,7 +64,6 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.files.FileProtection;
-import org.veridger.files.WellKnownAccounts;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -460,9 +459,9 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     private OAuthLogin impatientProvider(String name, HttpClient client) throws IOException {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(),
-                OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), new SecureRandom(), REQUEST_TIME,
-                client, OAuthConfiguration.tokenRequests()), Calls.writing(new RecordingOutput(), messages()));
+        return new OAuthLogin(SignInTestBeans.provider(plainCache(name), signIns.callbacks(),
+                OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), REQUEST_TIME, client),
+                Calls.writing(new RecordingOutput(), messages()));
     }
 
     /**
@@ -663,9 +662,8 @@ class OAuthAccessTokenProviderBoundaryTest {
 
     private OAuthTokenCache plainCache(String name) throws IOException {
         Path home = Files.createDirectory(tempDir.resolve(name));
-        return new OAuthTokenCache(JsonMapper.builder().build(), _ -> Files.getOwner(home),
-                home.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                _ -> new FileProtection.Unprotected(), OAuthTokenCache.LOCK_WAIT);
+        return SignInTestBeans.cache(_ -> Files.getOwner(home), home.resolve(".veridger").resolve("oauth"),
+                _ -> new FileProtection.Unprotected());
     }
 
     private OAuthLogin provider(String name, Clock clock,
@@ -675,9 +673,8 @@ class OAuthAccessTokenProviderBoundaryTest {
 
     private OAuthLogin provider(OAuthTokenCache cache, RecordingOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.clientOfThisProcess(),
-                OAuthConfiguration.tokenRequests()),
+        return new OAuthLogin(SignInTestBeans.provider(cache, signIns.callbacks(), browser, clock,
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.clientOfThisProcess()),
                 Calls.writing(output, messages()));
     }
 

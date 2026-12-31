@@ -14,7 +14,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -33,6 +32,7 @@ import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.HeldTransaction;
 
 /**
  * Verifies that tests run against the local PostgreSQL instance and that the schema of a test exists while it runs and is
@@ -87,11 +87,8 @@ class TestDatabaseTest {
         // the sweep drops the old schema; closing it after that is a drop of a schema that is gone, which ends quietly
         try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
                 TestSchema oldButActive = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
-                Connection holder = database.pool().getConnection()) {
-            holder.setAutoCommit(false);
-            try (Statement st = holder.createStatement()) {
-                st.execute("CREATE TABLE " + oldButActive.name() + ".probe (id INT)");
-            }
+                HeldTransaction holder = HeldTransaction.open(database.pool())) {
+            holder.sql("CREATE TABLE " + oldButActive.name() + ".probe (id INT)").update();
             List<String> dropped = database.sweep(cutoff);
             holder.rollback();
 
@@ -178,12 +175,9 @@ class TestDatabaseTest {
         try (TestSchema leftover = database.newSchema(
                 Instant.now().minus(TestDatabase.LEFTOVER_AGE.plus(Duration.ofHours(1))))) {
             String name = leftover.name();
-            try (Connection other = database.pool().getConnection()) {
-                other.setAutoCommit(false);
-                try (Statement statement = other.createStatement()) {
-                    // the other JVM has dropped the schema and not yet committed: the schema is still visible to this one
-                    statement.execute("DROP SCHEMA " + name + " CASCADE");
-                }
+            try (HeldTransaction other = HeldTransaction.open(database.pool())) {
+                // the other JVM has dropped the schema and not yet committed: the schema is still visible to this one
+                other.sql("DROP SCHEMA " + name + " CASCADE").update();
                 CompletableFuture<Void> drop = CompletableFuture.runAsync(() -> database.drop(name));
                 awaitLockWait(database, name, drop);
                 other.commit();
@@ -200,17 +194,12 @@ class TestDatabaseTest {
         TestDatabase database = databases.database();
         Duration cutoff = TestDatabase.LEFTOVER_AGE;
         try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
-                Connection holder = database.pool().getConnection()) {
-            holder.setAutoCommit(false);
-            try (PreparedStatement name = holder.prepareStatement("SELECT set_config('ledger.held_schema', ?, true)");
-                    Statement statement = holder.createStatement()) {
-                name.setString(1, old.name());
-                name.execute();
-                statement.execute("DO $$ BEGIN EXECUTE format('COMMENT ON SCHEMA %I IS ''held''', "
-                        + "current_setting('ledger.held_schema')); END $$");
-                // the session now shows this statement, which does not name the schema whose lock it still holds
-                statement.execute("SELECT 1");
-            }
+                HeldTransaction holder = HeldTransaction.open(database.pool())) {
+            holder.sql("SELECT set_config('ledger.held_schema', ?, true)").param(old.name()).query(String.class).single();
+            holder.sql("DO $$ BEGIN EXECUTE format('COMMENT ON SCHEMA %I IS ''held''', "
+                    + "current_setting('ledger.held_schema')); END $$").update();
+            // the session now shows this statement, which does not name the schema whose lock it still holds
+            holder.sql("SELECT 1").query(Integer.class).single();
 
             List<String> dropped = CompletableFuture.supplyAsync(() -> database.sweep(cutoff)).get(30, TimeUnit.SECONDS);
 

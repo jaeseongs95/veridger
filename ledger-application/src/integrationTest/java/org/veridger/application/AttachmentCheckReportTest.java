@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.application.attachment.AttachmentCheck;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -26,6 +27,7 @@ import org.veridger.application.support.EmptiedAttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.ServiceAccounts;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.TestTrees;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.InfrastructureCode;
@@ -82,12 +84,16 @@ class AttachmentCheckReportTest {
         Path noKeys = TestTrees.create("ledger-no-keys-");
         try {
             AttachmentProperties lost = AttachmentSettings.properties(real.directory(), noKeys, real.activeKeyId());
-            PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
-            SecureRandom random = new SecureRandom();
-            AttachmentStore withoutKeys = AttachmentStore.create(lost, files, new AttachmentKeys(lost, files, random, List::of),
-                    new SegmentCipher(random));
-            AttachmentCheck check = new AttachmentCheck(s.bean(AttachmentMaintenanceService.class), withoutKeys, lost,
-                    ctx.bean(Clock.class), s.bean(AttachmentLocations.class));
+            AttachmentKeys.UploadPlaces noUploads = List::of;
+            AttachmentStore withoutKeys;
+            try (AnnotationConfigApplicationContext parts = TestBeans.context(List.of(lost, ServiceAccounts.DEFAULT,
+                    new SecureRandom(), noUploads), TestBeans.ATTACHMENT_FILES)) {
+                withoutKeys = AttachmentStore.create(lost, parts.getBean(PrivateFiles.class), parts.getBean(AttachmentKeys.class),
+                        parts.getBean(SegmentCipher.class));
+            }
+            AttachmentCheck check = TestBeans.assemble(AttachmentCheck.class, List.of(
+                    s.bean(AttachmentMaintenanceService.class), withoutKeys, lost, ctx.bean(Clock.class),
+                    s.bean(AttachmentLocations.class)));
 
             assertThatThrownBy(() -> check.run(false)).isInstanceOfSatisfying(InfrastructureException.class,
                     failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING));

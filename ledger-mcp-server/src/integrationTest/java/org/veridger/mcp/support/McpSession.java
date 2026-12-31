@@ -31,6 +31,7 @@ import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.tool.ReadOutputs;
+import org.veridger.testing.TestHttp;
 import org.springframework.context.ApplicationContext;
 import tools.jackson.databind.JavaType;
 import reactor.core.publisher.Mono;
@@ -61,11 +62,11 @@ public final class McpSession implements AutoCloseable {
         HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport
                 .builder("http://localhost:" + port).endpoint("/mcp").jsonMapper(wire)
                 .addHttpRequestCustomizer((request, _, _, _, _) ->
-                        request.header("Authorization", "Bearer " + bearer))
+                        TestHttp.addHeader(request, "Authorization", "Bearer " + bearer))
                 .addAsyncHttpRequestCustomizer((request, method, _, _, _) -> {
                     if ("GET".equals(method)) {
                         // the client opens its listening stream (GET /mcp) on its own after initialize, with the session id
-                        request.copy().build().headers().firstValue("mcp-session-id").ifPresent(sessionId::set);
+                        TestHttp.headerOf(request, "mcp-session-id").ifPresent(sessionId::set);
                     }
                     return Mono.just(request);
                 })

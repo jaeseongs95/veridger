@@ -10,9 +10,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -57,6 +55,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testing.database.HeldTransaction;
 import org.veridger.testplatform.database.TestSql;
 import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -254,25 +253,18 @@ class SchemaMigratorTest {
         jdbc.sql(TWO).update();
         String gated = "SELECT COUNT(*) FROM common_code;\n" + ONE;
         Path dir = files(Map.of("V1__one.sql", gated));
-        try (Connection holder = pool.getConnection()) {
-            holder.setAutoCommit(false);
-            try (Statement lock = holder.createStatement()) {
-                lock.execute("LOCK TABLE common_code IN ACCESS EXCLUSIVE MODE");
-            }
-            int holderBackend = backendOf(holder);
-            try {
-                Future<List<Integer>> first = Parallel.start(() -> migrator(dir).migrate());
-                int firstBackend = awaitBackendBlockedBy(jdbc, holderBackend);
-                Future<List<Integer>> second = Parallel.start(() -> migrator(dir).migrate());
-                awaitBackendBlockedBy(jdbc, firstBackend);
+        try (HeldTransaction holder = HeldTransaction.open(pool)) {
+            holder.sql("LOCK TABLE common_code IN ACCESS EXCLUSIVE MODE").update();
+            int holderBackend = holder.backend();
+            Future<List<Integer>> first = Parallel.start(() -> migrator(dir).migrate());
+            int firstBackend = awaitBackendBlockedBy(jdbc, holderBackend);
+            Future<List<Integer>> second = Parallel.start(() -> migrator(dir).migrate());
+            awaitBackendBlockedBy(jdbc, firstBackend);
 
-                holder.commit();
+            holder.commit();
 
-                assertThat(first.get(60, TimeUnit.SECONDS)).as("the first runner applied V1").containsExactly(1);
-                assertThat(second.get(60, TimeUnit.SECONDS)).as("the second runner applied nothing").isEmpty();
-            } finally {
-                holder.rollback();
-            }
+            assertThat(first.get(60, TimeUnit.SECONDS)).as("the first runner applied V1").containsExactly(1);
+            assertThat(second.get(60, TimeUnit.SECONDS)).as("the second runner applied nothing").isEmpty();
         }
         assertThat(history()).as("exactly one row, SUCCEEDED").isEqualTo(List.of(succeeded(1, 1, "V1__one.sql", gated, T0)));
         assertThat(tableExists("code_revision")).isTrue();
@@ -299,31 +291,24 @@ class SchemaMigratorTest {
         String secondWaitsFor;
         List<Integer> first;
         List<Integer> second;
-        try (Connection holder = pool.getConnection()) {
-            holder.setAutoCommit(false);
-            try (Statement lock = holder.createStatement()) {
-                lock.execute("LOCK TABLE test_case IN ACCESS SHARE MODE");
-            }
-            int holderBackend = backendOf(holder);
-            try {
-                Future<List<Integer>> firstRun = Parallel.start(() -> migrator(dir).migrate());
-                int firstBackend = awaitBackendBlockedBy(jdbc, holderBackend);
-                assertThat(grantedModesOn(jdbc, firstBackend, "test_case_alias"))
-                        .as("the first runner is inside V59: it holds test_case_alias exclusively")
-                        .contains("AccessExclusiveLock");
-                assertThat(grantedModesOn(jdbc, firstBackend, "test_case"))
-                        .as("and has not altered test_case yet").doesNotContain("AccessExclusiveLock");
-                Future<List<Integer>> secondRun = Parallel.start(() -> migrator(dir).migrate());
-                int secondBackend = awaitBackendBlockedBy(jdbc, firstBackend);
-                secondWaitsFor = awaitedLockOf(jdbc, secondBackend);
+        try (HeldTransaction holder = HeldTransaction.open(pool)) {
+            holder.sql("LOCK TABLE test_case IN ACCESS SHARE MODE").update();
+            int holderBackend = holder.backend();
+            Future<List<Integer>> firstRun = Parallel.start(() -> migrator(dir).migrate());
+            int firstBackend = awaitBackendBlockedBy(jdbc, holderBackend);
+            assertThat(grantedModesOn(jdbc, firstBackend, "test_case_alias"))
+                    .as("the first runner is inside V59: it holds test_case_alias exclusively")
+                    .contains("AccessExclusiveLock");
+            assertThat(grantedModesOn(jdbc, firstBackend, "test_case"))
+                    .as("and has not altered test_case yet").doesNotContain("AccessExclusiveLock");
+            Future<List<Integer>> secondRun = Parallel.start(() -> migrator(dir).migrate());
+            int secondBackend = awaitBackendBlockedBy(jdbc, firstBackend);
+            secondWaitsFor = awaitedLockOf(jdbc, secondBackend);
 
-                holder.commit();
+            holder.commit();
 
-                first = firstRun.get(60, TimeUnit.SECONDS);
-                second = secondRun.get(60, TimeUnit.SECONDS);
-            } finally {
-                holder.rollback();
-            }
+            first = firstRun.get(60, TimeUnit.SECONDS);
+            second = secondRun.get(60, TimeUnit.SECONDS);
         }
         assertThat(secondWaitsFor).as("the second runner waits for the claim of the first, not for a table of the file")
                 .isEqualTo("transactionid");
@@ -417,13 +402,6 @@ class SchemaMigratorTest {
         return jdbc.sql("SELECT l.locktype || COALESCE(':' || c.relname, '') FROM pg_locks l "
                 + "LEFT JOIN pg_class c ON c.oid = l.relation WHERE l.pid = :pid AND NOT l.granted")
                 .param("pid", backend).query(String.class).single();
-    }
-
-    private static int backendOf(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery("SELECT pg_backend_pid()")) {
-            rs.next();
-            return rs.getInt(1);
-        }
     }
 
     /** The backends that wait for a lock that the backend {@code holder} holds (the lock-wait view of PostgreSQL). */

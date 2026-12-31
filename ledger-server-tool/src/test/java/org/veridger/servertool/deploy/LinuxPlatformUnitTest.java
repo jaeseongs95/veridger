@@ -39,8 +39,7 @@ class LinuxPlatformUnitTest {
         }
     };
 
-    private final ServicePlatform linux = new LinuxPlatform(UNUSED_ACCOUNTS, new HostFiles(new DeployFiles()),
-            new DeployFiles());
+    private final ServicePlatform linux = DeployTestBeans.linux(UNUSED_ACCOUNTS, DeployTestBeans.hostFiles());
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6316")
     @Test

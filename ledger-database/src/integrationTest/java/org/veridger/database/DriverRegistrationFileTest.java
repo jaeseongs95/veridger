@@ -2,6 +2,7 @@
 
 package org.veridger.database;
 
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.database.driver.RegistrationYaml;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,9 +48,19 @@ class DriverRegistrationFileTest {
     @TempDir
     Path directory;
 
+    /** The registration file as a container assembles it, at this path. */
+    private static DriverRegistrationFile registrationAt(Path file) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(Location.class, () -> new Location(file));
+            context.register(RegistrationYaml.class, DriverRegistrationFile.class);
+            context.refresh();
+            return context.getBean(DriverRegistrationFile.class);
+        }
+    }
+
     /** A file with the old registration in it, in a directory that does not exist yet. */
     private DriverRegistrationFile fileWithTheOldRegistration() {
-        DriverRegistrationFile file = new DriverRegistrationFile(new Location(directory.resolve("conf/jdbc-driver.yaml")), new RegistrationYaml());
+        DriverRegistrationFile file = registrationAt(directory.resolve("conf/jdbc-driver.yaml"));
         file.write(OLD);
         return file;
     }
@@ -81,7 +92,7 @@ class DriverRegistrationFileTest {
         // the target is a directory that is not empty: no file system moves a file over it
         Path target = Files.createDirectories(directory.resolve("not-a-file/inside"));
         Path blocked = target.getParent();
-        DriverRegistrationFile file = new DriverRegistrationFile(new Location(blocked), new RegistrationYaml());
+        DriverRegistrationFile file = registrationAt(blocked);
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
         ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory

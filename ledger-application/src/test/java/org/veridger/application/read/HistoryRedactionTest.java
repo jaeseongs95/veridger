@@ -18,8 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.read.HistoryRedaction.Shown;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.EntityLookupRepository.Found;
 import org.veridger.database.repository.EntityLookupRepository.TypedFound;
@@ -39,7 +39,8 @@ class HistoryRedactionTest {
     private static final Set<ProjectId> READABLE = Set.of(ProjectId.of("here"));
 
     private final EntityLookupRepository lookup = mock(EntityLookupRepository.class);
-    private final HistoryRedaction redaction = new HistoryRedaction(lookup, new LedgerJson(JsonMapper.builder().build()));
+    private final HistoryRedaction redaction = TestBeans.assemble(HistoryRedaction.class, List.of(lookup,
+            JsonMapper.builder().build()));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7650")
     @Test

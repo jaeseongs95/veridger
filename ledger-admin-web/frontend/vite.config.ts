@@ -3,7 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { messages } from "./vite-messages.ts";
 
 /**
@@ -33,11 +33,24 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["test/setup.ts"],
+    // a spy of one test never reaches the next one
+    restoreMocks: true,
     // whole pages are drawn and used in them, while the build runs its other tests on the same processors: half are left to those
     maxWorkers: "50%",
     testTimeout: 30_000,
+    // files and tests in a random order: a test that starts from what another one left fails in some run; the seed is printed, and
+    // VERIDGER_TEST_SEED runs that order again
+    sequence: { shuffle: true, ...(process.env.VERIDGER_TEST_SEED ? { seed: Number(process.env.VERIDGER_TEST_SEED) } : {}) },
     // it writes the results of the numbered tests where VERIDGER_RESULTS_OUT says, and nothing without it
     reporters: ["default", "@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js"],
+    // the rules of use walk every screen of a device, which takes minutes: a project for each device runs them side by side
+    projects: [
+      { extends: true, test: { name: "pages", exclude: [...configDefaults.exclude, "test/ux-rules.test.tsx"] } },
+      ...["phone", "tablet", "desktop"].map((device) => ({
+        extends: true as const,
+        test: { name: device, include: ["test/ux-rules.test.tsx"], env: { UX_DEVICE: device } },
+      })),
+    ],
     coverage: { provider: "v8", reporter: [["lcov", { projectRoot: ".." }], "text-summary"], reportsDirectory: "../build/reports/frontend-coverage", include: ["src/**"] },
   },
 });
