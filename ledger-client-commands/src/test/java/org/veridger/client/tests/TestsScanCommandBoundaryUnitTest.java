@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -44,7 +43,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -85,8 +83,6 @@ class TestsScanCommandBoundaryUnitTest {
 
     @MockitoBean
     private CiUploadClient ciClient;
-    @MockitoSpyBean
-    private SourceFiles sources;
     private final TestsScanCommand command;
     private final JsonMapper json;
     private final RecordingOutput output = new RecordingOutput();
@@ -100,6 +96,20 @@ class TestsScanCommandBoundaryUnitTest {
         CliMessages messages = mock(CliMessages.class);
         when(messages.get(anyString())).thenAnswer(call -> call.getArgument(0));
         return messages;
+    }
+
+    /** The command as a container assembles it over a lister of folders of this test. */
+    private TestsScanCommand commandListingWith(SourceFiles.DirectoryLister lister) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CiUploadClient.class, () -> ciClient);
+            context.registerBean(JsonMapper.class, () -> json);
+            context.registerBean(LanguageDiscovery.class, () -> new ScanConfiguration().languageDiscovery());
+            context.registerBean(SourceFiles.DirectoryLister.class, () -> lister);
+            context.registerBean(SourceFiles.class);
+            context.registerBean(TestsScanCommand.class);
+            context.refresh();
+            return context.getBean(TestsScanCommand.class);
+        }
     }
 
     private CommandCall call() {
@@ -209,9 +219,12 @@ class TestsScanCommandBoundaryUnitTest {
             "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
-        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> CommandLines.run(command(), List.of(tmp.toString()),
+        TestsScanCommand withoutFiles = commandListingWith(folder -> {
+            throw new AssertionError("the folder is read: " + folder);
+        });
+
+        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> CommandLines.run(withoutFiles, List.of(tmp.toString()),
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
-        verify(sources, never()).find(any(), any(), any(), any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7692")
@@ -264,17 +277,7 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command;
-        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-            context.registerBean(CiUploadClient.class, () -> ciClient);
-            context.registerBean(JsonMapper.class, () -> json);
-            context.registerBean(LanguageDiscovery.class, () -> new ScanConfiguration().languageDiscovery());
-            context.registerBean(SourceFiles.DirectoryLister.class, () -> counting);
-            context.registerBean(SourceFiles.class);
-            context.registerBean(TestsScanCommand.class);
-            context.refresh();
-            command = context.getBean(TestsScanCommand.class);
-        }
+        TestsScanCommand command = commandListingWith(counting);
 
         CommandLines.run(command, List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 

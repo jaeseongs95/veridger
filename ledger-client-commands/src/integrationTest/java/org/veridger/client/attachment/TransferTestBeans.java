@@ -8,6 +8,8 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.util.backoff.BackOff;
 import org.veridger.client.HttpConnections;
 import org.veridger.commandline.InstallDefaults;
@@ -41,6 +43,10 @@ final class TransferTestBeans {
         }
         PRODUCT.stream().filter(type -> values.stream().noneMatch(type::isInstance))
                 .forEach(type -> context.registerBean(type, definition -> definition.setLazyInit(true)));
+        if (values.stream().noneMatch(AsyncTaskExecutor.class::isInstance)) {
+            context.registerBean("idleReadExecutor", SimpleAsyncTaskExecutor.class,
+                    () -> new TransferConfiguration().idleReadExecutor(), definition -> definition.setLazyInit(true));
+        }
         context.refresh();
         return context;
     }

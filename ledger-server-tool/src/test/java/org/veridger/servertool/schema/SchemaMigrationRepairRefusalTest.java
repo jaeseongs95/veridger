@@ -10,10 +10,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -60,18 +62,26 @@ class SchemaMigrationRepairRefusalTest {
                         List.of()));
     }
 
+    /** The containers of this test, open until it ends: the migration asks them for its steps when it runs. */
+    private final List<AnnotationConfigApplicationContext> contexts = new ArrayList<>();
+
+    @AfterEach
+    void closeTheContexts() {
+        contexts.forEach(AnnotationConfigApplicationContext::close);
+    }
+
     /** The migration as a container assembles it over the doubles of a test; a step without a double is not there. */
-    private static SchemaMigration assembled(Object... doubles) {
-        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-            for (int index = 0; index < doubles.length; index++) {
-                if (doubles[index] != null) {
-                    context.getBeanFactory().registerSingleton("double" + index, doubles[index]);
-                }
+    private SchemaMigration assembled(Object... doubles) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        contexts.add(context);
+        for (int index = 0; index < doubles.length; index++) {
+            if (doubles[index] != null) {
+                context.getBeanFactory().registerSingleton("double" + index, doubles[index]);
             }
-            context.register(LedgerRefusals.class, SchemaMigration.class);
-            context.refresh();
-            return context.getBean(SchemaMigration.class);
         }
+        context.register(LedgerRefusals.class, SchemaMigration.class);
+        context.refresh();
+        return context.getBean(SchemaMigration.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6384")
