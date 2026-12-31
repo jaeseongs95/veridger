@@ -25,7 +25,7 @@ const told = (scope: HTMLElement) => within(scope).getAllByRole("status").map((o
 
 test(
   "the search says that it is searching until the answer is there",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-9801", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8791", async () => {
     const server = heldServer();
     const { user } = await openPage("issues");
     await user.keyboard("/");
@@ -40,7 +40,7 @@ test(
 
 test(
   "the link dialog says that it is searching, and after a failure offers to search again",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-9802", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8792", async () => {
     const server = heldServer();
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { user } = await openPage(await sample("ms-issues"));
@@ -60,7 +60,7 @@ test(
 
 test(
   "the search of a specification says that it is searching, that nothing was found, and that it failed with a way to search again",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-9803", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8793", async () => {
     const server = heldServer();
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { user } = await openPage("test-case");
@@ -85,7 +85,7 @@ test(
 
 test(
   "a screen reader is told that a passkey is waited for",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-9804", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8794", async () => {
     Object.defineProperty(window, "PublicKeyCredential", { configurable: true, value: class {} });
     heldServer();
     const { user } = await openPage("passkeys", { props: { enrolling: true } });
