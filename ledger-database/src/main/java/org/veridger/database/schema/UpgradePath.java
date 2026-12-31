@@ -37,8 +37,8 @@ public record UpgradePath(int minimumVersion, String minimumRelease, boolean req
     /** 18.x upgrades from 17.0.2, the last release of 17.x, whose schema version is V56. */
     public static final UpgradePath CURRENT = new UpgradePath(56, "17.0.2", false);
 
-    public UpgradePath(int minimumVersion, @Nullable String minimumRelease) {
-        this(minimumVersion, minimumRelease == null ? "" : minimumRelease, true);
+    public static UpgradePath of(int minimumVersion, @Nullable String minimumRelease) {
+        return new UpgradePath(minimumVersion, minimumRelease == null ? "" : minimumRelease, true);
     }
 
     public UpgradePath {

@@ -42,8 +42,8 @@ public interface HookAutostart {
             String description,
             @Nullable Path definitionFile) {
 
-        public AutostartEntry(String name, List<String> command, Path workingDirectory, String description) {
-            this(name, command, workingDirectory, description, null);
+        public static AutostartEntry of(String name, List<String> command, Path workingDirectory, String description) {
+            return new AutostartEntry(name, command, workingDirectory, description, null);
         }
 
         public AutostartEntry {

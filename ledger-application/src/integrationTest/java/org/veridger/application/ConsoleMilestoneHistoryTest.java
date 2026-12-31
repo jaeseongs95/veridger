@@ -100,7 +100,7 @@ class ConsoleMilestoneHistoryTest {
     }
 
     private static void batchWorkspace(Scenario s, @Nullable List<String> link, @Nullable List<String> unlink) {
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(),
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(),
                 "M-W", Scenario.REASON, false, null,
                 link == null ? null : new BatchOpInput.MilestoneItems(null, null, link),
                 unlink == null ? null : new BatchOpInput.MilestoneItems(null, null, unlink))));

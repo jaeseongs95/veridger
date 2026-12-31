@@ -18,20 +18,20 @@ public record RecordDeliverableCommand(String operationKey, String targetEntity,
         @Nullable String attachmentId, @Nullable String testsWaivedReason, @Nullable Long expectedVersion)
         implements WriteCommand {
 
-    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+    public static RecordDeliverableCommand of(String operationKey, String targetEntity, String targetId, String kind,
             @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
             @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId) {
-        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+        return new RecordDeliverableCommand(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
                 checkResult, checkedAt, markDone, attachmentId, null, null);
     }
 
-    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+    public static RecordDeliverableCommand of(String operationKey, String targetEntity, String targetId, String kind,
             @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
             @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone) {
-        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+        return RecordDeliverableCommand.of(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
                 checkResult, checkedAt, markDone, null);
     }
 }

@@ -82,7 +82,7 @@ class PurposeTest {
     /** Uploads one run of the CI made on {@code commit} with these results. */
     private static void ranOn(Scenario s, String commit, List<String> caseIds) {
         CiCaller ci = TestRuns.ci(s, commit);
-        s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(),
+        s.bean(TestSyncService.class).resultsAsCi(ci, TestResultsCommand.of(UUID.randomUUID().toString(), s.projectId(),
                 milestoneId(s), null, "ci-" + UUID.randomUUID(), "ci", caseIds.stream().map(id -> TestRuns.result(id, "PASS"))
                         .toList(), Scenario.REASON));
     }

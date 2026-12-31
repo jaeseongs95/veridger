@@ -2,6 +2,7 @@
 
 package org.veridger.database;
 
+import org.veridger.database.driver.RegistrationYaml;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -48,7 +49,7 @@ class DriverRegistrationFileTest {
 
     /** A file with the old registration in it, in a directory that does not exist yet. */
     private DriverRegistrationFile fileWithTheOldRegistration() {
-        DriverRegistrationFile file = new DriverRegistrationFile(new Location(directory.resolve("conf/jdbc-driver.yaml")));
+        DriverRegistrationFile file = new DriverRegistrationFile(new Location(directory.resolve("conf/jdbc-driver.yaml")), new RegistrationYaml());
         file.write(OLD);
         return file;
     }
@@ -80,7 +81,7 @@ class DriverRegistrationFileTest {
         // the target is a directory that is not empty: no file system moves a file over it
         Path target = Files.createDirectories(directory.resolve("not-a-file/inside"));
         Path blocked = target.getParent();
-        DriverRegistrationFile file = new DriverRegistrationFile(new Location(blocked));
+        DriverRegistrationFile file = new DriverRegistrationFile(new Location(blocked), new RegistrationYaml());
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();
         ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory

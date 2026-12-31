@@ -3,7 +3,6 @@
 package org.veridger.commandline;
 
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
@@ -21,7 +20,7 @@ public class OwnCallConfiguration {
     /** The runner of Spring Shell for the command line of the program, which keeps the words as the program got them. */
     @Bean
     ShellRunner ownShell(CliRunner runner, CommandCall ownCall) {
-        return words -> runner.run(new DefaultApplicationArguments(words), ownCall);
+        return words -> runner.run(words, ownCall);
     }
 
     /** Boot runs it when the program has started. */

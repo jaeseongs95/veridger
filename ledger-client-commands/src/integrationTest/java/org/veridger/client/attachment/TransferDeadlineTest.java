@@ -47,8 +47,12 @@ class TransferDeadlineTest {
     private final TransferHttp transfer = new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), TransferHttp.busyWaits());
 
     private void call(String url) {
+        call(url, LIMIT);
+    }
+
+    private void call(String url, Duration timeout) {
         URI base = URI.create(url);
-        HttpRequest request = TransferHttp.request(base).timeout(LIMIT).GET().build();
+        HttpRequest request = TransferHttp.request(base).timeout(timeout).GET().build();
         transfer.answer(base, transfer.send(request, base), Object.class);
     }
 
@@ -105,7 +109,7 @@ class TransferDeadlineTest {
     void aContentLengthThatIsNoLengthFailsTheTransfer(String length) throws IOException {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             CompletableFuture<Void> answered = CompletableFuture.runAsync(() -> answerOnce(server, length));
-            assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> call("http://127.0.0.1:" + server.getLocalPort()))
+            assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> call("http://127.0.0.1:" + server.getLocalPort(), HANG))
                     .isInstanceOfSatisfying(FailureException.class,
                             failure -> assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED)));
             answered.join();

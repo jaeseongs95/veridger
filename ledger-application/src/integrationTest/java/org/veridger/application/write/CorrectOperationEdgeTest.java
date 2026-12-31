@@ -102,29 +102,29 @@ class CorrectOperationEdgeTest {
         LedgerJson json = s.bean(LedgerJson.class);
 
         // Amend deliverables on issue, spec, and task so history rows carry before_data (Snapshot.DeliverableRow)
-        deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
+        deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(
                 Scenario.uuid(), "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
                 "repo/e2e", "issue sum", "chk-1", "failed", null, false)));
-        RecordDeliverableResult issueEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
+        RecordDeliverableResult issueEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(
                 Scenario.uuid(), "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
                 "repo/e2e", "issue sum", "chk-1", "passed", null, false)));
 
-        deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
+        deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(
                 Scenario.uuid(), "spec", spec.id(), "document", Scenario.ref('b'), Scenario.REASON,
                 "repo/e2e", "spec sum", "chk-2", "failed", null, false)));
-        RecordDeliverableResult specEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
+        RecordDeliverableResult specEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(
                 Scenario.uuid(), "spec", spec.id(), "document", Scenario.ref('b'), Scenario.REASON,
                 "repo/e2e", "spec sum", "chk-2", "passed", null, false)));
 
-        deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
+        deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(
                 Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('c'), Scenario.REASON,
                 "repo/e2e", "task sum", "chk-3", "failed", null, false)));
-        RecordDeliverableResult taskEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
+        RecordDeliverableResult taskEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(
                 Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('c'), Scenario.REASON,
                 "repo/e2e", "task sum", "chk-3", "passed", null, false)));
 
         for (long editId : List.of(issueEdit.historyId(), specEdit.historyId(), taskEdit.historyId())) {
-            assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), editId, Scenario.REASON))
+            assertThat(correct.correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), editId, Scenario.REASON))
                     .corrects()).isEqualTo(editId);
         }
 
@@ -135,7 +135,7 @@ class CorrectOperationEdgeTest {
         long snapFallthrough = insertHistory(s, "DELIVERABLE", "task:" + task.id() + "@code_change:ref", "EDIT", null,
                 "{}", badSnap);
         assertThat(correct.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), snapFallthrough, Scenario.REASON)).corrects())
+                CorrectCommand.of(Scenario.uuid(), snapFallthrough, Scenario.REASON)).corrects())
                 .isEqualTo(snapFallthrough);
 
         // changes with unknown target_entity, missing target_id, and missing target_entity fall through to the key
@@ -153,7 +153,7 @@ class CorrectOperationEdgeTest {
         long hLegacyIssue = insertHistory(s, "DELIVERABLE", issue.id() + "@abc", "CREATE", null, "{}", null);
 
         for (long okId : List.of(hUnknownKind, hOnlyEntity, hOnlyId, hLegacyIssue)) {
-            assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), okId, Scenario.REASON))
+            assertThat(correct.correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), okId, Scenario.REASON))
                     .corrects()).isEqualTo(okId);
         }
         // a key that no write has the form of is refused: it is never taken for the key of an issue
@@ -168,12 +168,12 @@ class CorrectOperationEdgeTest {
     }
 
     private static CorrectCommand correction(long historyId) {
-        return new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON);
+        return CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON);
     }
 
     private static void assertKeyUnreadable(CorrectService correct, long historyId) {
         LedgerException refusal = Expect.failure(() -> correct.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+                CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
     }
 
@@ -194,7 +194,7 @@ class CorrectOperationEdgeTest {
                 json.write(ChangeSet.empty().with("merged_into", null, "bad-issue-id")).text(), null);
 
         for (long id : List.of(nonMergedTrans, mergedEmptyChanges, mergedBlankTarget, mergedBadTarget)) {
-            assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), id, Scenario.REASON))
+            assertThat(correct.correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), id, Scenario.REASON))
                     .corrects()).isEqualTo(id);
         }
 
@@ -213,7 +213,7 @@ class CorrectOperationEdgeTest {
                 .param(Scenario.uuid())
                 .update();
         assertThat(correct.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), selfId, Scenario.REASON)).corrects()).isEqualTo(selfId);
+                CorrectCommand.of(Scenario.uuid(), selfId, Scenario.REASON)).corrects()).isEqualTo(selfId);
 
         // Malformed single-entity history rows hit addIssue/addSpec/addTask parse failure
         long badIssue = insertHistory(s, "ISSUE", "bad-id", "CREATE", null, "{}", null);
@@ -272,12 +272,12 @@ class CorrectOperationEdgeTest {
 
         for (long badId : List.of(stLeadingPipe, stTrailingPipe, stAmbiguous, stLeadingValidSecond)) {
             LedgerException refusal = Expect.failure(() -> correct.correct(Scenario.AUTHOR,
-                    new CorrectCommand(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+                    CorrectCommand.of(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
             assertThat(op.referencedEndpoints(badId)).as("no endpoint is guessed").isEmpty();
         }
         Expect.fails(() -> correct.correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), stOnlySpecExists, Scenario.REASON)), LookupCode.NOT_FOUND);
+                CorrectCommand.of(Scenario.uuid(), stOnlySpecExists, Scenario.REASON)), LookupCode.NOT_FOUND);
 
         // SPEC_TASK with owner_key: the same ambiguous key names exactly the pair whose spec is the owner
         long stOwnedLong = insertHistory(s, "SPEC_TASK", ambiguousKey, ambPrefix + "|X", "LINK", null, "{}", null);
@@ -289,7 +289,7 @@ class CorrectOperationEdgeTest {
                 new CorrectOperation.EndpointRef.SpecRef(SpecId.of(ambPrefix), Scope.SPEC_UPDATE),
                 new CorrectOperation.EndpointRef.TaskRef(TaskId.of("X|" + ambSuffix), Scope.SPEC_UPDATE));
         for (long ownedId : List.of(stOwnedLong, stOwnedShort)) {
-            assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), ownedId, Scenario.REASON))
+            assertThat(correct.correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), ownedId, Scenario.REASON))
                     .corrects()).isEqualTo(ownedId);
         }
 

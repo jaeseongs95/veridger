@@ -2,6 +2,10 @@
 
 package org.veridger.client.mcp;
 
+import org.springframework.web.client.RestClient;
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
+import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
+import org.springframework.http.converter.FormHttpMessageConverter;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -44,7 +48,19 @@ class OAuthConfiguration {
     OAuthAccessTokenProvider oauthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
             Clock clock, SecureRandom random, HttpClient httpClient) {
         return new OAuthAccessTokenProvider(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, clock, random,
-                OAuthAccessTokenProvider.HTTP_TIMEOUT, httpClient);
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, httpClient, tokenRequests());
+    }
+
+    /**
+     * The token requests of OAuth: a form in, a token response or an OAuth error out. Not a bean: a {@code RestClient.Builder}
+     * bean would stand in for the builder of Spring Boot, which other clients of a program use.
+     */
+    static RestClient.Builder tokenRequests() {
+        return RestClient.builder()
+                .configureMessageConverters(converters -> converters.disableDefaults()
+                        .addCustomConverter(new FormHttpMessageConverter())
+                        .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
+                .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler());
     }
 
     private static Path userHomeDirectory() {

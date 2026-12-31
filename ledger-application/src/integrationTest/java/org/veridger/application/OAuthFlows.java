@@ -50,7 +50,7 @@ final class OAuthFlows {
     static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     static final String ISSUER = "https://mcp.example.test";
     static final String RESOURCE_URI = "https://mcp.example.test/mcp";
-    static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
+    static final TokenPolicy POLICY = TokenPolicy.of(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
     static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-oauth-flows";
 

@@ -186,7 +186,7 @@ class ProjectAttributesTest {
                 java.util.Arrays.asList("Y", null, "free text")), TestOwners.OWNER);
         assertThat(set.code().attributes().get(1)).isEqualTo("Y");
         assertThat(set.code().attributes().get(3)).isEqualTo("free text");
-        var kept = codes.set(new CodeCommand("PROJECT_KIND", kind, "종류 2", "Kind", null, null, 90, null), TestOwners.OWNER);
+        var kept = codes.set(CodeCommand.of("PROJECT_KIND", kind, "종류 2", "Kind", null, null, 90, null), TestOwners.OWNER);
         assertThat(kept.code().attributes().get(1)).isEqualTo("Y");
         var cleared = codes.set(new CodeCommand("PROJECT_KIND", kind, "종류 2", "Kind", null, null, 90, null, null,
                 java.util.Arrays.asList(null, null, "")), TestOwners.OWNER);
@@ -206,7 +206,7 @@ class ProjectAttributesTest {
     @DisplayName("PAT-05: the stats of the whole ledger count every project once by its main kind, the projects without one as unspecified; a project's stats have no such count")
     void statsByKind(Scenario s) {
         StatsService stats = s.bean(StatsService.class);
-        Map<String, Long> before = Objects.requireNonNull(stats.stats(new StatsService.StatsQuery(null, null))
+        Map<String, Long> before = Objects.requireNonNull(stats.stats(StatsService.StatsQuery.of(null, null))
                 .projectsByKind());
         assertThat(before).containsKeys("software", StatsService.UNSPECIFIED_KIND);
         long projects = s.projectCount();
@@ -214,11 +214,11 @@ class ProjectAttributesTest {
 
         s.bean(ProjectAttributeService.class).set(s.projectId(), List.of(attr("kind", "research", "software")), null,
                 TestOwners.OWNER);
-        Map<String, Long> after = Objects.requireNonNull(stats.stats(new StatsService.StatsQuery(null, null))
+        Map<String, Long> after = Objects.requireNonNull(stats.stats(StatsService.StatsQuery.of(null, null))
                 .projectsByKind());
         assertThat(after.get("research")).isEqualTo(before.get("research") + 1);
         assertThat(after.get("software")).isEqualTo(before.get("software"));
         assertThat(after.get(StatsService.UNSPECIFIED_KIND)).isEqualTo(before.get(StatsService.UNSPECIFIED_KIND) - 1);
-        assertThat(stats.stats(new StatsService.StatsQuery(s.projectId(), null)).projectsByKind()).isNull();
+        assertThat(stats.stats(StatsService.StatsQuery.of(s.projectId(), null)).projectsByKind()).isNull();
     }
 }

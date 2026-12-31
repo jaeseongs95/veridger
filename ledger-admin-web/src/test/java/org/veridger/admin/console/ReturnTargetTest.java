@@ -86,7 +86,7 @@ class ReturnTargetTest {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(
                 "/oauth?clients=all&cursor=c1.a&back=-&connections=all&ccursor=c1.b&cback=-&limit=25");
 
-        assertThat(shown).isEqualTo(new OAuthConsoleFilter("all", "c1.a", "-", "all", "c1.b", "-", 25, null, null, null, null, null, null, null, null));
+        assertThat(shown).isEqualTo(OAuthConsoleFilter.of("all", "c1.a", "-", "all", "c1.b", "-", 25, null, null, null, null, null, null, null, null));
         assertThat(shown.query().allClients()).isTrue();
         assertThat(shown.query().allConnections()).isTrue();
         assertThat(shown.query().clientCursor()).isEqualTo("c1.a");
@@ -100,7 +100,7 @@ class ReturnTargetTest {
                 "/oauth/clients", "/grants?q=a", "/oauth?session=x", "/oauth?clients=all#x", null)) {
             assertThat(OAuthConsoleFilter.returnedTo(other)).as(other).isEqualTo(OAuthConsoleFilter.NONE);
         }
-        OAuthConsoleFilter live = new OAuthConsoleFilter("live", null, null, " ", null, null, null, null, null, null, null, null, null, null, null);
+        OAuthConsoleFilter live = OAuthConsoleFilter.of("live", null, null, " ", null, null, null, null, null, null, null, null, null, null, null);
         assertThat(live.allClients()).as("only all lists every row").isFalse();
         assertThat(live.query().allConnections()).isFalse();
         assertThat(live.query().clientCursor()).isNull();

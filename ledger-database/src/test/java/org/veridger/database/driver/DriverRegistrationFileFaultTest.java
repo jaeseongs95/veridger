@@ -57,7 +57,7 @@ class DriverRegistrationFileFaultTest {
     }
 
     private static DriverRegistrationFile in(Path folder) {
-        return new DriverRegistrationFile(new Location(folder.resolve(NAME)));
+        return new DriverRegistrationFile(new Location(folder.resolve(NAME)), new RegistrationYaml());
     }
 
     private void assertRegistered(DriverRegistration expected) throws IOException {

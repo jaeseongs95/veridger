@@ -34,7 +34,7 @@ class SearchCursorRestartTest {
 
     /** More than one element in both sets, so that two starts of the JVM list them in another order. */
     private static Filter filter() {
-        return new Filter(null, Set.of(Kind.values()), List.of("alpha", "beta"), KeywordMatch.ANY,
+        return Filter.of(null, Set.of(Kind.values()), List.of("alpha", "beta"), KeywordMatch.ANY,
                 Set.of("OPEN", "MERGED", "VERIFIED", "CANCELLED", "NOT_AN_ISSUE", "DISPUTED"), null, null);
     }
 

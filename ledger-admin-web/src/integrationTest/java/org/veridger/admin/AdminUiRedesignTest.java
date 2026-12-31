@@ -297,7 +297,7 @@ class AdminUiRedesignTest {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "Issue with long deliverable");
         String longSha = "5ebe8183e407ec0fa1f3ff2ea89ff001aa2f7b07";
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "issue", issueId, "code_change", longSha, Seeds.REASON,
                 "jaeseongs95/veridger@feature/v4.3.0-admin-ui-ux",
                 "Signed integration commit with full review summary text that must not wrap into vertical columns.",

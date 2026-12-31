@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
@@ -35,7 +36,7 @@ class McpAccessDeniedHandlerTest {
             (_, response, failure) -> {
                 challenged.add(failure);
                 response.setStatus(401);
-            });
+            }, new AccessDeniedHandlerImpl());
 
     @AfterEach
     void clearContext() {

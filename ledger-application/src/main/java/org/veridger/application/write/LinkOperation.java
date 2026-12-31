@@ -34,6 +34,7 @@ import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Link;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.model.SpecTaskLink;
+import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryOp;
@@ -75,20 +76,24 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         this.caseLinks = caseLinks;
     }
 
-    private LinkKind knownKind(@Nullable String token) {
+    private CodeCatalog relationKinds(@Nullable BatchBuffer batch) {
+        return batch == null ? codes.catalog(CodeGroup.RELATION_KIND) : batch.codeList(codes, CodeGroup.RELATION_KIND);
+    }
+
+    private LinkKind knownKind(@Nullable String token, @Nullable BatchBuffer batch) {
         LinkKind kind = LinkKind.ofToken(token);
         if (kind != LinkKind.RELATION) {
             return kind;
         }
-        CodeCatalog catalog = codes.catalog(CodeGroup.RELATION_KIND);
+        CodeCatalog catalog = relationKinds(batch);
         if (token != null && catalog.entries().stream().anyMatch(e -> Objects.equals(e.code().value(), token))) {
             return kind;
         }
         throw unknownKind(catalog, token);
     }
 
-    private CodeDirection directionOf(@Nullable String token) {
-        CodeCatalog catalog = codes.catalog(CodeGroup.RELATION_KIND);
+    private CodeDirection directionOf(@Nullable String token, @Nullable BatchBuffer batch) {
+        CodeCatalog catalog = relationKinds(batch);
         if (token == null) {
             throw unknownKind(catalog, null);
         }
@@ -108,7 +113,12 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
 
     @Override
     protected Resolution resolve(LinkCommand c) {
-        return switch (knownKind(c.kind())) {
+        return resolve(c, Channel.AUTHOR, null);
+    }
+
+    @Override
+    Resolution resolve(LinkCommand c, Channel channel, @Nullable BatchBuffer batch) {
+        return switch (knownKind(c.kind(), batch)) {
             case ISSUE_TASK -> rows().issueTarget(IssueId.of(c.a()), Scope.ISSUE_UPDATE)
                     .and(rows().taskTarget(TaskId.of(c.b()), Scope.ISSUE_UPDATE));
             case ISSUE_SPEC -> rows().issueTarget(IssueId.of(c.a()), Scope.SPEC_UPDATE)
@@ -136,9 +146,14 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
 
     @Override
     protected Prepared<LinkResult> prepare(LinkCommand c) {
+        return prepare(c, null);
+    }
+
+    @Override
+    Prepared<LinkResult> prepare(LinkCommand c, @Nullable BatchBuffer batch) {
         LinkKind kind = LinkKind.ofToken(c.kind());
         boolean remove = c.remove() != null && c.remove();
-        CodeDirection direction = kind == LinkKind.RELATION ? directionOf(c.kind()) : CodeDirection.CANONICAL;
+        CodeDirection direction = kind == LinkKind.RELATION ? directionOf(c.kind(), batch) : CodeDirection.CANONICAL;
         List<String> ends = switch (kind) {
             case ISSUE_TASK -> List.of(IssueId.of(c.a()).value(), TaskId.of(c.b()).value());
             case ISSUE_SPEC -> List.of(IssueId.of(c.a()).value(), SpecId.of(c.b()).value());
@@ -213,7 +228,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ctx.holdRelationDirection(codes, token, direction);
                 IssueRelation relation = IssueRelation.between(first, second, CodeValue.of(token), direction, author);
                 if (!remove) {
-                    codes.catalog(CodeGroup.RELATION_KIND).check("issue_relation.kind", relation.relation(), null);
+                    ctx.codeList(codes, CodeGroup.RELATION_KIND).check("issue_relation.kind", relation.relation(), null);
                 }
                 ProjectId ownerProject = Objects.equals(relation.a(), first) ? firstProject : secondProject;
                 yield new PreparedLink(relation, ownerProject);

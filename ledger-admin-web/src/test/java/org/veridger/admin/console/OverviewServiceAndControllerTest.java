@@ -76,12 +76,12 @@ class OverviewServiceAndControllerTest {
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
-                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
+                List.of(ProjectView.of("p1", "PRJ", "Title", "Display", 1L)));
 
         // Case 1: all attention counts are 0 -> attention.attention(...) is NOT called
-        Stats zeroStats = new Stats(1, 1, 1, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
+        Stats zeroStats = Stats.of(1, 1, 1, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
                 Map.of("ACTIVE", 1L), List.of());
-        when(stats.stats(new StatsQuery("p1", null))).thenReturn(zeroStats);
+        when(stats.stats(StatsQuery.of("p1", null))).thenReturn(zeroStats);
         Map<AttentionKind, BoundedCount> zeroIssues = new EnumMap<>(AttentionKind.class);
         zeroIssues.put(AttentionKind.OPEN_WITH_DELIVERABLE, new BoundedCount(0, false));
         zeroIssues.put(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, new BoundedCount(0, false));
@@ -99,15 +99,15 @@ class OverviewServiceAndControllerTest {
         verify(attention, never()).counts("p1", 1000);
 
         // Case 2: stats > 1000 caps at 1000 with atLeast=true and triggers attention.attention(...)
-        Stats largeStats = new Stats(2, 1500, 1200, Map.of("OPEN", 2L), Map.of(),
+        Stats largeStats = Stats.of(2, 1500, 1200, Map.of("OPEN", 2L), Map.of(),
                 Map.of("COMPLETED", 1500L), Map.of("UNKNOWN", 3L, "COMPLETED", 1197L), List.of());
-        when(stats.stats(new StatsQuery(null, null))).thenReturn(largeStats);
+        when(stats.stats(StatsQuery.of(null, null))).thenReturn(largeStats);
         Map<AttentionKind, BoundedCount> someIssues = new EnumMap<>(AttentionKind.class);
         someIssues.put(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false));
         when(attention.counts(null, 1000, QUERIED_KINDS)).thenReturn(someIssues);
         AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
-        when(attention.attention(new AttentionQuery(null, null, 25, null)))
-                .thenReturn(new Page<>(List.of(item), true, "cur"));
+        when(attention.attention(AttentionQuery.of(null, null, 25, null)))
+                .thenReturn(Page.of(List.of(item), true, "cur"));
 
         OverviewService.Overview populated = service.overview("  ");
         assertThat(populated.project()).isNull();
@@ -140,18 +140,18 @@ class OverviewServiceAndControllerTest {
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
-                List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
+                List.of(ProjectView.of("p1", "PRJ", "Title", "Display", 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of());
-        when(stats.stats(new StatsQuery("p1", null))).thenReturn(
-                new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
-        when(stats.stats(new StatsQuery(null, null))).thenReturn(
-                new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
+        when(stats.stats(StatsQuery.of("p1", null))).thenReturn(
+                Stats.of(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
+        when(stats.stats(StatsQuery.of(null, null))).thenReturn(
+                Stats.of(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts(null, 1000, QUERIED_KINDS)).thenReturn(Map.of());
         when(attention.counts("p1", 1000, QUERIED_KINDS))
                 .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
         AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
-        when(attention.attention(new AttentionQuery("p1", null, 25, null)))
-                .thenReturn(new Page<>(List.of(item), false, null));
+        when(attention.attention(AttentionQuery.of("p1", null, 25, null)))
+                .thenReturn(Page.of(List.of(item), false, null));
         HydratedItem hydrated = new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", "T", "claude:s1", NOW);
         when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
 
@@ -184,9 +184,9 @@ class OverviewServiceAndControllerTest {
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
-        when(choices.orderedProjects()).thenReturn(List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
-        when(stats.stats(new StatsQuery("p1", null))).thenReturn(
-                new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
+        when(choices.orderedProjects()).thenReturn(List.of(ProjectView.of("p1", "PRJ", "Title", "Display", 1L)));
+        when(stats.stats(StatsQuery.of("p1", null))).thenReturn(
+                Stats.of(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
@@ -228,10 +228,10 @@ class OverviewServiceAndControllerTest {
         when(choices.orderedProjects()).thenReturn(List.of(p1));
         when(choices.defaultProjectId()).thenReturn("p1");
         when(milestones.readiness("p1", false)).thenReturn(List.of());
-        when(stats.stats(new StatsQuery("p1", null))).thenReturn(
-                new Stats(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
-        when(stats.stats(new StatsQuery(null, null))).thenReturn(
-                new Stats(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
+        when(stats.stats(StatsQuery.of("p1", null))).thenReturn(
+                Stats.of(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
+        when(stats.stats(StatsQuery.of(null, null))).thenReturn(
+                Stats.of(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, QUERIED_KINDS))
                 .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
         when(attention.counts(null, 1000, QUERIED_KINDS))
@@ -239,12 +239,12 @@ class OverviewServiceAndControllerTest {
         AttentionService.Item item = new AttentionService.Item("OPEN_NO_OWNER", "issue", "P1-I-0001", "p1");
         HydratedItem hydrated = new HydratedItem("OPEN_NO_OWNER", "issue", "P1-I-0001", "p1",
                 "Unassigned bug", "codex:worker", NOW);
-        when(attention.attention(new AttentionQuery("p1", null, 25, null)))
-                .thenReturn(new Page<>(List.of(item), false, null));
-        when(attention.attention(new AttentionQuery("p1", "OPEN_NO_OWNER", 200, null)))
-                .thenReturn(new Page<>(List.of(item), false, null));
-        when(attention.attention(new AttentionQuery(null, null, 25, null)))
-                .thenReturn(new Page<>(List.of(item), false, null));
+        when(attention.attention(AttentionQuery.of("p1", null, 25, null)))
+                .thenReturn(Page.of(List.of(item), false, null));
+        when(attention.attention(AttentionQuery.of("p1", "OPEN_NO_OWNER", 200, null)))
+                .thenReturn(Page.of(List.of(item), false, null));
+        when(attention.attention(AttentionQuery.of(null, null, 25, null)))
+                .thenReturn(Page.of(List.of(item), false, null));
         when(attention.hydrate(List.of(item))).thenReturn(List.of(hydrated));
         when(aliasService.sessionsFor(List.of("codex:worker"))).thenReturn(List.of(
                 new LedgerSession("codex:worker", 1L, "Worker Alpha", Flag.YES, Flag.NO, 0L, NOW)));
@@ -268,8 +268,8 @@ class OverviewServiceAndControllerTest {
             assertThat(ovAll.project()).isNull();
 
             // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects
-            when(stats.stats(new StatsQuery("__all__", null))).thenReturn(
-                    new Stats(0, 0, 0, Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+            when(stats.stats(StatsQuery.of("__all__", null))).thenReturn(
+                    Stats.of(0, 0, 0, Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
             when(attention.counts("__all__", 1000, QUERIED_KINDS)).thenReturn(Map.of());
             assertThat(service.overview("__all__").project()).isEqualTo("__all__");
 
@@ -279,7 +279,7 @@ class OverviewServiceAndControllerTest {
             assertThat(filteredPage.attributes()).containsEntry("selectedAttentionKind", "OPEN_NO_OWNER");
             assertThat((String) filteredPage.attributes().get("selectedAttentionAllHref"))
                     .isEqualTo("/issues?project=p1&attention=OPEN_NO_OWNER");
-            verify(attention, never()).attention(new AttentionQuery("p1", null, 25, null));
+            verify(attention, never()).attention(AttentionQuery.of("p1", null, 25, null));
             verify(choices, org.mockito.Mockito.times(1)).orderedProjects();
             verify(choices, never()).defaultProjectId();
 
@@ -319,12 +319,12 @@ class OverviewServiceAndControllerTest {
     }
 
     private static MilestoneService.Readiness ready(String name, long sortOrder) {
-        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0,
+        return MilestoneService.Readiness.of(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0,
                 MilestoneReadinessState.READY_TO_CLOSE, sortOrder);
     }
 
     private static MilestoneService.Readiness blocked() {
-        return new MilestoneService.Readiness("b-blocked", "b-blocked", null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0,
+        return MilestoneService.Readiness.of("b-blocked", "b-blocked", null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0,
                 MilestoneReadinessState.BLOCKED, 5);
     }
 }

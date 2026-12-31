@@ -65,6 +65,8 @@
           "error",
           { "object": "AbortSignal", "property": "any", "message": "Newer than the browsers of the build targets (Safari 17.4); listen for abort instead." },
           { "object": "URL", "property": "canParse", "message": "Newer than the browsers of the build targets (Safari 17); construct the URL in a try." },
+          { "object": "Map", "property": "groupBy", "message": "Newer than the browsers of the build targets (Safari 17.4)." },
+          { "object": "Object", "property": "groupBy", "message": "Newer than the browsers of the build targets (Safari 17.4)." },
           { "property": "checkVisibility", "message": "Newer than the browsers of the build targets (Safari 17.4)." },
           { "property": "requestIdleCallback", "message": "Safari has it not at all; the build targets name Safari 16.4." }
         ]

@@ -201,7 +201,7 @@ class MilestoneVersionTest {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_create", "milestone_update");
         String id = added(s, "Spring");
 
-        Expect.refused(() -> batch(s, new BatchOpInput.Milestone(s.projectId(), "Spring", Scenario.REASON, false, "described", null,
+        Expect.refused(() -> batch(s, BatchOpInput.Milestone.of(s.projectId(), "Spring", Scenario.REASON, false, "described", null,
                 null)), "ops[0].expected_version", ValidationReason.REQUIRED_TO_EDIT);
         Expect.refused(() -> batch(s, new BatchOpInput.Milestone(s.projectId(), "Summer", Scenario.REASON, true, null, null, null, null,
                 null, null, null, 0L)), "ops[0].expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");

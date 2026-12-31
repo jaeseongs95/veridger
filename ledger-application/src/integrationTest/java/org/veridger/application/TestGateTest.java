@@ -85,7 +85,7 @@ class TestGateTest {
     }
 
     private static String workIn(Scenario s, HistoryEntity kind, Map<String, String> fields) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), kind.token(), null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), kind.token(), null, 0L,
                 Fields.of(fields), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -220,7 +220,7 @@ class TestGateTest {
                     assertThat(w.members()).isZero();
                     assertThat(w.reason()).isEqualTo(WAIVER);
                 });
-        assertThat(s.bean(AttentionService.class).attention(new AttentionQuery(s.projectId(), "DONE_TESTS_WAIVED", null,
+        assertThat(s.bean(AttentionService.class).attention(AttentionQuery.of(s.projectId(), "DONE_TESTS_WAIVED", null,
                 100, null)).items()).extracting(AttentionService.Item::id).containsExactly(task);
 
         String batched = taskIn(s);

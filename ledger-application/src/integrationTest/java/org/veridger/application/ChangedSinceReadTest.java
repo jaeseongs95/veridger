@@ -354,7 +354,7 @@ class ChangedSinceReadTest {
     // ---- what is stored ----
 
     private static CodeCommand code(String name, String nameEn, String state) {
-        return new CodeCommand("ISSUE_CATEGORY", name, "이름", nameEn, null, null, 70, state);
+        return CodeCommand.of("ISSUE_CATEGORY", name, "이름", nameEn, null, null, 70, state);
     }
 
     private static long codeVersion(Scenario s, String name) {

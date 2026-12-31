@@ -32,14 +32,14 @@ public class ItemStatusService {
             @Nullable String reopen, @Nullable String completion, @Nullable String verificationGap,
             boolean testsBlocked, int testsUnmet, int testsMembers, @Nullable String testsMilestoneId) {
 
-        public Choices(String entity, String id, String state, long version, List<String> targets,
+        public static Choices of(String entity, String id, String state, long version, List<String> targets,
                 @Nullable String reopen) {
-            this(entity, id, state, version, targets, reopen, null, null, false, 0, 0, null);
+            return new Choices(entity, id, state, version, targets, reopen, null, null, false, 0, 0, null);
         }
 
-        public Choices(String entity, String id, String state, long version, List<String> targets,
+        public static Choices of(String entity, String id, String state, long version, List<String> targets,
                 @Nullable String reopen, @Nullable String completion, @Nullable String verificationGap) {
-            this(entity, id, state, version, targets, reopen, completion, verificationGap, false, 0, 0, null);
+            return new Choices(entity, id, state, version, targets, reopen, completion, verificationGap, false, 0, 0, null);
         }
 
         /** These choices with the verification state of the record: a gap is kept only when the completion is offered. */
@@ -66,7 +66,7 @@ public class ItemStatusService {
     @Transactional(readOnly = true)
     public Choices choices(String entity, String id) {
         var found = transitions.choices(entity, id);
-        return new Choices(found.entity(), found.id(), found.state(), found.version(), found.targets(),
+        return Choices.of(found.entity(), found.id(), found.state(), found.version(), found.targets(),
                 found.reopen());
     }
 
@@ -74,7 +74,7 @@ public class ItemStatusService {
     @Transactional(readOnly = true)
     public Choices choices(String entity, String id, String state, long version, boolean delivered) {
         var found = transitions.choicesForLoaded(entity, id, state, version, delivered);
-        return new Choices(found.entity(), found.id(), found.state(), found.version(), found.targets(),
+        return Choices.of(found.entity(), found.id(), found.state(), found.version(), found.targets(),
                 found.reopen());
     }
 

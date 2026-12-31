@@ -2,6 +2,7 @@
 
 package org.veridger.client.attachment;
 
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -56,7 +57,8 @@ class AttachmentsDownloadIdleTest {
                 "sha256", Sha256.ofBytes(ORIGINAL).hex())));
         Path target = directory.resolve("agent copy.txt");
         DownloadClient downloads = new DownloadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(mapper, HttpConnections.clientOfThisProcess(), TransferHttp.busyWaits()), Duration.ofMillis(200));
+                new TransferHttp(mapper, HttpConnections.clientOfThisProcess(), TransferHttp.busyWaits()), Duration.ofMillis(200),
+                new SimpleAsyncTaskExecutor());
         AttachmentsDownloadCommand command = new AttachmentsDownloadCommand(downloads, mapper);
 
         try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {

@@ -129,7 +129,7 @@ public class OverviewService {
     }
 
     private Overview buildOverview(@Nullable String scope, List<ProjectView> orderedProjects, boolean loadDefaultQueue) {
-        Stats currentStats = stats.stats(new StatsQuery(scope, null));
+        Stats currentStats = stats.stats(StatsQuery.of(scope, null));
         Map<AttentionKind, AttentionService.BoundedCount> queriedCounts = attention.counts(scope, COUNTED,
                 QUERIED_ATTENTION_KINDS);
         List<AttentionCount> counts = new ArrayList<>(AttentionKind.values().length);
@@ -153,8 +153,8 @@ public class OverviewService {
             counts.add(entry);
         }
         Page<AttentionService.Item> first = loadDefaultQueue && anyAttention
-                ? attention.attention(new AttentionQuery(scope, null, SHOWN, null))
-                : new Page<>(List.of(), false, null);
+                ? attention.attention(AttentionQuery.of(scope, null, SHOWN, null))
+                : Page.of(List.of(), false, null);
         return new Overview(mcp.status(), orderedProjects, scope, currentStats, counts,
                 first.items(), first.truncated());
     }
@@ -196,7 +196,7 @@ public class OverviewService {
         AttentionKind parsed = parseAttentionKind(kind);
         int limit = parsed == null ? SHOWN : DRILLDOWN_LIMIT;
         Page<AttentionService.Item> page = attention.attention(
-                new AttentionQuery(scope, parsed == null ? null : parsed.name(), limit, null));
+                AttentionQuery.of(scope, parsed == null ? null : parsed.name(), limit, null));
         List<AttentionService.HydratedItem> hydrated = attention.hydrate(page.items());
         Map<String, String> names = projectNames(ordered);
         List<AttentionRow> rows = attentionRows.of(hydrated, names);
@@ -329,7 +329,7 @@ public class OverviewService {
         Overview effectiveBase = base;
         if (selectedKind != null) {
             Page<AttentionService.Item> filteredPage = attention.attention(
-                    new AttentionQuery(scope, selectedKind.name(), DRILLDOWN_LIMIT, null));
+                    AttentionQuery.of(scope, selectedKind.name(), DRILLDOWN_LIMIT, null));
             hydrated = filteredPage.items().isEmpty() ? List.of() : attention.hydrate(filteredPage.items());
             effectiveBase = new Overview(base.mcp(), base.projects(), base.project(), base.stats(),
                     base.attentionCounts(), base.attention(), filteredPage.truncated());

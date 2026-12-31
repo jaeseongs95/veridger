@@ -87,7 +87,7 @@ class SqlBuilderRepositoryTest {
             history(first.id().value(), i);
         }
         ctx.spy().clear();
-        HistoryQueryRepository.Filter ofTheIssue = new HistoryQueryRepository.Filter(List.of(), null, null,
+        HistoryQueryRepository.Filter ofTheIssue = HistoryQueryRepository.Filter.of(List.of(), null, null,
                 List.of(HistoryEntity.ISSUE), first.id().value(), null, List.of(), List.of(), null, null);
         int calls = 0;
         for (int max : new int[] {2, 3, 4}) {
@@ -102,7 +102,7 @@ class SqlBuilderRepositoryTest {
                     null), max);
             assertPage(ctx.bean(AttentionQueryRepository.class).page(project.id(), AttentionKind.OPEN_NO_OWNER, rows,
                     null), max);
-            assertPage(ctx.bean(SearchQueryRepository.class).page(new SearchQueryRepository.Filter(project.id(),
+            assertPage(ctx.bean(SearchQueryRepository.class).page(SearchQueryRepository.Filter.of(project.id(),
                     Set.of(SearchQueryRepository.Kind.ISSUE), List.of("alpha"), KeywordMatch.ANY, Set.of(), null,
                     null), rows, null), max);
             assertPage(ctx.bean(HistoryQueryRepository.class).idsOfEntity(HistoryEntity.ISSUE, first.id().value(), 0,

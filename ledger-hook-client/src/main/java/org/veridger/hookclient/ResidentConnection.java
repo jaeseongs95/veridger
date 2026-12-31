@@ -33,6 +33,10 @@ final class ResidentConnection implements Closeable {
     private static final byte[] LOOPBACK = {127, 0, 0, 1};
     private static final String POST = "POST";
     private static final String LINE_END = "\r\n";
+    /** The header and its value of a request whose body waits for the program to take it. */
+    static final String EXPECT = "Expect";
+    static final String CONTINUE_FIRST = "100-continue";
+    private static final int CONTINUE = 100;
     private static final int STATUS_BEGIN = "HTTP/1.1 ".length();
     private static final int STATUS_END = STATUS_BEGIN + 3;
     private static final int NO_CONTENT = 204;
@@ -72,7 +76,10 @@ final class ResidentConnection implements Closeable {
         }
     }
 
-    /** Sends the request and waits for the head of its answer. */
+    /**
+     * Sends the request and waits for the head of its answer. With the header {@link #EXPECT} the body is sent only after the
+     * program answered that it goes on; when it answers with anything else, that is the answer and the body is never sent.
+     */
     void send(String method, String path, Map<String, String> requestHeaders, byte[] body) throws IOException {
         StringBuilder head = new StringBuilder(method).append(' ').append(path).append(" HTTP/1.1").append(LINE_END);
         head.append("Host: 127.0.0.1:").append(socket.getPort()).append(LINE_END);
@@ -90,8 +97,18 @@ final class ResidentConnection implements Closeable {
         head.append(LINE_END);
         OutputStream out = socket.getOutputStream();
         out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
-        out.write(body);
+        if (!CONTINUE_FIRST.equals(requestHeaders.get(EXPECT))) {
+            out.write(body);
+            readHead();
+            return;
+        }
         readHead();
+        if (status == CONTINUE) {
+            headers.clear();
+            headBytesLeft = MAX_HEAD_BYTES;
+            out.write(body);
+            readHead();
+        }
     }
 
     private void readHead() throws IOException {

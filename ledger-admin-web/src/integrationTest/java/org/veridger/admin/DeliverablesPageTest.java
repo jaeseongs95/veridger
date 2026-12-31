@@ -64,7 +64,7 @@ class DeliverablesPageTest {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "Issue with evidence");
         String spec = seeds.spec(project, "Spec with a <b>document</b>");
-        long issueRow = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        long issueRow = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "code_change", "a".repeat(40), Seeds.REASON, "https://git.example/repo/commit/1",
                 "Fixed the <script>alert(1)</script> issue", "https://ci.example/runs/1", "passed", null, false,
                 seeds.archivedAttachment())).deliverableId();

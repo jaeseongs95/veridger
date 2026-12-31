@@ -8,7 +8,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.ExitCodeExceptionMapper;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.diagnostics.FailureAnalysis;
@@ -18,6 +17,7 @@ import org.veridger.commandline.CliFailureAnalyzer;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliRunner;
 import org.veridger.commandline.CommandCall;
+import org.veridger.commandline.LedgerCommandParser;
 
 /**
  * An application of Spring Boot that was started with a first command line and stays open: each further line is handed to the
@@ -36,23 +36,21 @@ final class OpenApplication implements OpenCli {
     /** One line at a time: the program has one output. */
     private final ReentrantLock line = new ReentrantLock();
 
-    private static DefaultApplicationArguments requireNoStartOfItsOwn(String... args) {
-        DefaultApplicationArguments arguments = new DefaultApplicationArguments(args);
-        for (String option : arguments.getOptionNames()) {
+    private static void requireNoStartOfItsOwn(String... args) {
+        for (String option : LedgerCommandParser.optionNames(LedgerCommandParser.read(args))) {
             if (option.contains(".") || OPTIONS_OF_A_START.contains(option)) {
                 throw new IllegalArgumentException("--" + option + " is read by the start of the program: use Cli.run");
             }
         }
-        return arguments;
     }
 
     @Override
     public Outcome run(CliOutput target, String... args) {
-        DefaultApplicationArguments arguments = requireNoStartOfItsOwn(args);
+        requireNoStartOfItsOwn(args);
         line.lock();
         try {
             output.target = target;
-            context.getBean(CliRunner.class).run(arguments, context.getBean(CommandCall.class));
+            context.getBean(CliRunner.class).run(args, context.getBean(CommandCall.class));
             return new Outcome(0, null, null);
         } catch (RuntimeException failure) {
             // as in Cli.run: the test asserts on the failure

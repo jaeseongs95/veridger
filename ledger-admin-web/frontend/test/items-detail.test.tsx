@@ -458,7 +458,9 @@ test(
         .map((option) => option.textContent),
     ).toEqual(["2.1.0"]);
     await user.type(within(tests).getByRole("textbox", { name: /^Reason/ }), "the work moved");
-    await user.click(within(tests).getByRole("button", { name: "Move" }));
+    const move = within(tests).getByRole("button", { name: "Move" });
+    expect(move.closest("details"), "the button folds away with its fields").not.toBeNull();
+    await user.click(move);
 
     expect(sent[0]).toMatchObject({
       method: "POST",
