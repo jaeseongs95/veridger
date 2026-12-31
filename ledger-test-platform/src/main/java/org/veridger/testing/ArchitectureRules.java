@@ -492,12 +492,13 @@ public final class ArchitectureRules {
                 .filter(type -> type.getName().startsWith(OWN_PACKAGE) && !type.isRecord())
                 .collect(Collectors.toSet());
         Set<String> spring = springPrograms(all);
+        Set<JavaClass> present = all.stream().collect(Collectors.toSet());
         Map<JavaClass, List<JavaClass>> families = all.stream()
-                .collect(Collectors.groupingBy(ArchitectureRules::outermost));
+                .collect(Collectors.groupingBy(type -> outermost(type, present)));
         return classes().should(new ArchCondition<>("put no beans together by hand") {
             @Override
             public void check(JavaClass item, ConditionEvents events) {
-                if (!java.util.Objects.equals(outermost(item), item)) {
+                if (!java.util.Objects.equals(outermost(item, present), item)) {
                     return;
                 }
                 List<JavaAccess<?>> made = families.getOrDefault(item, List.of()).stream()
@@ -525,8 +526,9 @@ public final class ArchitectureRules {
                 .anyMatch(asked -> asked.getName().startsWith(OWN_PACKAGE) && part.isAssignableTo(asked.getName()));
     }
 
-    private static JavaClass outermost(JavaClass type) {
-        return withEnclosing(type).reduce((inner, outer) -> outer).orElse(type);
+    /** The outermost of the class and the classes that it is declared in, as far as they are among the classes given. */
+    private static JavaClass outermost(JavaClass type, Set<JavaClass> present) {
+        return withEnclosing(type).filter(present::contains).reduce((inner, outer) -> outer).orElse(type);
     }
 
     /** Whether the class was compiled from a source set other than main. */
