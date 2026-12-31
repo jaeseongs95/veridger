@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -90,8 +91,18 @@ public final class WindowsServiceAccess implements ServiceAccess {
                     change(grant.folder(), grant, grants, lib, principals, Set.of(), saved);
                 }
             }
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException failure) {
             // the services are stopped and the change did not end: nothing was made that names the new accounts
+            try {
+                putBack(saved, principals.administrators());
+            } catch (IOException notRestored) {
+                // only the message is shown to the operator
+                IOException both = new IOException(reason(failure) + "; " + reason(notRestored), failure);
+                both.addSuppressed(notRestored);
+                throw both;
+            }
+            throw failure;
+        } catch (RuntimeException failure) {
             try {
                 putBack(saved, principals.administrators());
             } catch (IOException notRestored) {
@@ -231,7 +242,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
             }
         }
         if (directory) {
-            for (Path child : children(path)) {
+            for (Path child : kept.contains(path) ? childrenOfSaved(path, principals) : children(path)) {
                 // the folders that are made in the program folder are closed to the services: the schema update's password of
                 // the database owner and the updater's backups
                 if (!grants.folders().containsKey(child) && !(Objects.equals(path, lib) && Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS))) {
@@ -276,6 +287,22 @@ public final class WindowsServiceAccess implements ServiceAccess {
         return List.copyOf(acl);
     }
 
+    /**
+     * The children of a folder whose access is put back afterwards. A service that was started since the change may have closed it
+     * to the administrators: it is opened to them, and putting the saved access back closes it again.
+     */
+    private static List<Path> childrenOfSaved(Path folder, Principals principals) throws IOException {
+        try {
+            return children(folder);
+        } catch (AccessDeniedException closed) {
+            AclAccess.setOwner(folder, principals.administrators());
+            List<AclEntry> acl = new ArrayList<>(AclAccess.read(folder));
+            acl.add(WindowsAccess.allow(principals.administrators(), WindowsAccess.FULL, true));
+            AclAccess.set(folder, acl);
+            return children(folder);
+        }
+    }
+
     private static List<Path> children(Path folder) throws IOException {
         List<Path> children = new ArrayList<>();
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder)) {
@@ -286,37 +313,52 @@ public final class WindowsServiceAccess implements ServiceAccess {
     }
 
     /**
-     * Puts every saved path back and then gives what was made since to the former accounts. A path that cannot be put back does
-     * not stop the others.
+     * Gives what was made since the change to the former accounts and then puts every saved path back, which also closes again what
+     * the first step had to open. A path that cannot be put back does not stop the others.
      */
     private void restore(List<Saved> saved, DeployLayout layout, Function<String, Path> host, InstalledServices former,
             UserPrincipal administrators) throws IOException {
-        IOException failures = new IOException("the access of the service accounts could not be put back everywhere");
+        List<IOException> failures = new ArrayList<>();
         Set<Path> known = new LinkedHashSet<>();
         saved.forEach(before -> known.add(before.path()));
         try {
-            putBack(saved, administrators);
-        } catch (IOException notRestored) {
-            failures.addSuppressed(notRestored);
-        }
-        try {
             substituteNew(known, layout.withServiceAccount(former.account().accountName()), host);
         } catch (IOException notRestored) {
-            failures.addSuppressed(notRestored);
+            failures.add(notRestored);
         }
-        if (failures.getSuppressed().length > 0) {
-            throw failures;
+        try {
+            putBack(saved, administrators);
+        } catch (IOException notRestored) {
+            failures.add(notRestored);
         }
+        requireNone("the access of the service accounts could not be put back everywhere", failures);
+    }
+
+    /** One failure that names each of {@code failures} in its message, which is what the operator is shown. */
+    private static void requireNone(String message, List<IOException> failures) throws IOException {
+        if (failures.isEmpty()) {
+            return;
+        }
+        IOException all = new IOException(message + ": "
+                + failures.stream().map(WindowsServiceAccess::reason).collect(Collectors.joining("; ")));
+        failures.forEach(all::addSuppressed);
+        throw all;
+    }
+
+    /** The kind of the failure and its message, which for a failure of a file names the file. */
+    private static String reason(Exception failure) {
+        return failure.getClass().getSimpleName() + ": " + failure.getMessage();
     }
 
     /** Puts every saved path back, a path before its folder. */
     private static void putBack(List<Saved> saved, UserPrincipal administrators) throws IOException {
-        IOException failures = new IOException("the saved access could not be put back everywhere");
+        List<IOException> failures = new ArrayList<>();
         for (Saved before : saved.reversed()) {
-            if (!Files.exists(before.path(), LinkOption.NOFOLLOW_LINKS)) {
-                continue;
-            }
             try {
+                // a path that cannot be looked at is a failure, not a path that is gone
+                if (PathGuards.attributesIfPresent(before.path(), LinkOption.NOFOLLOW_LINKS).isEmpty()) {
+                    continue;
+                }
                 try {
                     AclAccess.restore(before.path(), before.acl());
                 } catch (AccessDeniedException closed) {
@@ -326,12 +368,10 @@ public final class WindowsServiceAccess implements ServiceAccess {
                 }
                 restoreOwner(before);
             } catch (IOException notRestored) {
-                failures.addSuppressed(notRestored);
+                failures.add(notRestored);
             }
         }
-        if (failures.getSuppressed().length > 0) {
-            throw failures;
-        }
+        requireNone("the saved access could not be put back everywhere", failures);
     }
 
     private static void restoreOwner(Saved before) throws IOException {

@@ -3,6 +3,7 @@
 package org.veridger.files;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -57,11 +58,18 @@ public final class AclAccess {
 
     /**
      * Makes {@code owner} the owner of {@code path}. An elevated administrator can do this for a file whose ACL gives it
-     * nothing: the Java runtime enables the restore privilege for the call.
+     * nothing: a refused change is made again with the privilege to take ownership ({@link WindowsTakeOwnership}).
      */
     public static void setOwner(Path path, UserPrincipal owner) throws IOException {
         PathGuards.requireNotLink(path);
-        requireView(path).setOwner(owner);
+        AclFileAttributeView view = requireView(path);
+        try {
+            view.setOwner(owner);
+        } catch (AccessDeniedException closed) {
+            if (!WindowsTakeOwnership.with(WindowsTakeOwnership.TAKE_OWNERSHIP, () -> view.setOwner(owner))) {
+                throw closed;
+            }
+        }
     }
 
     private static AclFileAttributeView requireView(Path path) throws IOException {

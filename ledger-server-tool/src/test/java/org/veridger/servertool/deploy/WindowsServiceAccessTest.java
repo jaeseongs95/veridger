@@ -37,6 +37,7 @@ import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import org.veridger.servertool.support.RecordingHostAccounts;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * The change of a Windows installation from one account to an account for each service ({@link WindowsServiceAccess}) on a real
@@ -308,6 +309,50 @@ class WindowsServiceAccessTest {
         assertThat(after).isEqualTo(before);
         assertThat(rights(made, localService())).isNotEmpty();
         assertThat(rights(made, mcp())).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY01")
+    @Test
+    @DisplayName("taking the change back succeeds where a folder is closed to the administrators, which a service does with "
+            + "its own folders, and leaves it closed as before")
+    void aFolderThatIsClosedToTheAdministratorsIsPutBack() throws IOException {
+        Path home = installed();
+        Path closed = home.resolve("data/attachments/objects");
+        Path stored = closed.resolve("stored");
+        // the owner of the folder may still give it an owner, as an administrator may after taking its ownership
+        AclAccess.set(closed, List.of(WindowsAccess.allow(mcp(), WindowsAccess.FULL, true),
+                WindowsAccess.allow(Files.getOwner(tmp), Set.of(AclEntryPermission.WRITE_OWNER), true)));
+        List<AclEntry> before = AclAccess.read(closed);
+        List<AclEntry> beforeStored = AclAccess.read(stored);
+        try {
+            AttachmentKeyRelocation.Reversal change = accessFromTheTestAccount().apply(separated, host,
+                    InstalledServices.localService());
+
+            change.run();
+
+            assertThat(AclAccess.read(closed)).isEqualTo(before);
+            assertThat(AclAccess.read(stored)).isEqualTo(beforeStored);
+        } finally {
+            // so that the folder of the test can be removed
+            AclAccess.set(closed, List.of(WindowsAccess.allow(Files.getOwner(tmp), WindowsAccess.FULL, true)));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY02")
+    @Test
+    @DisplayName("a path that cannot be put back is named in the failure, and the other paths are put back")
+    void theFailureNamesThePathThatCannotBePutBack() throws IOException {
+        Path home = installed();
+        Path replaced = home.resolve("logs");
+        Path etc = home.resolve("etc");
+        List<AclEntry> before = AclAccess.read(etc);
+        AttachmentKeyRelocation.Reversal change = access().apply(separated, host, InstalledServices.localService());
+        Files.delete(replaced);
+        DirectoryLinks.createDirectoryLink(replaced, tmp.resolve("outside"));
+
+        assertThatThrownBy(change::run).isInstanceOf(IOException.class).hasMessageContaining(replaced.toString());
+
+        assertThat(AclAccess.read(etc)).isEqualTo(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10697")
