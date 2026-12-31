@@ -54,6 +54,7 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
+import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.files.AclAccess;
 import org.veridger.files.WindowsServiceAccount;
@@ -1251,7 +1252,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(ServerCommand.INSTALL.usesDatabase()).isFalse();
         assertThat(command.options()).containsAll(InstallOptions.NAMES);
 
-        assertThatThrownBy(() -> command.run(List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected"), Calls.silent()))
+        assertThatThrownBy(() -> CommandLines.run(command, List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected"), Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);

@@ -9,6 +9,11 @@ plugins {
 dependencies {
     // the runner, the messages and the logging of a program built on this module
     api("org.springframework.boot:spring-boot-starter")
+    // the command and its registry; the excluded two serve the annotated commands, which the product does not have
+    api(libs.spring.shell.core) {
+        exclude(group = "org.glassfish", module = "jakarta.el")
+        exclude(group = "org.hibernate.validator", module = "hibernate-validator")
+    }
     // the deprecations of the product and the case numbers in the files of tests-migrate
     api(project(":ledger-domain"))
     // the files and folders that the options name, and the account of the process

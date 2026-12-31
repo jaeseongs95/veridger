@@ -2,16 +2,16 @@
 
 package org.veridger.servertool;
 
-import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.logging.LoggingInitializationContext;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.shell.core.command.CommandContext;
+import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.CommandName;
 import org.veridger.commandline.StandaloneCommand;
@@ -22,7 +22,7 @@ import org.veridger.commandline.StandaloneCommand;
  * application: it reads no settings file of the installation and no setting from the variables of the process.
  */
 @RequiredArgsConstructor
-final class SmallContextCommand implements Command {
+final class SmallContextCommand implements LedgerCommand {
 
     /** The log goes to the standard error, so that the standard output holds the answer of the command only. */
     private static final String LOGGING = "classpath:commandline-logback.xml";
@@ -30,7 +30,7 @@ final class SmallContextCommand implements Command {
     private final ServerCommand name;
     private final Set<String> options;
     private final Class<?> configuration;
-    private final Class<? extends Command> command;
+    private final Class<? extends LedgerCommand> command;
 
     @Override
     public CommandName name() {
@@ -43,7 +43,7 @@ final class SmallContextCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext line, CommandCall call) {
         // the logging of Logback without a configuration writes everything, debug included, to the standard output
         LoggingSystem.get(SmallContextCommand.class.getClassLoader())
                 .initialize(new LoggingInitializationContext(new StandardEnvironment()), LOGGING, null);
@@ -51,7 +51,7 @@ final class SmallContextCommand implements Command {
             context.registerBean(CliOutput.class, call::output);
             context.register(configuration);
             context.refresh();
-            context.getBean(command).run(operands, arguments, call);
+            context.getBean(command).run(line, call);
         }
     }
 }

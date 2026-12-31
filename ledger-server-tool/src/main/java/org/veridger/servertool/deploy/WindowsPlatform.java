@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
@@ -124,8 +124,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     }
 
     @Override
-    public List<Path> wrappers(ApplicationArguments arguments) {
-        return List.of(CliPaths.given(CliOptions.required(arguments, DeployOptions.WINSW), ErrorCode.INVALID_OPTION_VALUE));
+    public List<Path> wrappers(CommandContext context) {
+        return List.of(CliPaths.given(CliOptions.required(context, DeployOptions.WINSW), ErrorCode.INVALID_OPTION_VALUE));
     }
 
     @Override

@@ -20,6 +20,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.UsageException;
@@ -134,7 +135,7 @@ class HostUpdateApplyOptionsTest {
         DefaultApplicationArguments arguments = new DefaultApplicationArguments("--name=" + name, "--lib=lib", "--etc=etc",
                 "--mcp-port=" + mcpPort, "--admin-port=" + adminPort, "--repo=" + repo, "--health-ceiling=" + ceiling);
 
-        assertThatThrownBy(() -> command.run(List.of("apply"), arguments, Calls.silent())).isInstanceOfSatisfying(UsageException.class,
+        assertThatThrownBy(() -> CommandLines.run(command, List.of("apply"), arguments, Calls.silent())).isInstanceOfSatisfying(UsageException.class,
                 refused -> assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
         List<String> line = new ArrayList<>(List.of("host-update", "apply"));
         line.addAll(List.of(arguments.getSourceArgs()));

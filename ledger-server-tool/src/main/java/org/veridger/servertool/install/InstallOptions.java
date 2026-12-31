@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
@@ -170,24 +170,24 @@ public record InstallOptions(
     }
 
     /** Parses, optionally prompts for missing required inputs, validates all fields, and returns an {@link InstallPlan}. */
-    public static InstallPlan parseAndResolve(ApplicationArguments arguments, DefaultsSource defaults,
+    public static InstallPlan parseAndResolve(CommandContext context, DefaultsSource defaults,
             InstallPrompts prompts, Path probePath) {
-        Objects.requireNonNull(arguments, "arguments");
+        Objects.requireNonNull(context, "context");
         Objects.requireNonNull(defaults, "defaults");
         Objects.requireNonNull(prompts, "prompts");
         Objects.requireNonNull(probePath, "probePath");
 
-        boolean stdin = CliOptions.flag(arguments, OPTION_STDIN);
-        boolean nonInteractive = CliOptions.flag(arguments, NON_INTERACTIVE);
+        boolean stdin = CliOptions.flag(context, OPTION_STDIN);
+        boolean nonInteractive = CliOptions.flag(context, NON_INTERACTIVE);
         boolean canPrompt = !stdin && !nonInteractive && prompts.canPrompt();
 
-        String rawPlatform = CliOptions.valueOrNull(arguments, PLATFORM);
+        String rawPlatform = CliOptions.valueOrNull(context, PLATFORM);
         InstallPlatform.Kind platformKind = resolvePlatform(rawPlatform, probePath);
 
-        String name = valueOrDefault(CliOptions.valueOrNull(arguments, OPTION_NAME), defaults.instanceName());
+        String name = valueOrDefault(CliOptions.valueOrNull(context, OPTION_NAME), defaults.instanceName());
         DeployForms.requireName(name, OPTION_NAME);
 
-        String home = CliOptions.valueOrNull(arguments, OPTION_HOME);
+        String home = CliOptions.valueOrNull(context, OPTION_HOME);
         if (platformKind == InstallPlatform.Kind.LINUX && home != null) {
             throw new UsageException(ServerErrorCode.INVALID_DEPLOY_VALUE, OPTION_HOME);
         }
@@ -198,13 +198,13 @@ public record InstallOptions(
             normalizedHome = toForwardSlashes(candidateHome);
         }
 
-        String rawJava = CliOptions.valueOrNull(arguments, JAVA);
+        String rawJava = CliOptions.valueOrNull(context, JAVA);
         String javaPath = resolveJava(rawJava, platformKind);
 
-        String rawJars = CliOptions.valueOrNull(arguments, OPTION_JARS);
+        String rawJars = CliOptions.valueOrNull(context, OPTION_JARS);
         Path jars = requireSafePath(rawJars, OPTION_JARS);
 
-        String rawWinsw = CliOptions.valueOrNull(arguments, OPTION_WINSW);
+        String rawWinsw = CliOptions.valueOrNull(context, OPTION_WINSW);
         if (rawWinsw == null && platformKind == InstallPlatform.Kind.WINDOWS && canPrompt) {
             rawWinsw = prompts.read("Path to winsw.exe", null);
         }
@@ -213,7 +213,7 @@ public record InstallOptions(
         }
         Path winsw = platformKind == InstallPlatform.Kind.WINDOWS ? requireSafePath(rawWinsw, OPTION_WINSW) : null;
 
-        String jdbcUrl = CliOptions.valueOrNull(arguments, JDBC_URL);
+        String jdbcUrl = CliOptions.valueOrNull(context, JDBC_URL);
         if (jdbcUrl == null && canPrompt) {
             jdbcUrl = prompts.read("JDBC URL (e.g. jdbc:postgresql://127.0.0.1:5432/veridger)", null);
         }
@@ -222,49 +222,49 @@ public record InstallOptions(
             throw new UsageException(ErrorCode.SECRET_ON_COMMAND_LINE, JDBC_URL);
         }
 
-        String rawDriverJar = CliOptions.valueOrNull(arguments, DRIVER_JAR);
+        String rawDriverJar = CliOptions.valueOrNull(context, DRIVER_JAR);
         if (rawDriverJar == null && canPrompt) {
             rawDriverJar = prompts.read("Path to JDBC driver JAR", null);
         }
         Path driverJar = requireSafePath(rawDriverJar, DRIVER_JAR);
         requireDriverFileName(driverJar);
 
-        String driverClass = CliOptions.valueOrNull(arguments, DRIVER_CLASS);
+        String driverClass = CliOptions.valueOrNull(context, DRIVER_CLASS);
         if (driverClass == null && canPrompt) {
             driverClass = prompts.read("JDBC driver class", DEFAULT_DRIVER_CLASS);
         }
         driverClass = requireDriverClass(driverClass);
 
-        String ownerAccount = CliOptions.valueOrNull(arguments, OWNER_ACCOUNT);
+        String ownerAccount = CliOptions.valueOrNull(context, OWNER_ACCOUNT);
         if (ownerAccount == null && canPrompt) {
             ownerAccount = prompts.read("Database DDL owner account", DEFAULT_OWNER_ACCOUNT);
         }
         ownerAccount = requireAccount(ownerAccount, OWNER_ACCOUNT);
 
-        String appAccount = CliOptions.valueOrNull(arguments, APP_ACCOUNT);
+        String appAccount = CliOptions.valueOrNull(context, APP_ACCOUNT);
         if (appAccount == null && canPrompt) {
             appAccount = prompts.read("Database application account", DEFAULT_APP_ACCOUNT);
         }
         appAccount = requireAccount(appAccount, APP_ACCOUNT);
 
-        String schema = CliOptions.valueOrNull(arguments, OPTION_SCHEMA);
+        String schema = CliOptions.valueOrNull(context, OPTION_SCHEMA);
         if (schema != null && !schema.matches(SchemaProperties.NAME_PATTERN)) {
             throw new UsageException(ServerErrorCode.INVALID_DEPLOY_VALUE, OPTION_SCHEMA);
         }
 
-        int mcpPort = resolvePort(CliOptions.valueOrNull(arguments, MCP_PORT), defaults.mcpPort(), MCP_PORT);
-        int adminPort = resolvePort(CliOptions.valueOrNull(arguments, ADMIN_PORT), defaults.adminPort(), ADMIN_PORT);
+        int mcpPort = resolvePort(CliOptions.valueOrNull(context, MCP_PORT), defaults.mcpPort(), MCP_PORT);
+        int adminPort = resolvePort(CliOptions.valueOrNull(context, ADMIN_PORT), defaults.adminPort(), ADMIN_PORT);
         if (mcpPort == adminPort) {
             throw new UsageException(ServerErrorCode.INVALID_DEPLOY_VALUE, ADMIN_PORT);
         }
 
-        String mcpHost = optionalHost(CliOptions.valueOrNull(arguments, MCP_HOST), MCP_HOST);
-        String adminHost = optionalHost(CliOptions.valueOrNull(arguments, ADMIN_HOST), ADMIN_HOST);
+        String mcpHost = optionalHost(CliOptions.valueOrNull(context, MCP_HOST), MCP_HOST);
+        String adminHost = optionalHost(CliOptions.valueOrNull(context, ADMIN_HOST), ADMIN_HOST);
         if (mcpHost != null && Objects.equals(mcpHost, adminHost)) {
             throw new UsageException(ServerErrorCode.INVALID_DEPLOY_VALUE, ADMIN_HOST);
         }
 
-        String rawPgDump = CliOptions.valueOrNull(arguments, PG_DUMP);
+        String rawPgDump = CliOptions.valueOrNull(context, PG_DUMP);
         Path pgDump = null;
         if (rawPgDump != null) {
             pgDump = CliPaths.given(rawPgDump, ErrorCode.INVALID_OPTION_VALUE);
@@ -279,17 +279,17 @@ public record InstallOptions(
             }
         }
 
-        String repo = valueOrDefault(CliOptions.valueOrNull(arguments, OPTION_REPO), DEFAULT_REPO);
+        String repo = valueOrDefault(CliOptions.valueOrNull(context, OPTION_REPO), DEFAULT_REPO);
         if (!RepositorySlug.isValid(repo)) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
 
-        String serviceAccount = CliOptions.valueOrNull(arguments, SERVICE_ACCOUNT);
+        String serviceAccount = CliOptions.valueOrNull(context, SERVICE_ACCOUNT);
 
-        String rawUpdater = CliOptions.valueOrNull(arguments, OPTION_UPDATER);
+        String rawUpdater = CliOptions.valueOrNull(context, OPTION_UPDATER);
         Path updater = rawUpdater == null ? null : CliPaths.given(rawUpdater, ErrorCode.INVALID_OPTION_VALUE);
 
-        String version = CliOptions.valueOrNull(arguments, OPTION_VERSION);
+        String version = CliOptions.valueOrNull(context, OPTION_VERSION);
         if (version != null && !LATEST.equals(version)) {
             var matcher = VERSION_TAG.matcher(version);
             if (!matcher.matches() || SemVer.parse(matcher.group(1)).isEmpty()) {
@@ -297,7 +297,7 @@ public record InstallOptions(
             }
         }
 
-        String rawRoot = CliOptions.valueOrNull(arguments, OPTION_ROOT);
+        String rawRoot = CliOptions.valueOrNull(context, OPTION_ROOT);
         Path root = rawRoot == null ? null : CliPaths.given(rawRoot, ErrorCode.INVALID_OPTION_VALUE);
 
         InstallOptions options = new InstallOptions(

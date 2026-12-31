@@ -7,9 +7,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.CliOptions;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.CommandName;
 import org.veridger.commandline.ErrorCode;
@@ -26,7 +27,7 @@ import org.veridger.servertool.deploy.HostCommands;
  * delegated through {@link HostCommands} with sanitized environments and secret-free command lines.
  */
 @Component
-public final class InstallCommand implements Command {
+public final class InstallCommand implements LedgerCommand {
 
     private final InstallOptions.DefaultsSource defaults;
     private final InstallPrompts prompts;
@@ -50,12 +51,13 @@ public final class InstallCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         Path probePath = Path.of(".").toAbsolutePath();
-        InstallPlan plan = InstallOptions.parseAndResolve(arguments, defaults, prompts, probePath);
+        InstallPlan plan = InstallOptions.parseAndResolve(context, defaults, prompts, probePath);
         workflowFactory.apply(plan.platformKind()).execute(plan);
     }
 }

@@ -24,7 +24,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CommandCall;
@@ -68,9 +68,9 @@ final class SourceFiles {
     private final DirectoryLister lister;
 
     /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through, by path. */
-    List<SourceFile> find(CommandCall call, List<String> operands, Path projectRoot, ApplicationArguments arguments) {
-        Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(arguments, LANG));
-        List<PathGlob> excludes = excludes(arguments.getOptionValues(EXCLUDE));
+    List<SourceFile> find(CommandCall call, List<String> operands, Path projectRoot, CommandContext context) {
+        Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(context, LANG));
+        List<PathGlob> excludes = excludes(CliOptions.values(context, EXCLUDE));
         List<SourceFile> named = collect(call, operands, projectRoot, languages, excludes);
         if (named.isEmpty()) {
             throw new UsageException(ClientErrorCode.TESTS_NO_FILES, String.join(", ", operands));
@@ -92,8 +92,8 @@ final class SourceFiles {
     }
 
     /** The plain folder that {@code --root} names, or the one of the call. */
-    static Path root(CommandCall call, ApplicationArguments arguments) {
-        String raw = CliOptions.valueOrNull(arguments, ROOT_OPTION);
+    static Path root(CommandCall call, CommandContext context) {
+        String raw = CliOptions.valueOrNull(context, ROOT_OPTION);
         if (raw == null) {
             return call.folder().normalize();
         }

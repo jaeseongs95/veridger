@@ -2,6 +2,8 @@
 [versions]
 springBoot = "4.1.4"
 springAi = "2.0.4"
+# Spring Shell (Apache-2.0): the Boot BOM does not manage it, so look at it whenever Spring Boot is raised.
+springShell = "4.0.4"
 # MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.4 brings to the server (same SDK on both sides)
 mcpSdk = "2.1.1"
 archunit = "1.5.1"
@@ -80,6 +82,8 @@ objenesis = { module = "org.objenesis:objenesis", version.ref = "objenesis" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 # The Spring AI BOM: the java-module convention of build-logic declares it on every source set, for the Spring AI starter of ledger-mcp-server.
 spring-ai-bom = { module = "org.springframework.ai:spring-ai-bom", version.ref = "springAi" }
+# The command model and registry of Spring Shell. The core only: its starter and autoconfiguration start an interactive shell.
+spring-shell-core = { module = "org.springframework.shell:spring-shell-core", version.ref = "springShell" }
 # ArchUnit 1.5.1: not in the Boot BOM; enforces the architecture rules (time API bans, reflection, history insert-only).
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 # MCP Java SDK umbrella (mcp-core + the Jackson 3 JSON mapper): the same SDK the server runs on, used by the CLI as a client.

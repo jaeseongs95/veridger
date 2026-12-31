@@ -29,6 +29,7 @@ import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
+import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.InstallDefaults;
@@ -70,10 +71,10 @@ class McpCheckCommandUnitTest {
         assertThat(missingToken.name()).isEqualTo(ClientCommand.MCP_CHECK);
         assertThat(missingToken.options()).containsExactlyInAnyOrder("url", "oauth");
 
-        assertThatThrownBy(() -> missingToken.run(List.of("extra"), new DefaultApplicationArguments(), blank))
+        assertThatThrownBy(() -> CommandLines.run(missingToken, List.of("extra"), new DefaultApplicationArguments(), blank))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS));
-        assertThatThrownBy(() -> missingToken.run(List.of(), new DefaultApplicationArguments(), blank))
+        assertThatThrownBy(() -> CommandLines.run(missingToken, List.of(), new DefaultApplicationArguments(), blank))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_TOKEN_MISSING));
         assertThatThrownBy(() -> missingToken.storedToken(blank, SERVER))
@@ -144,10 +145,10 @@ class McpCheckCommandUnitTest {
         McpCheckCommand withoutToken = command();
 
         for (String arguments : List.of("--url=http://example.test/mcp")) {
-            assertThatThrownBy(() -> withoutToken.run(List.of(), new DefaultApplicationArguments(arguments), blank))
+            assertThatThrownBy(() -> CommandLines.run(withoutToken, List.of(), new DefaultApplicationArguments(arguments), blank))
                     .as(arguments).isInstanceOfSatisfying(UsageException.class,
                             e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
-            assertThatThrownBy(() -> withoutToken.run(List.of(), new DefaultApplicationArguments(arguments, "--oauth"), blank))
+            assertThatThrownBy(() -> CommandLines.run(withoutToken, List.of(), new DefaultApplicationArguments(arguments, "--oauth"), blank))
                     .as(arguments + " --oauth").isInstanceOfSatisfying(UsageException.class,
                             e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
         }
