@@ -259,10 +259,11 @@ class TestScopeRepositoryTest {
         jdbc.sql("ANALYZE test_link").update();
 
         context.txVoid(() -> {
+            // the connection may still hold the counts of the transactions before this one
+            long before = linksRead();
             assertThat(scopes.linksMatching(project, milestone, ids.get(0), "UNIT", List.of("SMOKE")))
                     .containsExactly(entry(issue, List.of(byNumber, byKind)), entry(task, List.of(byTag)));
-            assertThat(jdbc.sql("SELECT COALESCE(idx_tup_fetch, 0) + seq_tup_read FROM pg_stat_xact_user_tables "
-                    + "WHERE relname = 'test_link'").query(Long.class).single()).isEqualTo(3L);
+            assertThat(linksRead() - before).isEqualTo(3L);
         });
         assertThat(scopes.linksMatching(project, later, ids.get(0), "UNIT", List.of())).isEmpty();
 
@@ -270,5 +271,11 @@ class TestScopeRepositoryTest {
         scopes.replaceMembers(other, project, milestone, ids);
         assertThat(scopes.holdersWithLinks(project, milestone, ids.get(0))).containsExactly(issue);
         assertThat(scopes.holdersWithLinks(project, later, ids.get(0))).isEmpty();
+    }
+
+    /** The rows of test_link that this connection has read since its counts were last handed on. */
+    private long linksRead() {
+        return jdbc.sql("SELECT COALESCE(idx_tup_fetch, 0) + seq_tup_read FROM pg_stat_xact_user_tables "
+                + "WHERE relname = 'test_link'").query(Long.class).single();
     }
 }
