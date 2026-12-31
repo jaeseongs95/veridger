@@ -564,6 +564,12 @@ jobs:
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
+      # the tests of the installed services of the packaged system run WinSW
+      - name: Download WinSW
+        if: matrix.group == 'system'
+        shell: bash
+        run: bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
+
       - name: Watch for a job that hangs
         shell: bash
         run: nohup bash .github/scripts/thread-dumps.sh 52 > "$RUNNER_TEMP/thread-dumps.txt" 2>&1 < /dev/null &
@@ -580,6 +586,7 @@ jobs:
           # The runner has administrator rights and is thrown away after the job, so the tests of the Windows scripts may run with
           # them (the scripts then stage in the Windows folder); with this variable those tests fail, and are not skipped.
           VERIDGER_DISPOSABLE_HOST: "true"
+          VERIDGER_WINSW: ${{ runner.temp }}\winsw.exe
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null

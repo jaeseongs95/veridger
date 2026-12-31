@@ -418,6 +418,19 @@ class CiWorkflowTest {
         assertThat(locks).as("npm ci installs what the lock file names, and runs no script of a package").hasSize(1);
     }
 
+    @VeridgerCase("NEWH01")
+    @Test
+    @DisplayName("the system group of Windows gets WinSW from its release, checked against the digests of the installer, and names it to the tests")
+    void theSystemGroupOfWindowsGetsWinSw() {
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
+        int got = only(steps, "run", "bash .github/scripts/fetch-winsw.sh \"$RUNNER_TEMP/winsw.exe\" deploy/install.cmd");
+        int checks = only(steps, "run", "--no-daemon");
+
+        assertThat(got).isLessThan(checks);
+        assertThat(steps.get(got).get("if")).isEqualTo("matrix.group == 'system'");
+        assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("VERIDGER_WINSW")).isEqualTo("${{ runner.temp }}\\winsw.exe");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7999")
     @Test
     @DisplayName("a call of pip is found as a module, as a program and in a virtual environment, and the word in another name is none")
