@@ -154,7 +154,7 @@ gradlePlugin {
     }
 }
 
-apply(from = "../adapters/gradle/veridger-tests.gradle")
+project.apply { from("../adapters/gradle/veridger-tests.gradle") }
 (extensions.getByName("veridgerTests") as groovy.lang.GroovyObject).apply {
     setProperty("adapterFiles", adapter.output)
     setProperty("suite", "java")
