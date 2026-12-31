@@ -152,7 +152,8 @@ class WindowsServiceAccessTest {
             }
             List<AclEntry> acl = new ArrayList<>(AclAccess.read(path));
             acl.add(WindowsAccess.allow(localService(), ServicePrincipalAcl.READ_FOLDER, Files.isDirectory(path)));
-            AclAccess.set(path, acl);
+            // the operator's folder outside the home takes what the folders above it give, as a folder that is made there does
+            AclAccess.set(path, acl, path.startsWith(home));
         }
         return home;
     }
