@@ -7,6 +7,7 @@ import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -16,13 +17,17 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreeScanner;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 
 /** The sleeps of one source file that repeat or can be repeated, for {@link PrincipleRules#handMadeWaits}. */
 final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
+
+    private static final String TIME_UNIT = "java.util.concurrent.TimeUnit.";
 
     private final JavaTrees.Source source;
     private final List<PrincipleRules.Finding> found;
@@ -30,6 +35,9 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
     private final Set<String> calledInALoop = new HashSet<>();
     /** The sleeps in straight code, each with the method that holds it: allowed unless a loop calls that method. */
     private final List<Sleep> single = new ArrayList<>();
+
+    /** The names under which this file imports a constant of {@code TimeUnit} statically. */
+    private final Set<String> timeUnits = new HashSet<>();
 
     private int loops;
     private int lambdas;
@@ -44,6 +52,12 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
     }
 
     void check() {
+        source.tree().getImports().stream().filter(ImportTree::isStatic)
+                .map(statement -> statement.getQualifiedIdentifier().toString())
+                .filter(name -> name.startsWith(TIME_UNIT))
+                .map(name -> name.substring(TIME_UNIT.length()))
+                .forEach(name -> Arrays.stream(TimeUnit.values()).map(TimeUnit::name)
+                        .filter(unit -> "*".equals(name) || java.util.Objects.equals(unit, name)).forEach(timeUnits::add));
         scan(source.tree(), null);
         single.stream().filter(sleep -> calledInALoop.contains(sleep.method()))
                 .forEach(sleep -> report(sleep.at(), "a sleep in a method that a loop calls"));
@@ -138,15 +152,16 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
         return super.visitMemberReference(node, unused);
     }
 
-    private static boolean isSleep(ExpressionTree select) {
+    private boolean isSleep(ExpressionTree select) {
         if (select instanceof MemberSelectTree member) {
             return "sleep".equals(member.getIdentifier().toString()) && isThreadOrTimeUnit(member.getExpression());
         }
         return select instanceof IdentifierTree name && "sleep".equals(name.getName().toString());
     }
 
-    private static boolean isThreadOrTimeUnit(ExpressionTree qualifier) {
+    private boolean isThreadOrTimeUnit(ExpressionTree qualifier) {
         String text = qualifier.toString();
-        return "Thread".equals(text) || "java.lang.Thread".equals(text) || text.contains("TimeUnit.");
+        return "Thread".equals(text) || "java.lang.Thread".equals(text) || text.contains("TimeUnit.")
+                || timeUnits.contains(text);
     }
 }

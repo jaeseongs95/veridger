@@ -346,8 +346,9 @@ public final class ArchitectureRules {
 
     /**
      * AOP: a call inside a class goes past the proxy, so the {@code @Transactional} of the called method does nothing. Refused is
-     * such a call where it matters: the caller opens no transaction, or a read-only one for a writing method, or one with other
-     * rollback rules. A private, static or final method with the annotation is refused too: no proxy reaches it.
+     * such a call where it matters: a way into the caller opens no transaction, or a read-only one for a writing method, or one
+     * with other rollback rules. A private method without the annotation is entered only through its callers, so it runs in
+     * their transaction. A private, static or final method with the annotation is refused too: no proxy reaches it.
      */
     public static ArchRule transactionsAreNotBypassedBySelfCalls() {
         return classes().should(new ArchCondition<>("reach a transaction through the proxy only") {
@@ -372,9 +373,28 @@ public final class ArchitectureRules {
     }
 
     private static boolean bypasses(JavaCodeUnit origin, JavaCodeUnit called) {
-        return transactionOfCalled(called).map(wanted -> transactionOf(origin)
-                .map(open -> open.readOnly() && !wanted.readOnly() || !java.util.Objects.equals(open.rollbackRules(), wanted.rollbackRules()))
-                .orElse(true)).orElse(false);
+        return transactionOfCalled(called).map(wanted -> !runsWithin(origin, wanted, new HashSet<>())).orElse(false);
+    }
+
+    /** Whether every way into the unit has opened a transaction that serves the wanted one. */
+    private static boolean runsWithin(JavaCodeUnit unit, Transaction wanted, Set<JavaCodeUnit> seen) {
+        return transactionOf(unit)
+                .map(open -> !(open.readOnly() && !wanted.readOnly())
+                        && java.util.Objects.equals(open.rollbackRules(), wanted.rollbackRules()))
+                .orElseGet(() -> entersWithin(unit, wanted, seen));
+    }
+
+    /** For a unit that opens no transaction itself: only a private method has all its ways in within view, its callers. */
+    private static boolean entersWithin(JavaCodeUnit unit, Transaction wanted, Set<JavaCodeUnit> seen) {
+        if (unit.isConstructor() || !unit.getModifiers().contains(JavaModifier.PRIVATE)) {
+            return false;
+        }
+        // a unit that was looked at already adds no further way in
+        if (!seen.add(unit)) {
+            return true;
+        }
+        Set<? extends JavaAccess<?>> callers = unit.getAccessesToSelf();
+        return !callers.isEmpty() && callers.stream().allMatch(call -> runsWithin(call.getOrigin(), wanted, seen));
     }
 
     private record Transaction(boolean readOnly, String rollbackRules) {

@@ -146,11 +146,8 @@ class WellKnownAccountsTest {
                 return cached.nameOf(WellKnownAccount.SERVICE);
             });
             Thread waiter = waiterThread.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while (waiter.getState() != Thread.State.BLOCKED) {
-                assertThat(System.nanoTime()).as("the second caller waits for the lock").isLessThan(deadline);
-                Thread.onSpinWait();
-            }
+            Waits.untilOrFail("the second caller waits for the lock", Waits.STUCK,
+                    () -> waiter.getState() == Thread.State.BLOCKED);
             release.countDown();
 
             assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("resolved");

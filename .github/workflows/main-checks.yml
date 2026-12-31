@@ -19,8 +19,9 @@ jobs:
   checks:
     name: Check main
     if: github.ref == 'refs/heads/main'
-    # what the ledger job of the called workflow asks for; its other jobs read only
+    # what the ledger job of the called workflow and the jobs that stop a failed run ask for; its other jobs read only
     permissions:
+      actions: write
       contents: read
       id-token: write
     uses: ./.github/workflows/repository-checks.yml
