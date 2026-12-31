@@ -268,10 +268,15 @@ jobs:
       # part of every page in a browser (the longest test of all; the admin web group leaves it out).
       matrix:
         include:
-          - group: web
+          - group: web-opened-tablet
             modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
+          - group: web-browser
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
             opened: none
+            browser-pages: rest
           - group: web-opened-desktop-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -282,19 +287,23 @@ jobs:
             tasks: ":ledger-admin-web:integrationTest"
             opened: desktop
             shard: "2/2"
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
           # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
           - group: web-pages
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
             vitest-workers: "4"
+          - group: web-browser-korean
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: none
+            browser-pages: korean
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
+          - group: web
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
+            opened: none
+            browser-pages: none
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -303,6 +312,8 @@ jobs:
             modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: system
             modules: "ledger-system-test"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
     env:
       # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
       # without asking the registry again
@@ -440,6 +451,7 @@ jobs:
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
           OPENED_PARTS_SHARD: ${{ matrix.shard }}
+          BROWSER_PAGES: ${{ matrix.browser-pages }}
           SERVICE_ACCOUNT_SHARD: ${{ matrix.service-accounts }}
           VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
@@ -459,6 +471,7 @@ jobs:
           fi
           if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
           if [[ -n "$OPENED_PARTS_SHARD" ]]; then tasks+=("-Pledger.test.openedPartsShard=$OPENED_PARTS_SHARD"); fi
+          if [[ -n "$BROWSER_PAGES" ]]; then tasks+=("-Pledger.test.browserPages=$BROWSER_PAGES"); fi
           if [[ -n "$SERVICE_ACCOUNT_SHARD" ]]; then tasks+=("-Pledger.test.serviceAccountShard=$SERVICE_ACCOUNT_SHARD"); fi
           # a suite that fails does not keep the later ones from running: one run shows every failure of the group
           ./gradlew --no-daemon --parallel --max-workers=3 --continue \
@@ -565,6 +578,15 @@ jobs:
       # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
+          - group: web
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
+            opened: none
+          # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
+          - group: web-pages
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
+            vitest-workers: "4"
           - group: web-opened-desktop-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -575,15 +597,6 @@ jobs:
             tasks: ":ledger-admin-web:integrationTest"
             opened: desktop
             shard: "2/2"
-          - group: web
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
-            opened: none
-          # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
-          - group: web-pages
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
-            vitest-workers: "4"
           - group: system-service-accounts-1
             modules: "ledger-system-test"
             service-accounts: "1/2"
@@ -592,6 +605,9 @@ jobs:
             service-accounts: "2/2"
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+          - group: system
+            modules: "ledger-system-test"
+            service-accounts: "none"
           - group: web-opened-tablet-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
@@ -602,9 +618,6 @@ jobs:
             tasks: ":ledger-admin-web:integrationTest"
             opened: tablet
             shard: "2/2"
-          - group: system
-            modules: "ledger-system-test"
-            service-accounts: "none"
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
