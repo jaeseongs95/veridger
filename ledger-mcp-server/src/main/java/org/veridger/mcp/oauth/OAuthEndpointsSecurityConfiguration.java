@@ -3,6 +3,7 @@
 package org.veridger.mcp.oauth;
 
 import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -10,10 +11,13 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.security.NoStoredCsrfTokens;
+import org.veridger.mcp.security.PublicRequestSizeFilter;
 import org.veridger.mcp.security.TransportOriginAuthorization;
 
 /**
@@ -42,7 +46,9 @@ public class OAuthEndpointsSecurityConfiguration {
     @Bean
     @Order(2)
     SecurityFilterChain oauthEndpointsSecurity(HttpSecurity http, LedgerMcpProperties properties,
-            TransportOriginAuthorization origin, NoStoredCsrfTokens csrfTokens) {
+            TransportOriginAuthorization origin, NoStoredCsrfTokens csrfTokens, OAuthEndpointPolicy policy,
+            PublicRequestSizeFilter size,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
         return http
                 .securityMatcher(WELL_KNOWN_RESOURCE, WELL_KNOWN_RESOURCE_SUB, WELL_KNOWN_AUTH_SERVER, WELL_KNOWN_JWKS,
                         REGISTER_PATH, TOKEN_PATH, REVOKE_PATH)
@@ -51,6 +57,8 @@ public class OAuthEndpointsSecurityConfiguration {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokens)
                         .csrfTokenRequestHandler(OAuthEndpointCsrf.handler(origin::allows)))
+                .addFilterAfter(new OAuthRequestGate(policy, origin, size, errors, properties.oauth().dcrEnabled()),
+                        CsrfFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, WELL_KNOWN_RESOURCE, WELL_KNOWN_RESOURCE_SUB,
                                 WELL_KNOWN_AUTH_SERVER, WELL_KNOWN_JWKS).access(origin)
