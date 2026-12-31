@@ -229,25 +229,27 @@ class WorkRuleLifecycleTest {
 
         // Switching linked set to all_projects=true removes explicit link so it enters composition once
         sets.setAllProjects(demo, true, "apply globally for test", TestOwners.OWNER);
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null).composition())
-                .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo, extra);
+        try {
+            assertThat(read.readRules(betaId, null, null, false, null, "json", null).composition())
+                    .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo, extra);
 
-        // Linking a global set -> VALIDATION_FAILED; retiring a global set -> VALIDATION_FAILED
-        assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), demo, null, TestOwners.OWNER))
-                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
-        assertThatThrownBy(() -> sets.retireSharedSet(demo, TestOwners.OWNER))
-                .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
+            // Linking a global set -> VALIDATION_FAILED; retiring a global set -> VALIDATION_FAILED
+            assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), demo, null, TestOwners.OWNER))
+                    .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
+            assertThatThrownBy(() -> sets.retireSharedSet(demo, TestOwners.OWNER))
+                    .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, demo));
 
-        // New project created while published global set exists starts at rev 1
-        String gammaId = "gamma-" + s.code().toLowerCase();
-        String gammaCode = "GAM" + s.code();
-        projects.add(new ProjectCommand(gammaId, gammaCode, "Gamma"), TestOwners.OWNER);
-        RulesSnapshot gamma = read.readRules(gammaId, null, null, false, null, "json", null);
-        assertThat(gamma.rulesRev()).isEqualTo(1L);
-        assertThat(gamma.composition()).extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo);
-
-        // Turn off all_projects so it does not pollute other tests in the shared schema, then retire
-        sets.setAllProjects(demo, false, "disable global after test", TestOwners.OWNER);
+            // New project created while published global set exists starts at rev 1
+            String gammaId = "gamma-" + s.code().toLowerCase();
+            String gammaCode = "GAM" + s.code();
+            projects.add(new ProjectCommand(gammaId, gammaCode, "Gamma"), TestOwners.OWNER);
+            RulesSnapshot gamma = read.readRules(gammaId, null, null, false, null, "json", null);
+            assertThat(gamma.rulesRev()).isEqualTo(1L);
+            assertThat(gamma.composition()).extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo);
+        } finally {
+            // Every project of the shared schema composes a set that is for all projects
+            sets.setAllProjects(demo, false, "disable global after test", TestOwners.OWNER);
+        }
         assertThat(sets.retireSharedSet(demo, TestOwners.OWNER).state()).isEqualTo(WorkRuleSetState.RETIRED);
     }
 
