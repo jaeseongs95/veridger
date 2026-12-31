@@ -262,11 +262,7 @@ public sealed interface FileProtection
                 ownerView.setOwner(owner);
             }
             if (openExposure(path).isPresent()) {
-                AclFileAttributeView view = findAclView(path);
-                if (view == null) {
-                    throw new IOException("the ACL of the path cannot be changed: the file system has no ACLs");
-                }
-                view.setAcl(entries(attributes.isDirectory()));
+                AclAccess.set(path, entries(attributes.isDirectory()));
             }
             return openExposure(path);
         }

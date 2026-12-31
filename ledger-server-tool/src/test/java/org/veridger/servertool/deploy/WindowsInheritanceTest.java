@@ -20,42 +20,48 @@ import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.files.AclAccess;
 
 @VeridgerKind("INT")
-class WindowsToolsTest {
+class WindowsInheritanceTest {
 
     @TempDir
     Path tmp;
 
+    private final WindowsAccess access = new WindowsAccess();
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10749")
     @Test
     @RequiresNonPosixFileSystem
-    @DisplayName("a folder whose ACL was written takes no entry from the folders above when its ACL is changed by hand, and "
-            + "what such a change had left below it goes away")
-    void theEntriesOfTheFoldersAboveStayOut() throws IOException, InterruptedException {
+    @DisplayName("a grant typed by hand on the home brings no account to the closed folders below it and none from the folders "
+            + "above to the home, also after the access of a folder was put back")
+    void aGrantByHandOpensNothingElse() throws IOException, InterruptedException {
         UserPrincipal self = Files.getOwner(tmp);
-        UserPrincipal users = tmp.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("BUILTIN\\Users");
-        Path above = Files.createDirectory(tmp.resolve("above"));
-        AclAccess.set(above, List.of(WindowsAccess.allow(self, WindowsAccess.FULL, true),
-                WindowsAccess.allow(users, WindowsAccess.READ_EXECUTE, true)));
-        Path home = Files.createDirectory(above.resolve("home"));
-        Path logs = Files.createDirectory(home.resolve("logs"));
-        UserPrincipal service = tmp.getFileSystem().getUserPrincipalLookupService()
-                .lookupPrincipalByName("NT AUTHORITY\\LOCAL SERVICE");
+        UserPrincipal users = account("BUILTIN\\Users");
+        UserPrincipal service = account("NT AUTHORITY\\LOCAL SERVICE");
         List<AclEntry> closed = List.of(WindowsAccess.allow(self, WindowsAccess.FULL, true));
-        // as the installer writes them: a folder below the home has the entries of the home and one of its service
-        AclAccess.set(home, closed);
-        AclAccess.set(logs, List.of(closed.getFirst(), WindowsAccess.allow(service, WindowsAccess.MODIFY, true)));
-        Path log = Files.writeString(logs.resolve("service.log"), "line");
-        // the state of an installation on which the access was changed by hand
-        grantByHand(home);
-        assertThat(principals(log)).contains(users);
+        List<AclEntry> forTheService = List.of(closed.getFirst(),
+                WindowsAccess.allow(service, WindowsAccess.READ_EXECUTE, true));
+        Path above = Files.createDirectory(tmp.resolve("above"));
+        access.set(above, List.of(closed.getFirst(), WindowsAccess.allow(users, WindowsAccess.READ_EXECUTE, true)));
+        // as the installer writes them
+        Path home = Files.createDirectory(above.resolve("home"));
+        access.set(home, closed);
+        Path lib = Files.createDirectory(home.resolve("lib"));
+        access.set(lib, forTheService);
+        Path schemaUpdate = Files.createDirectory(lib.resolve("schema-update"));
+        access.set(schemaUpdate, closed);
+        Path secrets = Files.createDirectory(home.resolve("secrets"));
+        access.set(secrets, closed);
+        WindowsAccess.Saved saved = access.save(lib);
+        access.set(lib, closed);
+        access.restore(saved);
 
-        AclAccess.set(home, closed);
-        DeployTestBeans.tools().keepOutInherited(home);
-
-        assertThat(principals(log)).containsOnly(self, service);
         grantByHand(home);
-        assertThat(principals(home)).doesNotContain(users);
-        assertThat(principals(log)).containsOnly(self, service);
+        grantByHand(lib);
+
+        UserPrincipal guests = account("BUILTIN\\Guests");
+        assertThat(principals(home)).containsExactlyInAnyOrder(self, guests);
+        assertThat(principals(lib)).containsExactlyInAnyOrder(self, service, guests);
+        assertThat(principals(schemaUpdate)).containsExactly(self);
+        assertThat(principals(secrets)).containsExactly(self);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10750")
@@ -67,23 +73,26 @@ class WindowsToolsTest {
         UserPrincipal self = Files.getOwner(tmp);
         List<AclEntry> closed = List.of(WindowsAccess.allow(self, WindowsAccess.FULL, true));
         Path above = Files.createDirectory(tmp.resolve("above"));
-        AclAccess.set(above, closed);
+        access.set(above, closed);
         Path home = Files.createDirectory(above.resolve("home"));
-        AclAccess.set(home, closed);
 
-        DeployTestBeans.tools().keepOutInherited(home);
+        access.set(home, closed);
 
         assertThat(principals(home)).containsExactly(self);
+    }
+
+    private UserPrincipal account(String name) throws IOException {
+        return tmp.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(name);
     }
 
     private static List<UserPrincipal> principals(Path path) throws IOException {
         return AclAccess.read(path).stream().map(AclEntry::principal).toList();
     }
 
-    /** What an administrator types to open the folder to another account (here the guests). */
+    /** What an administrator types to open a folder and what is below it to another account (here the guests). */
     private static void grantByHand(Path folder) throws IOException, InterruptedException {
         String icacls = Path.of(Objects.requireNonNull(System.getenv("SystemRoot")), "System32", "icacls.exe").toString();
-        Process process = new ProcessBuilder(icacls, folder.toString(), "/grant", "*S-1-5-32-546:(RX)")
+        Process process = new ProcessBuilder(icacls, folder.toString(), "/grant", "*S-1-5-32-546:(OI)(CI)(RX)")
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectErrorStream(true).start();
         assertThat(process.waitFor()).isZero();
     }
