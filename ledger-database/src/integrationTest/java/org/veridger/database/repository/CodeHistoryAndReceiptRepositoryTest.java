@@ -52,7 +52,7 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testplatform.database.TestSql;
-import org.veridger.testplatform.database.HeldTransaction;
+import org.veridger.testing.database.HeldTransaction;
 
 /**
  * Database and boundary tests for {@link CommonCodeRepository}, {@link SchemaHistoryRepository}, and {@link ReceiptCompletionRepository}.

@@ -22,7 +22,7 @@ import org.veridger.mcp.tool.WriteOutputs.Saved;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.testplatform.database.HeldTransaction;
+import org.veridger.testing.database.HeldTransaction;
 import org.veridger.testplatform.database.TestSql;
 
 /** MCW cases about a call as a whole: it is atomic, and the caller of each call is the caller of that call. */
