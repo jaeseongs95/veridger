@@ -21,7 +21,7 @@ import org.veridger.mcp.support.SharedResources;
 @ResourceLock(SharedResources.SERVER_START)
 class BearerManagerTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWQ06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10776")
     @Test
     @DisplayName("the server has no global authentication manager, so the manager of the bearer tokens is the parent of no other chain")
     void theBearerManagerIsNoParentOfOtherChains(ApplicationContext context) {
