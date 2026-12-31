@@ -75,8 +75,8 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         Path adminWrapper = plainWrapperOrNull(adminService);
         if (mcpWrapper != null && adminWrapper != null) {
             // before the status is asked: a stopped service whose restart is due would start while its files are replaced
-            startHold.hold(this::serviceControl, mcpService);
-            startHold.hold(this::serviceControl, adminService);
+            startHold.hold(this::serviceControl, mcpService, lib);
+            startHold.hold(this::serviceControl, adminService, lib);
             SideBySide.run(List.of(() -> stopWinswService(mcpWrapper, mcpService),
                     () -> stopWinswService(adminWrapper, adminService)));
             return;

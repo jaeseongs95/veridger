@@ -209,7 +209,7 @@ final class SystemInstallPlatform implements InstallPlatform {
             return;
         }
         for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            startHold.hold(serviceControl(plan), service);
+            startHold.hold(serviceControl(plan), service, plan.lib());
         }
     }
 
