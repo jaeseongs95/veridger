@@ -34,7 +34,7 @@ class HostFilesUnitTest {
     @Test
     @DisplayName("HFL-01 requireKind, save(missing), copyProduct, and failure formatting cover all host-file helper paths")
     void hostFilesHelpersAndFailureFormatting() throws IOException {
-        HostFiles hostFiles = new HostFiles(new DeployFiles());
+        HostFiles hostFiles = DeployTestBeans.hostFiles();
 
         // requireKind succeeds for the kind of the volume of the host and fails with HOST_UNSUPPORTED, naming the kind, for the other
         FileKind kind = FileKind.of(tempDir);
