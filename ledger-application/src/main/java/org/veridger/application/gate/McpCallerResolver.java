@@ -66,4 +66,9 @@ public interface McpCallerResolver {
      * @throws TrustException when caller authentication or binding fails
      */
     AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey);
+
+    /** As {@link #verifyForWrite(String, ToolCall, String)} for an operation of a batch, which shares what it reads. */
+    default AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey, HostKeyReads keys) {
+        return verifyForWrite(presented, call, operationKey);
+    }
 }

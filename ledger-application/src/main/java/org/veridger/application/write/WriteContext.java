@@ -19,6 +19,7 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -66,6 +67,11 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
     /** The authenticated CI caller context, or {@code null} for non-CI callers. */
     public @Nullable CiCaller ci() {
         return session.ci();
+    }
+
+    /** The list of {@code group}; the operations of a batch share one read of it ({@link BatchBuffer#codeList}). */
+    CodeCatalog codeList(CommonCodeRepository codes, CodeGroup group) {
+        return batch == null ? codes.catalog(group) : batch.codeList(codes, group);
     }
 
     boolean isBatched() {
