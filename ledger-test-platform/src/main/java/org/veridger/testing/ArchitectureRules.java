@@ -17,6 +17,7 @@ import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaFieldAccess;
+import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -29,11 +30,14 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Date;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +56,13 @@ public final class ArchitectureRules {
     private static final java.util.Map<String, JavaClasses> PRODUCTION_CLASSES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, JavaClasses> CLASSES_WITH_TESTS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<List<Path>, JavaClasses> COMPILED_CLASSES = new ConcurrentHashMap<>();
+    // imported classes do not change, so what is worked out from them is kept: several rules ask the same of the same classes
+    // by identity: two imports of classes with the same names are equal, but their class objects are not
+    private static final Map<JavaClasses, Set<JavaClass>> BEAN_TYPES = Collections.synchronizedMap(new IdentityHashMap<>());
+    private static final Map<JavaCodeUnit, List<JavaCodeUnit>> NEXT_UNITS = new ConcurrentHashMap<>();
+    private static final Map<Called, List<JavaCodeUnit>> OVERRIDES = new ConcurrentHashMap<>();
+    private static final Map<JavaClass, Map<String, JavaMethod>> DECLARED_METHODS = new ConcurrentHashMap<>();
+    private static final Map<JavaCodeUnit, Boolean> ASKS_A_CONTAINER = new ConcurrentHashMap<>();
 
     /**
      * The production classes (no test classes) of a package tree, imported once per test JVM: the classes do not change while the
@@ -222,6 +233,10 @@ public final class ArchitectureRules {
      * makes on the way to its answer.
      */
     public static Set<JavaClass> beanTypes(JavaClasses all) {
+        return BEAN_TYPES.computeIfAbsent(all, ArchitectureRules::findBeanTypes);
+    }
+
+    private static Set<JavaClass> findBeanTypes(JavaClasses all) {
         Stream<JavaClass> components = all.stream()
                 .filter(type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT));
         Stream<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream())
@@ -230,7 +245,7 @@ public final class ArchitectureRules {
                         .flatMap(unit -> unit.getAccessesFromSelf().stream()).filter(ArchitectureRules::makesAnInstance)
                         .map(JavaAccess::getTargetOwner)
                         .filter(type -> type.isAssignableTo(method.getRawReturnType().getName()))));
-        return Stream.concat(components, made).collect(Collectors.toSet());
+        return Stream.concat(components, made).collect(Collectors.toUnmodifiableSet());
     }
 
     private static final String OWN_PACKAGE = "org.veridger.";
@@ -548,8 +563,10 @@ public final class ArchitectureRules {
     }
 
     private static boolean callsGetBean(JavaCodeUnit unit) {
-        return unit.getAccessesFromSelf().stream().anyMatch(access -> access.getTargetOwner().isAssignableTo(BEAN_FACTORY)
-                && access.getTarget().getName().startsWith("getBean"));
+        // a helper is asked about once for every call of it, so its answer is kept
+        return ASKS_A_CONTAINER.computeIfAbsent(unit, asked -> asked.getAccessesFromSelf().stream()
+                .anyMatch(access -> access.getTargetOwner().isAssignableTo(BEAN_FACTORY)
+                        && access.getTarget().getName().startsWith("getBean")));
     }
 
     /** Whether a constructor of the whole asks for the part, as itself, as an interface of it or inside a generic type. */
@@ -631,9 +648,15 @@ public final class ArchitectureRules {
         Set<JavaCodeUnit> reached = new HashSet<>(Set.of(start));
         Deque<JavaCodeUnit> open = new ArrayDeque<>(reached);
         while (!open.isEmpty()) {
-            open.pop().getAccessesFromSelf().stream().flatMap(ArchitectureRules::codeBehind).filter(reached::add).forEach(open::push);
+            nextUnits(open.pop()).stream().filter(reached::add).forEach(open::push);
         }
         return reached;
+    }
+
+    /** The code that may run directly from the unit, worked out once however many starts reach it. */
+    private static List<JavaCodeUnit> nextUnits(JavaCodeUnit unit) {
+        return NEXT_UNITS.computeIfAbsent(unit,
+                from -> from.getAccessesFromSelf().stream().flatMap(ArchitectureRules::codeBehind).distinct().toList());
     }
 
     private static Stream<JavaCodeUnit> codeBehind(JavaAccess<?> access) {
@@ -643,10 +666,32 @@ public final class ArchitectureRules {
                     .filter(write -> write.getAccessType() == JavaFieldAccess.AccessType.SET).map(JavaAccess::getOrigin);
             case AccessTarget.CodeUnitAccessTarget unit -> Stream.concat(unit.resolveMember().stream(),
                     JavaConstructor.CONSTRUCTOR_NAME.equals(unit.getName()) ? Stream.of()
-                            : unit.getOwner().getAllSubclasses().stream().flatMap(type -> type.tryGetMethod(unit.getName(),
-                                    unit.getRawParameterTypes().stream().map(JavaClass::getName).toArray(String[]::new)).stream()));
+                            : overrides(unit).stream());
             default -> Stream.of();
         };
+    }
+
+    /** A method as a call names it: the type that it is called on, and its name with the types of its parameters. */
+    private record Called(JavaClass owner, String signature) {
+    }
+
+    /** The methods of the subclasses that may run instead of the called one. */
+    private static List<JavaCodeUnit> overrides(AccessTarget.CodeUnitAccessTarget target) {
+        Called called = new Called(target.getOwner(), signature(target.getName(), target.getRawParameterTypes()));
+        return OVERRIDES.computeIfAbsent(called, asked -> asked.owner().getAllSubclasses().stream()
+                .<JavaCodeUnit>flatMap(type -> Optional.ofNullable(declaredMethods(type).get(asked.signature())).stream())
+                .toList());
+    }
+
+    /** The methods of the class by their signature, so that looking one up does not go through them all. */
+    private static Map<String, JavaMethod> declaredMethods(JavaClass type) {
+        return DECLARED_METHODS.computeIfAbsent(type, declaring -> declaring.getMethods().stream()
+                .collect(Collectors.toMap(method -> signature(method.getName(), method.getRawParameterTypes()),
+                        method -> method, (first, _) -> first)));
+    }
+
+    private static String signature(String name, List<JavaClass> parameterTypes) {
+        return parameterTypes.stream().map(JavaClass::getName).collect(Collectors.joining(",", name + "(", ")"));
     }
 
     private static final Set<String> JSON_MAPPERS = Set.of("tools.jackson.databind.json.JsonMapper",

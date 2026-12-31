@@ -91,8 +91,9 @@ class AttachmentCheckReportTest {
                 withoutKeys = AttachmentStore.create(lost, parts.getBean(PrivateFiles.class), parts.getBean(AttachmentKeys.class),
                         parts.getBean(SegmentCipher.class));
             }
-            AttachmentCheck check = new AttachmentCheck(s.bean(AttachmentMaintenanceService.class), withoutKeys, lost,
-                    ctx.bean(Clock.class), s.bean(AttachmentLocations.class));
+            AttachmentCheck check = TestBeans.assemble(AttachmentCheck.class, List.of(
+                    s.bean(AttachmentMaintenanceService.class), withoutKeys, lost, ctx.bean(Clock.class),
+                    s.bean(AttachmentLocations.class)));
 
             assertThatThrownBy(() -> check.run(false)).isInstanceOfSatisfying(InfrastructureException.class,
                     failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING));

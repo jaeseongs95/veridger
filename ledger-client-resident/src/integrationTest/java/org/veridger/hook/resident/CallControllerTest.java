@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -28,7 +29,19 @@ class CallControllerTest {
 
     private final Wire wire = new Wire();
     private final CallMemory memory = CallMemory.ofHeap(4 * MIB, Duration.ofMillis(200));
-    private final CallController controller = new CallController(HookBeans.service(), memory, wire);
+    private final CallController controller = controller();
+
+    /** The controller as a container assembles it, on the calls of the shared context and the memory of this test. */
+    private CallController controller() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(HookService.class, HookBeans::service);
+            context.registerBean(CallMemory.class, () -> memory);
+            context.registerBean(Wire.class, () -> wire);
+            context.registerBean(CallController.class);
+            context.refresh();
+            return context.getBean(CallController.class);
+        }
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9801")
     @Test
