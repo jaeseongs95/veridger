@@ -275,3 +275,41 @@ test(
     expect(heads().filter((head) => head === "Name" || head === "Wide" || head === "Narrow")).toEqual(["Name", "Narrow"]);
   }),
 );
+
+test(
+  "a column that lengthens the page until its scroll bar takes the room of that column stays out, and the list comes to rest",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8840", () => {
+    const widths: Record<string, number> = { name: 190, extra: 100 };
+    const shown = () => document.querySelector('th[data-column="extra"]') !== null;
+    // the scroll bar of the longer page takes 15 of the 300
+    const room = () => (shown() ? 285 : 300);
+    const sum = () => 190 + (shown() ? 100 : 0);
+    const box = (width: number) => ({ width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0, toJSON: () => null });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(sum);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(room);
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, part) =>
+      element.hasAttribute("data-main") ? ({ minWidth: "0px" } as CSSStyleDeclaration) : style(element, part),
+    );
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return box(this.hasAttribute("data-main") ? room() - sum() : (widths[this.getAttribute("data-column") ?? ""] ?? 0));
+    });
+    render(
+      <RecordTable
+        name="rests"
+        label="Rests"
+        top="top-0"
+        rows={[{ id: 1 }]}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: "name", header: "Name", main: true, cell: () => "one" },
+          { key: "extra", header: "Extra", largeOnly: true, cell: () => "two" },
+        ]}
+        item={() => ({ title: "one" })}
+        empty={null}
+      />,
+    );
+    expect(heads()).toContain("Name");
+    expect(heads()).not.toContain("Extra");
+  }),
+);
