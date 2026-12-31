@@ -7,9 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -39,6 +36,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.oauth.TokenResponseBody;
+import org.veridger.mcp.support.HttpAnswer;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
@@ -46,6 +44,7 @@ import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.ServletSessions;
 import org.veridger.mcp.support.SseStream;
 import tools.jackson.databind.json.JsonMapper;
+import org.veridger.testing.TestHttp;
 
 /**
  * OAP-05 and OAP-10 over HTTP: {@code /mcp} refuses an access token without {@code mcp:tools} with the RFC 6750
@@ -74,15 +73,14 @@ class OAuthProtocolServerTest {
     private final BoundedStreamableServerTransportProvider transport;
     private final ApplicationContext context;
 
-    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(15)).build();
+    private final TestHttp http = new TestHttp(DEADLINE);
 
     private String client() {
         return admin.registerManualClient(new ManualClientCommand("Protocol Client " + UUID.randomUUID(),
                 List.of(REDIRECT), OAuthClientAuthMethod.NONE), OWNER).client().clientId();
     }
 
-    private HttpResponse<String> exchange(String clientId, @Nullable String authorizeScope,
+    private HttpAnswer<String> exchange(String clientId, @Nullable String authorizeScope,
             @Nullable String tokenScope)
             throws Exception {
         String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -111,20 +109,20 @@ class OAuthProtocolServerTest {
 
     /** The tokens of a code exchange whose authorization asked for no scope, with {@code tokenScope} on the token request. */
     private TokenResponseBody tokens(String clientId, @Nullable String tokenScope) throws Exception {
-        HttpResponse<String> response = exchange(clientId, null, tokenScope);
+        HttpAnswer<String> response = exchange(clientId, null, tokenScope);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return json.readValue(response.body(), TokenResponseBody.class);
     }
 
-    private HttpResponse<String> postForm(String path, Map<String, String> form) throws Exception {
+    private HttpAnswer<String> postForm(String path, Map<String, String> form) throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
                         + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
                 .collect(Collectors.joining("&"));
-        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+        return HttpAnswer.text(http.send(TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+                .body(body)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0739")
@@ -153,18 +151,18 @@ class OAuthProtocolServerTest {
     @DisplayName("OAP-04: the token response of a grant without offline_access has no refresh_token member")
     void tokenResponseWithoutOfflineAccessHasNoRefreshToken() throws Exception {
         String clientId = client();
-        HttpResponse<String> response = exchange(clientId, "mcp:tools", null);
+        HttpAnswer<String> response = exchange(clientId, "mcp:tools", null);
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(json.readTree(response.body()).has("refresh_token")).isFalse();
         assertThat(json.readTree(response.body()).get("scope").stringValue()).isEqualTo("mcp:tools");
 
-        HttpResponse<String> offline = exchange(clientId, null, null);
+        HttpAnswer<String> offline = exchange(clientId, null, null);
         assertThat(json.readTree(offline.body()).get("refresh_token").stringValue()).isNotBlank();
     }
 
     /** The lines of a listening SSE stream, read on their own thread; {@link #END} after the last one. */
     private BlockingQueue<String> listen(String sessionId, String accessToken) {
-        return SseStream.listen(http, port, sessionId, accessToken, DEADLINE);
+        return SseStream.listen(http, port, sessionId, accessToken);
     }
 
     /** Sends notifications until one arrives on the stream: the stream is then registered as the listening one. */
@@ -213,7 +211,7 @@ class OAuthProtocolServerTest {
         BlockingQueue<String> liveStream = listen(liveSession, live.accessToken());
         awaitListening(liveStream);
 
-        HttpResponse<String> revocation = postForm("/oauth/revoke", Map.of("client_id", clientId,
+        HttpAnswer<String> revocation = postForm("/oauth/revoke", Map.of("client_id", clientId,
                 "token", Objects.requireNonNull(revoked.refreshToken()), "token_type_hint", "refresh_token"));
         assertThat(revocation.statusCode()).isEqualTo(200);
 
