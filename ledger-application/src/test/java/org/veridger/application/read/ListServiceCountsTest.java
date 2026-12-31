@@ -24,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
@@ -52,8 +53,8 @@ class ListServiceCountsTest {
     private final IssueQueryRepository issues = mock(IssueQueryRepository.class);
     private final SpecQueryRepository specs = mock(SpecQueryRepository.class);
     private final TaskQueryRepository tasks = mock(TaskQueryRepository.class);
-    private final ListService service = new ListService(issues, specs, tasks,
-            new Cursors(), mock(MilestoneRepository.class), mock(EntityLookupRepository.class));
+    private final ListService service = TestBeans.assemble(ListService.class, List.of(issues, specs, tasks,
+            mock(MilestoneRepository.class), mock(EntityLookupRepository.class)));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1641")
     @Test
@@ -169,7 +170,7 @@ class ListServiceCountsTest {
     }
 
     private static String oldCursor(PageCursor.Kind kind, List<String> filter, String id) {
-        return new Cursors().encode(kind, filter, T1.toString(), id);
+        return TestBeans.assemble(Cursors.class, List.of()).encode(kind, filter, T1.toString(), id);
     }
 
     private static IssuesQuery issuesAfter(String cursor, @Nullable String text) {
@@ -181,7 +182,7 @@ class ListServiceCountsTest {
     @DisplayName("FUP-25: a blank cursor is the first page, a cursor without filter digest is one of other filters, and a "
             + "page that says more rows follow but holds none has no next cursor")
     void fup25_cursorEdges() {
-        Cursors cursors = new Cursors();
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
 
         assertThat(cursors.decode("  ", PageCursor.Kind.TASKS, "f")).isEmpty();
         assertThatThrownBy(() -> cursors.decode("\t", PageCursor.Kind.TASKS, "f"))

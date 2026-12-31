@@ -46,6 +46,7 @@ import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
@@ -86,7 +87,7 @@ class UploadServiceBranchTest {
     private static final AuthorId OTHER = AuthorId.of("codex:other");
     private static final Sha256 SHA_A = Sha256.ofBytes("alpha".getBytes(StandardCharsets.UTF_8));
     private static final Sha256 SHA_B = Sha256.ofBytes("bravo".getBytes(StandardCharsets.UTF_8));
-    private static final StorageKey STORAGE_KEY = new StorageKeys(new SecureRandom()).next();
+    private static final StorageKey STORAGE_KEY = TestBeans.assemble(StorageKeys.class, List.of(new SecureRandom())).next();
 
     private WriteGate gate;
     private UploadStagingRepository uploads;
@@ -95,7 +96,6 @@ class UploadServiceBranchTest {
     private AttachmentStorageRepository storages;
     private HistoryQueryRepository history;
     private LedgerJson json;
-    private StorageKeys storageKeys;
     private Clock clock;
     private UploadService service;
 
@@ -107,13 +107,12 @@ class UploadServiceBranchTest {
         files = mock(AttachmentFileRepository.class);
         storages = mock(AttachmentStorageRepository.class);
         history = mock(HistoryQueryRepository.class);
-        json = new LedgerJson(JsonMapper.builder().build());
+        json = TestBeans.assemble(LedgerJson.class, List.of(JsonMapper.builder().build()));
         AttachmentProperties properties = propertiesWith("key-active", DataSize.ofKilobytes(100),
                 DataSize.ofKilobytes(200), DataSize.ofKilobytes(300));
-        storageKeys = new StorageKeys(new SecureRandom());
         clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new UploadService(gate, uploads, new KeptAttachments(attachments, files, storages),
-                new AttachmentReaders(gate, attachments, history, json), json, properties, storageKeys, clock);
+        service = TestBeans.assemble(UploadService.class, List.of(gate, uploads, attachments, files, storages, history,
+                JsonMapper.builder().build(), properties, new SecureRandom(), clock));
 
         when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
         when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
@@ -205,9 +204,8 @@ class UploadServiceBranchTest {
         for (@Nullable String badKey : new @Nullable String[] {null, "   "}) {
             AttachmentProperties noKeyProps = propertiesWith(badKey, DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
                     DataSize.ofKilobytes(300));
-            UploadService noKeyService = new UploadService(gate, uploads,
-                    new KeptAttachments(attachments, files, storages),
-                    new AttachmentReaders(gate, attachments, history, json), json, noKeyProps, storageKeys, clock);
+            UploadService noKeyService = TestBeans.assemble(UploadService.class, List.of(gate, uploads, attachments, files,
+                    storages, history, JsonMapper.builder().build(), noKeyProps, new SecureRandom(), clock));
             when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-nokey")).thenReturn(List.of());
             assertThatThrownBy(() -> noKeyService.begin(OWNER.value(), new Begin("op-nokey", List.of(file), "evidence")))
                     .isInstanceOf(IllegalStateException.class)

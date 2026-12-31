@@ -38,6 +38,7 @@ import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -113,19 +114,16 @@ class TestResultRowsTest {
     private final IdAllocator ids = mock(IdAllocator.class);
     private final TestMilestones milestones = mock(TestMilestones.class);
     private final TestStandings standings = mock(TestStandings.class);
-    private final TestResultRows resultRows = new TestResultRows(cases);
 
-    private final WriteTools tools = new WriteTools(mock(WriteGate.class), mock(ReceiptService.class), rows,
-            mock(HistoryWriter.class), CLOCK);
-    private final TestResultsOperation inline = new TestResultsOperation(tools, milestones,
-            new CaseMilestones(cases, runs, mock(TestMilestonePin.class), mock(MilestoneRepository.class),
-                    mock(TestScopes.class), standings),
-            runs, new TestRuns(tools, ids, runs, standings),
-            new TestIngestRoom(mock(TestIngestRepository.class), noStore(), mock(UploadStagingRepository.class),
-                    TestIngestProperties.defaults()), mock(WorkRuleAckGate.class), resultRows);
+    private final TestResultsOperation inline = TestBeans.assemble(TestResultsOperation.class, List.of(mock(WriteGate.class),
+            mock(ReceiptService.class), rows, mock(HistoryWriter.class), CLOCK, milestones, cases, runs,
+            mock(TestMilestonePin.class), mock(MilestoneRepository.class), mock(TestScopes.class), standings, ids,
+            mock(TestIngestRepository.class), noStore(), mock(UploadStagingRepository.class), TestIngestProperties.defaults(),
+            mock(WorkRuleAckGate.class)));
 
-    private final TestIngestSteps file = new TestIngestSteps(mock(WriteGate.class), mock(CiAuthService.class), rows,
-            mock(TestIngestRepository.class), runs, mock(TestRunCoverageRepository.class), resultRows, TestIngestProperties.defaults(), CLOCK);
+    private final TestIngestSteps file = TestBeans.assemble(TestIngestSteps.class, List.of(mock(WriteGate.class),
+            mock(CiAuthService.class), rows, mock(TestIngestRepository.class), runs, mock(TestRunCoverageRepository.class),
+            cases, TestIngestProperties.defaults(), CLOCK));
 
     /** The run after its shard was added, which moved its version on. */
     private final TestRunRepository.Run openRun = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk", "sha",

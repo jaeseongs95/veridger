@@ -43,6 +43,7 @@ import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -109,11 +110,10 @@ class TestSyncOperationBoundaryUnitTest {
     private final CiCaller ci = mock(CiCaller.class);
     private final ObjectProvider<TestIngestStore> store = mock();
 
-    private final TestSyncOperation op = new TestSyncOperation(
-            new WriteTools(mock(WriteGate.class), mock(ReceiptService.class), rows, history, CLOCK), codes, attributes,
-            milestones, caseRepo, linkedTests,
-            new CaseMilestones(caseRepo, runs, mock(TestMilestonePin.class), mock(MilestoneRepository.class), scopes, standings),
-            new TestIngestRoom(ingests, store, mock(UploadStagingRepository.class), TestIngestProperties.defaults()));
+    private final TestSyncOperation op = TestBeans.assemble(TestSyncOperation.class, List.of(mock(WriteGate.class),
+            mock(ReceiptService.class), rows, history, CLOCK, codes, attributes, milestones, caseRepo, linkedTests, runs,
+            mock(TestMilestonePin.class), mock(MilestoneRepository.class), scopes, standings, ingests, store,
+            mock(UploadStagingRepository.class), TestIngestProperties.defaults()));
 
     @BeforeEach
     void aProjectWithThreeActiveCases() {

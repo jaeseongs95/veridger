@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.SpecCases;
@@ -103,9 +104,8 @@ class DetailAndReadServicesBoundaryTest {
         EntityLookupRepository entityLookup = mock(EntityLookupRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
 
-        DetailService service = new DetailService(issues, specs, tasks, deliverables,
-                new LinkedRecords(links, entityLookup),
-                new IssueObservations(issues, cases, mergeChain, historyQueries), historyQueries, milestones, mock(SpecCases.class));
+        DetailService service = TestBeans.assemble(DetailService.class, List.of(issues, specs, tasks, deliverables, links,
+                entityLookup, cases, mergeChain, historyQueries, milestones, mock(SpecCases.class)));
 
         // 1. Issue with mergedInto in disallowed project P2, relations in both directions (one allowed, one disallowed),
         //    task summary with null projectId + disallowed projectId, empty specs map, and merge chain with disallowed & missing issues
@@ -222,8 +222,8 @@ class DetailAndReadServicesBoundaryTest {
                 new EntityLookupRepository.TargetSummaryRow(HistoryEntity.TASK, "NULLPROJ-T-1", "NullProj", "PLANNED"),
                 new EntityLookupRepository.TargetSummaryRow(HistoryEntity.ISSUE, "P2-I-9", "Other", "OPEN", P2.value())));
 
-        VerificationReadService service = new VerificationReadService(
-                verifications, queries, gate, lookup, projects, cursors, workRules, mock(RecordEvidence.class));
+        VerificationReadService service = TestBeans.assemble(VerificationReadService.class, List.of(verifications, queries,
+                gate, lookup, projects, cursors, workRules, mock(RecordEvidence.class)));
         VerificationReadService.ListPage listed = service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, null, false),
                 Set.of(P1));
@@ -365,9 +365,9 @@ class DetailAndReadServicesBoundaryTest {
                 false, false, "NONE", null, List.of(), 0L, List.of());
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
-        VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
-                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class),
-                        mock(RecordEvidence.class));
+        VerifiedDetailService verifiedDetails = TestBeans.assemble(VerifiedDetailService.class, List.of(mockDetails, mockVer,
+                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class),
+                mock(TestScopeRepository.class), mock(RecordEvidence.class)));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

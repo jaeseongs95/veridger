@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcKeySource;
-import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
@@ -48,6 +48,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("UNIT")
 class HttpOidcKeySourceTlsTest {
+
+    /** The loader of the keys with the clock and the network of the test. */
+    private static HttpOidcKeySource source(OidcTrustRepository trusts, Clock clock, OidcHttpTransport transport,
+            OidcHttpTransport.HostResolver resolver) {
+        return TestBeans.assemble(HttpOidcKeySource.class, List.of(trusts, JsonMapper.builder().build(), clock, transport,
+                resolver));
+    }
 
     /** Reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached. */
     private static final String HOST = "issuer.invalid";
@@ -121,8 +128,7 @@ class HttpOidcKeySourceTlsTest {
         SelfSignedIdentity identity = SelfSignedIdentity.forHost(HOST);
 
         try (Issuer issuer = new Issuer(identity, keys)) {
-            HttpOidcKeySource source = new HttpOidcKeySource(trusts, new LedgerJson(JsonMapper.builder().build()),
-                    Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), ZoneOffset.UTC), transportTrusting(identity), changing);
+            HttpOidcKeySource source = source(trusts,                     Clock.fixed(Instant.parse("2026-12-10T12:00:00Z"), ZoneOffset.UTC), transportTrusting(identity), changing);
 
             List<OidcKeySource.VerificationKey> resolved = source.resolveKeys(issuer.uri(), "k1", true);
 

@@ -43,6 +43,7 @@ import org.veridger.application.read.SearchService.SearchQuery;
 import org.veridger.application.read.StatsService.DayCount;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttentionQueryRepository;
@@ -107,9 +108,9 @@ class ReadServicesBranchTest {
         SpecQueryRepository specRepo = mock(SpecQueryRepository.class);
         TaskQueryRepository taskRepo = mock(TaskQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        Cursors cursors = new Cursors();
-        ListService service = new ListService(issueRepo, specRepo, taskRepo, cursors, milestoneRepo,
-                mock(EntityLookupRepository.class));
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
+        ListService service = TestBeans.assemble(ListService.class, List.of(issueRepo, specRepo, taskRepo, milestoneRepo,
+                mock(EntityLookupRepository.class)));
 
         // Blank project rejected
         assertThatThrownBy(() -> service.issues(new IssuesQuery("  ", null, null, null, null, null, null, null)))
@@ -249,8 +250,8 @@ class ReadServicesBranchTest {
     void searchServiceBranches() {
         SearchQueryRepository searchRepo = mock(SearchQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        Cursors cursors = new Cursors();
-        SearchService service = new SearchService(searchRepo, cursors, milestoneRepo);
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
+        SearchService service = TestBeans.assemble(SearchService.class, List.of(searchRepo, milestoneRepo));
 
         // milestone without project -> REQUIRED_WHEN_SET
         assertThatThrownBy(() -> service.search(new SearchQuery(null, null, List.of("kw"), null, null, null, null,
@@ -365,10 +366,10 @@ class ReadServicesBranchTest {
         AttentionQueryRepository attentionRepo = mock(AttentionQueryRepository.class);
         EntityLookupRepository lookupRepo = mock(EntityLookupRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        Cursors cursors = new Cursors();
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
 
         // hydrates issue, spec, task, ignores unknown entity, and keeps nulls for missing details
-        AttentionService service = new AttentionService(attentionRepo, cursors, lookupRepo, milestoneRepo);
+        AttentionService service = TestBeans.assemble(AttentionService.class, List.of(attentionRepo, lookupRepo, milestoneRepo));
         assertThat(service.hydrate(null)).isEmpty();
         assertThat(service.hydrate(List.of())).isEmpty();
         AttentionService.Item issueItem = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
@@ -417,14 +418,14 @@ class ReadServicesBranchTest {
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        Cursors cursors = new Cursors();
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
         org.veridger.database.repository.VerificationRepository verificationRepo =
                 mock(org.veridger.database.repository.VerificationRepository.class);
         when(verificationRepo.projectsWithoutVerification()).thenReturn(java.util.Set.of());
-        CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo,
-                mock(org.veridger.database.repository.ProjectAttrRepository.class),
+        CatalogService catalog = TestBeans.assemble(CatalogService.class, List.of(projectRepo, codeRepo, milestoneRepo,
+                verificationRepo, mock(org.veridger.database.repository.ProjectAttrRepository.class),
                 mock(org.veridger.database.repository.WorkRuleReadRepository.class),
-                mock(org.veridger.database.repository.DefaultProjectRepository.class), mock(MilestoneVerdicts.class));
+                mock(org.veridger.database.repository.DefaultProjectRepository.class), mock(MilestoneVerdicts.class)));
 
         // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);
@@ -453,8 +454,8 @@ class ReadServicesBranchTest {
         // HistoryService: milestone without project -> REQUIRED_WHEN_SET; unknown milestone -> NOT_FOUND
         HistoryQueryRepository historyQueryRepo = mock(HistoryQueryRepository.class);
         HistoryRepository historyRepo = mock(HistoryRepository.class);
-        HistoryService history = new HistoryService(historyQueryRepo, historyRepo, cursors, milestoneRepo,
-                mock(HistoryRedaction.class), java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
+        HistoryService history = TestBeans.assemble(HistoryService.class, List.of(historyQueryRepo, historyRepo, milestoneRepo,
+                mock(HistoryRedaction.class), java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC)));
 
         HistoryQuery noProject = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
                 null, 10, null, null, null);
@@ -551,9 +552,9 @@ class ReadServicesBranchTest {
     @DisplayName("a blank criterion of the history filters nothing")
     void blankHistoryCriteriaFilterNothing() {
         HistoryQueryRepository queries = mock(HistoryQueryRepository.class);
-        HistoryService history = new HistoryService(queries, mock(HistoryRepository.class), new Cursors(),
+        HistoryService history = TestBeans.assemble(HistoryService.class, List.of(queries, mock(HistoryRepository.class),
                 mock(MilestoneRepository.class), mock(HistoryRedaction.class),
-                java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
+                java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC)));
         HistoryQueryRepository.Filter lastWeek = HistoryQueryRepository.Filter.NONE
                 .since(T1.minus(HistoryService.DEFAULT_PERIOD));
         DateQuery oldestFirst = new DateQuery(null, null, null, DateQuery.Column.OCCURRED, true);
@@ -600,9 +601,8 @@ class ReadServicesBranchTest {
         IssueQueryRepository issueRepo = mock(IssueQueryRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         EntityLookupRepository listLookup = mock(EntityLookupRepository.class);
-        ListService listService = new ListService(issueRepo, mock(SpecQueryRepository.class),
-                mock(TaskQueryRepository.class), new Cursors(), milestoneRepo,
-                listLookup);
+        ListService listService = TestBeans.assemble(ListService.class, List.of(issueRepo, mock(SpecQueryRepository.class),
+                mock(TaskQueryRepository.class), milestoneRepo, listLookup));
         when(listLookup.tasks(List.of("P2-T-0001"))).thenReturn(
                 List.of(new EntityLookupRepository.Found("P2-T-0001", null, "PLANNED", 1L, null)));
         Page<IssueItem> emptyCounted = listService.issues(
@@ -632,17 +632,17 @@ class ReadServicesBranchTest {
     @DisplayName("a damaged sort key in the cursor of the decision records or of the attention list is answered as a damaged "
             + "cursor, as in the other lists")
     void damagedSortKeysAreDamagedCursors() {
-        Cursors cursors = new Cursors();
-        AdrReadService adrs = new AdrReadService(mock(AdrRepository.class), mock(MilestoneRepository.class),
-                mock(HistoryQueryRepository.class), cursors);
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
+        AdrReadService adrs = TestBeans.assemble(AdrReadService.class, List.of(mock(AdrRepository.class),
+                mock(MilestoneRepository.class), mock(HistoryQueryRepository.class)));
         String badTime = cursors.encode(PageCursor.Kind.ADRS, "p1|[ACCEPTED, PROPOSED]|null|DECIDED_NEWEST", "not-a-time", "1");
         assertThatThrownBy(() -> adrs.list(new AdrReadService.ListQuery("p1", null, null, null, badTime),
                 AdrReadService.Order.DECIDED_NEWEST))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
-        AttentionService attention = new AttentionService(mock(AttentionQueryRepository.class), cursors,
-                mock(EntityLookupRepository.class), mock(MilestoneRepository.class));
+        AttentionService attention = TestBeans.assemble(AttentionService.class, List.of(mock(AttentionQueryRepository.class),
+                mock(EntityLookupRepository.class), mock(MilestoneRepository.class)));
         String badKind = cursors.encode(PageCursor.Kind.ATTENTION, List.of("null", "null", "null"), "NOT_A_KIND", "PRJ-I-0001");
         assertThatThrownBy(() -> attention.attention(new AttentionService.AttentionQuery(null, null, null, null, badKind)))
                 .isInstanceOfSatisfying(ValidationException.class,

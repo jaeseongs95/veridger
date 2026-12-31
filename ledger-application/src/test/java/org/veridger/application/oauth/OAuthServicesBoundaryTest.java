@@ -30,7 +30,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.gate.ProjectPinner;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -39,6 +38,7 @@ import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -88,7 +88,6 @@ class OAuthServicesBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
-    private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
     private static final String CHALLENGE = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG";
     private static final String RESOURCE = "https://mcp.example/mcp";
@@ -97,7 +96,7 @@ class OAuthServicesBoundaryTest {
     private static OwnerAuditWriter auditWriter(IdAllocator ids) {
         OwnerAuditRepository auditRepo = mock(OwnerAuditRepository.class);
         when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
-        return new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
+        return TestBeans.assemble(OwnerAuditWriter.class, List.of(auditRepo, ids, FIXED_CLOCK));
     }
 
     private static AuthorizeQuery sampleQuery() {
@@ -126,9 +125,9 @@ class OAuthServicesBoundaryTest {
         when(clients.findByClientId("oc_1")).thenReturn(Optional.of(liveClient));
 
         // Full constructor with settings that hold a list of hosts and settings that hold none
-        OAuthConsentService service = new OAuthConsentService(new AuthorizeRequests(clients, settings, JSON),
-                new ConsentGrants(projects, pinner, sessions, sessionGrants, grantState, ids), clients, authCodes, ids, audit,
-                FIXED_CLOCK, pending, new SecureRandom());
+        OAuthConsentService service = TestBeans.assemble(OAuthConsentService.class, List.of(clients, settings,
+                JsonMapper.builder().build(), projects, pinner, sessions, sessionGrants, grantState, ids, authCodes, audit,
+                FIXED_CLOCK, pending, new SecureRandom()));
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 JsonDocument.of("[\"app.example.com\"]"), null, null));
         assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
@@ -220,7 +219,8 @@ class OAuthServicesBoundaryTest {
 
         OAuthSettingRepository repo = mock(OAuthSettingRepository.class);
         IdAllocator ids = mock(IdAllocator.class);
-        OAuthSettingService service = new OAuthSettingService(repo, JSON, auditWriter(ids), FIXED_CLOCK);
+        OAuthSettingService service = TestBeans.assemble(OAuthSettingService.class, List.of(repo, JsonMapper.builder().build(),
+                auditWriter(ids), FIXED_CLOCK));
 
         // resolveEffective clamping: stored retention < MIN_RETENTION and > ceiling, with a stored list of hosts and with none
         YamlCeiling ceiling = new YamlCeiling(true, true, 50, Duration.ofDays(3));
@@ -325,7 +325,8 @@ class OAuthServicesBoundaryTest {
         when(clients.countLiveDynamic()).thenReturn(0L);
 
         // settings that hold no hosts and settings that hold a list of them
-        OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery, new SecureRandom());
+        OAuthAdminService full = TestBeans.assemble(OAuthAdminService.class, List.of(clients, tokens,
+                JsonMapper.builder().build(), audit, FIXED_CLOCK, settings, auditQuery, new SecureRandom()));
         for (JsonDocument hostsDoc : new @Nullable JsonDocument[] { null, JsonDocument.of("[\"app.example.com\"]") }) {
             when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 10, null, hostsDoc, null, null));
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
@@ -395,7 +396,8 @@ class OAuthServicesBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OAUTH_SIGNING_KEY)).thenReturn(1L, 2L, 3L, 4L);
 
-        OAuthKeyBootstrapService bootstrap = new OAuthKeyBootstrapService(signingKeys, keyRequests, ids, FIXED_CLOCK);
+        OAuthKeyBootstrapService bootstrap = TestBeans.assemble(OAuthKeyBootstrapService.class, List.of(signingKeys,
+                keyRequests, ids, FIXED_CLOCK));
 
         // a rotation makes the new key the one that signs and fulfils the queued requests with it
         OAuthSigningKey activeOld = new OAuthSigningKey("k_old", "pub1", OAuthKeyState.ACTIVE, NOW.minusSeconds(100), null);
@@ -436,7 +438,8 @@ class OAuthServicesBoundaryTest {
 
         // requestRotation note bounds
         OwnerAuditWriter audit = auditWriter(ids);
-        OAuthKeyAdminService fullAdmin = new OAuthKeyAdminService(signingKeys, keyRequests, ids, audit, FIXED_CLOCK, new SecureRandom());
+        OAuthKeyAdminService fullAdmin = TestBeans.assemble(OAuthKeyAdminService.class, List.of(signingKeys, keyRequests, ids,
+                audit, FIXED_CLOCK, new SecureRandom()));
         assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR))
                 .satisfies(refusal("note", ValidationReason.MUST_BE_AT_MOST_CHARS, "400"));
         when(keyRequests.findPending()).thenReturn(List.of());
@@ -457,7 +460,8 @@ class OAuthServicesBoundaryTest {
         OAuthPendingConsentRepository pending = mock(OAuthPendingConsentRepository.class);
         when(tokens.pruneExpiredAndRevoked(any(), anyInt())).thenReturn(new PruneResult(0, 0));
 
-        OAuthPruneService prune = new OAuthPruneService(authCodes, tokens, clients, pending, FIXED_CLOCK);
+        OAuthPruneService prune = TestBeans.assemble(OAuthPruneService.class, List.of(authCodes, tokens, clients, pending,
+                FIXED_CLOCK));
         prune.pruneCodesAndFamilies(NOW.minusSeconds(3600), 50);
         verify(pending).pruneExpiredOrConsumed(NOW, 50);
         verify(authCodes).pruneExpired(NOW.minusSeconds(3600), 50);

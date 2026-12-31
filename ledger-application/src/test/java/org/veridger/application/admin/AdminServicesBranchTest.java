@@ -45,6 +45,7 @@ import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
@@ -108,7 +109,8 @@ class AdminServicesBranchTest {
         ProjectPinner pinner = mock(ProjectPinner.class);
         IdAllocator ids = mock(IdAllocator.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        GrantService service = new GrantService(state, grants, sessions, projects, pinner, ids, audit, CLOCK);
+        GrantService service = TestBeans.assemble(GrantService.class, List.of(state, grants, sessions, projects, pinner, ids,
+                audit, CLOCK));
 
         when(projects.existsById(PROJECT)).thenReturn(true);
         when(ids.next(Counter.SESSION_GRANT)).thenReturn(10L, 11L, 12L, 13L, 14L, 15L);
@@ -141,7 +143,8 @@ class AdminServicesBranchTest {
 
         // A new expiry closes and issues again only the grant that has another one, with its own note and last use
         SessionGrantRepository freshGrants = mock(SessionGrantRepository.class);
-        GrantService fresh = new GrantService(state, freshGrants, sessions, projects, pinner, ids, audit, CLOCK);
+        GrantService fresh = TestBeans.assemble(GrantService.class, List.of(state, freshGrants, sessions, projects, pinner, ids,
+                audit, CLOCK));
         Instant soon = NOW.plusSeconds(60);
         Instant later = NOW.plusSeconds(3600);
         SessionGrant expiring = SessionGrant.issue(2L, AUTHOR, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, soon, "i", 3L);
@@ -182,7 +185,8 @@ class AdminServicesBranchTest {
         ProjectPinner pinner = mock(ProjectPinner.class);
         IdAllocator ids = mock(IdAllocator.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        GrantService service = new GrantService(state, grants, sessions, projects, pinner, ids, audit, CLOCK);
+        GrantService service = TestBeans.assemble(GrantService.class, List.of(state, grants, sessions, projects, pinner, ids,
+                audit, CLOCK));
 
         // deleteSession rejects null session, wrong generation number, or already-deleted session
         when(sessions.lockLatest(AUTHOR)).thenReturn(null);
@@ -317,9 +321,8 @@ class AdminServicesBranchTest {
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         org.veridger.database.repository.TestRunRepository testRuns = mock(
                 org.veridger.database.repository.TestRunRepository.class);
-        MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
-                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
-                new MilestoneCloseGuard(milestones, uncoveredVerdicts()), uncoveredVerdicts());
+        MilestoneService service = TestBeans.assemble(MilestoneService.class, List.of(projectPinner, milestones, lookup, saves,
+                audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), uncoveredVerdicts()));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -425,7 +428,7 @@ class AdminServicesBranchTest {
         // OwnerAuditWriter.recordAll boundary behavior (null/empty skip, null detail, cut at 1000 characters, none of them in half)
         var auditRepo = mock(org.veridger.database.repository.OwnerAuditRepository.class);
         var auditIds = mock(IdAllocator.class);
-        OwnerAuditWriter writer = new OwnerAuditWriter(auditRepo, auditIds, CLOCK);
+        OwnerAuditWriter writer = TestBeans.assemble(OwnerAuditWriter.class, List.of(auditRepo, auditIds, CLOCK));
         writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", null);
         writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of());
         verify(auditIds, never()).reserveRange(any(), org.mockito.ArgumentMatchers.anyInt());
@@ -440,7 +443,9 @@ class AdminServicesBranchTest {
         // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
         ChoiceLists choiceLists = mock(ChoiceLists.class);
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
-        MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service);
+        MilestoneScreens msScreens = TestBeans.assemble(MilestoneScreens.class, List.of(choiceLists, projectPinner, milestones,
+                lookup, saves, audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
+                uncoveredVerdicts()));
         java.util.List<@Nullable String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", read("mid-1"), "ACTIVE", null, OWNER, captureTab).unchangedCount())
@@ -516,11 +521,10 @@ class AdminServicesBranchTest {
             + "characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
     void awm12_milestoneIdLengthCountsCharacters() {
         MilestoneRepository milestones = mock(MilestoneRepository.class);
-        MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
+        MilestoneService service = TestBeans.assemble(MilestoneService.class, List.of(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, uncoveredVerdicts()),
-                uncoveredVerdicts());
+                mock(ReopenedMilestones.class), uncoveredVerdicts()));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
@@ -556,11 +560,11 @@ class AdminServicesBranchTest {
                 .thenReturn(new ProjectAttributeService.ValuesPlan("p1", java.util.Map.of(), java.util.List.of()));
         org.veridger.database.repository.DefaultProjectRepository defaultProject =
                 mock(org.veridger.database.repository.DefaultProjectRepository.class);
-        ProjectService service = new ProjectService(projects,
+        ProjectService service = TestBeans.assemble(ProjectService.class, List.of(projects,
                 mock(org.veridger.application.gate.ProjectPinner.class), audit,
                 mock(org.veridger.database.repository.VerificationRepository.class), attributeService,
                 mock(org.veridger.application.workrule.WorkRuleEnforcementPolicy.class),
-                mock(org.veridger.application.workrule.WorkRuleSetService.class), defaultProject);
+                mock(org.veridger.application.workrule.WorkRuleSetService.class), defaultProject));
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);
@@ -622,7 +626,7 @@ class AdminServicesBranchTest {
 
     /** The attributes of a project that leaves the coverage gate off, as a project does by default. */
     private static MilestoneVerdicts uncoveredVerdicts() {
-        return new MilestoneVerdicts(coverageGateOff(), mock(RecordChecks.class));
+        return TestBeans.assemble(MilestoneVerdicts.class, List.of(coverageGateOff(), mock(RecordChecks.class)));
     }
 
     private static ProjectAttributeService coverageGateOff() {
