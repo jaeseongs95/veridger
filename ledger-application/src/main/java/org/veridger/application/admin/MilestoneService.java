@@ -91,8 +91,8 @@ public class MilestoneService {
      * is decided on these values names. {@code openEarlier} counts the open items of the earlier milestones that neither this
      * milestone nor a later one holds. The screens and the overview read this, not the row of the repository.
      * <p>Each item is one of four: verified, reported done and waiting for verification, still to be worked on, or left out
-     * ({@link #closedUnverified}). {@code itemTestsTotal} and {@code itemTestsUnmet} count the test cases that items of the
-     * milestone ask for to be completed, each once; {@code testsTotal} has all the cases linked to the milestone. All are zero
+     * ({@link #closedUnverified}). {@code itemTestsTotal} and {@code itemTestsUnmet} count the test cases that the
+     * issues and tasks of the milestone need in order to be completed, each once; {@code testsTotal} has all the cases linked to the milestone. All are zero
      * where the test gate is off.
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,

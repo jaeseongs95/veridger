@@ -79,7 +79,7 @@ class MilestoneProgressTest {
                 .orElseThrow();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWP02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10783")
     @Test
     @DisplayName("every item of a milestone is verified, waiting for verification, still to be worked on or left out, and the four "
             + "add up to the items")
@@ -104,7 +104,7 @@ class MilestoneProgressTest {
         assertThat(List.of(found.reportedIssues(), found.reportedSpecs(), found.reportedTasks())).containsExactly(1L, 1L, 1L);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWP03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10784")
     @Test
     @DisplayName("the tests that the items of a milestone ask for count each case once, without those of another milestone or "
             + "project, and none where the test gate is off")

@@ -9,7 +9,7 @@ import { cx } from "@/ui/cx";
 import { Markdown } from "@/ui/markdown";
 import { TextToggle } from "@/ui/more";
 import { TextLink } from "@/ui/text";
-import { coverageHref, workspaceHref } from "../milestones/model";
+import { coverageHref, type Readiness, workspaceHref } from "../milestones/model";
 import { MilestoneProgress } from "../milestones/progress";
 import { ReleaseChecks } from "./checks";
 import { ProgressTerms } from "./progress-terms";
@@ -45,6 +45,14 @@ function Description({ text }: { text: string }) {
   );
 }
 
+/** What keeps the milestone from being closed, its items and its tests apart. */
+function leftText(m: Readiness) {
+  const items = m.reportedItems + m.unworkedItems;
+  const unmet = m.testsTotal - m.testsPassed;
+  if (items > 0 && unmet > 0) return t("milestones.left.both", items, unmet);
+  return unmet > 0 ? t("milestones.left.tests", unmet) : t("milestones.left.items", items);
+}
+
 export function Summary() {
   const { milestone: m, tests, project } = useProps<WorkspaceProps>();
   // a phone keeps the summary low, so that the rows are on the first screen
@@ -53,9 +61,9 @@ export function Summary() {
   const testsOnly = m.readinessState === "EMPTY" && tests.members > 0;
   const heading =
     m.status === "CLOSED"
-      ? t("milestones.progress.closed", m.remaining)
+      ? t("milestones.progress.closed", leftText(m))
       : m.status === "ARCHIVED"
-        ? t("milestones.progress.archived", m.remaining)
+        ? t("milestones.progress.archived", leftText(m))
         : testsOnly
           ? t("milestones.progress.testsOnly", tests.members)
           : m.readinessState === "EMPTY"
@@ -64,7 +72,7 @@ export function Summary() {
               ? t("milestones.progress.ready")
               : m.remaining === 0 && m.uncheckedRecords > 0
                 ? t("milestones.progress.unchecked", m.uncheckedRecords)
-              : t("milestones.progress.left", m.remaining);
+              : t("milestones.progress.left", leftText(m));
   const unverified = [
     { kind: "issue", count: m.unverifiedIssues },
     { kind: "task", count: m.unverifiedTasks },

@@ -40,7 +40,7 @@ function progress() {
 
 test(
   "the list, the workspace and the overview show a milestone with the same numbers and words, and its tests leave the bar alone",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWP01", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8850", async () => {
     const shown: string[][] = [];
     for (const changed of [{}, { itemTestsTotal: 0, itemTestsPassed: 0, testsTotal: 0, testsPassed: 0 }]) {
       for (const { page, props } of await screens(changed)) {

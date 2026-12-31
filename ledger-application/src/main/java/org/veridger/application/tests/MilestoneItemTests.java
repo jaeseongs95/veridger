@@ -5,7 +5,6 @@ package org.veridger.application.tests;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -13,8 +12,8 @@ import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.TestTally;
 
 /**
- * The test cases that the items of a milestone ask for to be completed, and how many of them are not met. A case that several
- * items ask for counts once, and it is met by the rule of the test summary of the milestone ({@link TestStandings}). It reads in
+ * The test cases that the issues and tasks of a milestone need in order to be completed, and how many of them are not met. A case that
+ * several of them need counts once, and it is met by the rule of the test summary of the milestone ({@link TestStandings}). It reads in
  * the transaction of its caller.
  */
 @Component
@@ -36,10 +35,8 @@ public class MilestoneItemTests {
         if (milestoneIds.isEmpty() || !attributes.of(project).testGate()) {
             return Map.of();
         }
-        Map<String, Set<String>> cases = new HashMap<>(scopes.caseIdsByMilestone(project));
-        cases.keySet().retainAll(Set.copyOf(milestoneIds));
         Map<String, Count> counts = new HashMap<>();
-        standings.ofScopes(project, cases).forEach((milestone, scoped) -> {
+        standings.ofScopes(project, scopes.caseIdsByMilestone(project, milestoneIds)).forEach((milestone, scoped) -> {
             TestTally tally = TestTally.of(scoped.standings().values());
             counts.put(milestone, new Count(tally.members(), tally.unmet()));
         });
