@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -207,13 +208,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         List<String> args = setupArgs(plan);
         if (useProvisionedOwnerPassword) {
             requireSuccess(runJar(plan, plan.installedServerCommands(), args, plan.ownerPasswordFile(),
-                    platform.requiresServiceUser()), "setup");
+                    platform.requiresServiceUser(), driverEnvironment(plan)), "setup");
             return;
         }
         withSecretFile(plan,
                 "Database DDL owner password (" + plan.options().ownerAccount() + "): ", secretFile ->
                         requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
-                                platform.requiresServiceUser()), "setup"));
+                                platform.requiresServiceUser(), driverEnvironment(plan)), "setup"));
     }
 
     private static List<String> setupArgs(InstallPlan plan) {
@@ -319,8 +320,22 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         }
     }
 
+    /** The driver that this run installed, for a command that does not read the registration of the admin web. */
+    private Map<String, String> driverEnvironment(InstallPlan plan) {
+        TrainingDriver driver = platform.requiresServiceUser() ? null : installedDriver(plan);
+        return driver == null ? Map.of() : Map.of(
+                "LEDGER_JDBC_DRIVER_JAR", driver.jar().toString(),
+                "LEDGER_JDBC_DRIVER_SHA256", driver.sha256(),
+                "LEDGER_JDBC_DRIVER_CLASS_NAME", driver.className());
+    }
+
     private CommandResult runJar(InstallPlan plan, Path jar, List<String> cliArgs, @Nullable Path stdinFile,
             boolean asServiceUser) throws IOException, InterruptedException {
+        return runJar(plan, jar, cliArgs, stdinFile, asServiceUser, Map.of());
+    }
+
+    private CommandResult runJar(InstallPlan plan, Path jar, List<String> cliArgs, @Nullable Path stdinFile,
+            boolean asServiceUser, Map<String, String> environment) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         if (asServiceUser) {
             Path runuser = platform.requireTool("runuser");
@@ -335,8 +350,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         command.add(jar.toString());
         command.addAll(cliArgs);
         Path workingDir = Files.isDirectory(plan.lib()) ? plan.lib() : plan.jars();
+        Map<String, String> overrides = new LinkedHashMap<>(environment);
+        if (!asServiceUser) {
+            // an administrator's command reads nothing that the account of the admin web writes
+            overrides.put("LEDGER_SECRETS_DRIVER_STATE", plan.etc().resolve(".no-driver-state").toString());
+        }
         CommandSpec spec = new CommandSpec(
-                command, workingDir, Map.of(), CommandSpec.MIGRATION_STRIPPED_PREFIXES,
+                command, workingDir, overrides, CommandSpec.MIGRATION_STRIPPED_PREFIXES,
                 COMMAND_TIMEOUT, MAX_OUTPUT_BYTES, null, stdinFile);
         return commands.run(spec);
     }

@@ -35,6 +35,7 @@ import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -1106,7 +1107,9 @@ class InstallPlatformAndMetadataTest {
         assertThat(specs).singleElement().satisfies(spec -> {
             assertThat(spec.strippedEnvPrefixes())
                     .containsAll(CommandSpec.MIGRATION_STRIPPED_PREFIXES);
-            assertThat(spec.environmentOverrides()).isEmpty();
+            // on Windows the step runs as the administrator, who reads nothing that the admin web writes
+            assertThat(spec.environmentOverrides()).containsExactly(
+                    Map.entry("LEDGER_SECRETS_DRIVER_STATE", plan.etc().resolve(".no-driver-state").toString()));
             assertThat(spec.arguments()).noneMatch(arg -> arg.contains("top-secret-pw"))
                     .contains("secret-set", "ledger.jdbc.password", "--if-absent", "--stdin");
         });
