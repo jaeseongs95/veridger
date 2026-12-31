@@ -4,6 +4,7 @@ package org.veridger.archchecks;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -59,5 +60,38 @@ class WorkflowScriptsTest {
         WorkflowScript.Ran refused = WorkflowScript.run(work, "fetch-winsw.sh", Map.of(), "winsw.exe", "install.cmd");
         assertThat(refused.exit()).isEqualTo(1);
         assertThat(refused.output()).containsExactly("::error::install.cmd lists no digest of WinSW.");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSE04")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("publishing a package of the test SDK ends with a failure when npm or Gradle fails and for a registry or a kind that the script does not know")
+    void aPackageThatIsNotUploadedIsNoSuccess() throws IOException, InterruptedException {
+        // a copy of the script, which finds the wrapper of Gradle two folders above itself, beside stand-ins for both commands
+        Path script = Files.createDirectories(work.resolve(".github/scripts")).resolve("publish-test-sdk.sh");
+        Files.copy(BuildScriptRulesTest.repoRoot().resolve(".github/scripts/publish-test-sdk.sh"), script);
+        for (String name : List.of("npm", "gradlew")) {
+            Path command = Files.writeString(work.resolve(name), "#!/bin/sh\necho \"stand-in $(basename \"$0\")\"\nexit \"$STAND_IN_EXIT\"\n");
+            assertThat(command.toFile().setExecutable(true) || Files.isExecutable(command)).isTrue();
+        }
+
+        for (Map.Entry<String, String> upload : Map.of("npm", "npm", "maven", "gradlew").entrySet()) {
+            WorkflowScript.Ran failed = publish(script, "7", "github", upload.getKey());
+            assertThat(failed.exit()).as("%s", failed.output()).isEqualTo(7);
+            assertThat(failed.output()).containsExactly("stand-in " + upload.getValue());
+            // the same call succeeds with a command that succeeds, so the failure above is the one of the command
+            assertThat(publish(script, "0", "github", upload.getKey()).exit()).isZero();
+        }
+        assertThat(publish(script, "0", "elsewhere", "npm"))
+                .isEqualTo(new WorkflowScript.Ran(1, List.of("no such registry: elsewhere")));
+        assertThat(publish(script, "0", "github", "pypi"))
+                .isEqualTo(new WorkflowScript.Ran(1, List.of("github has no registry for pypi")));
+    }
+
+    private WorkflowScript.Ran publish(Path script, String standInExit, String registry, String kind)
+            throws IOException, InterruptedException {
+        return WorkflowScript.run(work, script.toString(), Map.of("PATH", work + File.pathSeparator + System.getenv("PATH"),
+                "STAND_IN_EXIT", standInExit, "GITHUB_TOKEN", "none", "GITHUB_ACTOR", "nobody", "GITHUB_REPOSITORY", "no/repository"),
+                registry, kind, ".", "0.0.0");
     }
 }
