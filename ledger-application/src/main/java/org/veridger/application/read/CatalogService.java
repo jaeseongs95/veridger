@@ -312,7 +312,7 @@ public class CatalogService {
     public CodesWithStates codesWithStates(CodesQuery q) {
         Page<CodeView> page = codes(q);
         // The states are few and fixed, so they are given whole, with the first page only.
-        if (q.cursor() != null && !q.cursor().isBlank()) {
+        if (!VisibleText.isBlank("cursor", q.cursor())) {
             return new CodesWithStates(page, List.of());
         }
         List<StateGroup> groups = VisibleText.isBlank("group", q.group()) ? List.of(StateGroup.values())
