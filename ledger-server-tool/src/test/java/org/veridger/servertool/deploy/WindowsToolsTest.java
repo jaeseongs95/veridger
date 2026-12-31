@@ -58,6 +58,24 @@ class WindowsToolsTest {
         assertThat(principals(log)).containsOnly(self, service);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY08")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("a folder keeps its entries when the folder above hands down the same ones, as SYSTEM and Administrators are "
+            + "handed down to a home below a folder of theirs")
+    void theEntriesThatTheFolderAboveAlsoHasStay() throws IOException {
+        UserPrincipal self = Files.getOwner(tmp);
+        List<AclEntry> closed = List.of(WindowsAccess.allow(self, WindowsAccess.FULL, true));
+        Path above = Files.createDirectory(tmp.resolve("above"));
+        AclAccess.set(above, closed);
+        Path home = Files.createDirectory(above.resolve("home"));
+        AclAccess.set(home, closed);
+
+        DeployTestBeans.tools().keepOutInherited(home);
+
+        assertThat(principals(home)).containsExactly(self);
+    }
+
     private static List<UserPrincipal> principals(Path path) throws IOException {
         return AclAccess.read(path).stream().map(AclEntry::principal).toList();
     }

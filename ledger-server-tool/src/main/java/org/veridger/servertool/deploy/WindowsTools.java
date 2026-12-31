@@ -31,9 +31,11 @@ public class WindowsTools {
      * Keeps the entries of the folders above out of {@code folder}. The JDK writes an ACL without that protection, so whatever
      * rewrites the ACL later (a hand-typed {@code icacls /grant}) would bring them back, for everything below the folder too.
      * Called after each ACL that the JDK writes there; what the entries of the folders above left below it goes away with it.
+     * The entries that the folder holds are kept ({@code d}, not {@code r}): Windows takes one that the folder above hands down
+     * alike for an inherited one, such as that of SYSTEM below a folder of the system.
      */
     void keepOutInherited(Path folder) throws IOException {
-        run("icacls.exe", folder, folder.toString(), "/inheritance:r", "/q");
+        run("icacls.exe", folder, folder.toString(), "/inheritance:d", "/q");
     }
 
     /** Makes the administrators the owner of {@code path}, also of a path whose ACL gives them nothing. */
