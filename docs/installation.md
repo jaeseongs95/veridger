@@ -214,7 +214,8 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 the name included, stops them while nothing exists yet). `prepare-host` also takes `--jars=<dir>`, `--driver-jar=<file>` and, on
 Windows, `--winsw=<file>`. Without `--root` the platform has to be the platform of the host that runs the command: the paths of the
 other one are no paths of this host and would end up below the working directory, so the commands refuse them (naming `--platform`)
-before anything is read or written.
+before anything is read or written. The service account has to be able to list every folder above the
+directory of `--home`; the default location `C:\ProgramData\<name>` needs nothing.
 
 ### Verifying a release
 
