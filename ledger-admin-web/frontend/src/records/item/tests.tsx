@@ -262,7 +262,7 @@ export function Tests({ card }: { card: TestsCard }) {
         scope && (
           <>
             {t("testsCard.baseMilestone")}{" "}
-            <TextLink href={href("/milestones/workspace", { project: card.projectId, milestoneId: card.milestoneId })}>
+            <TextLink inText href={href("/milestones/workspace", { project: card.projectId, milestoneId: card.milestoneId })}>
               {card.milestoneName}
             </TextLink>
           </>
