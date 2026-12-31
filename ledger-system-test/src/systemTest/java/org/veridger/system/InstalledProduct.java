@@ -165,6 +165,12 @@ public final class InstalledProduct implements AutoCloseable {
         return succeeded(run(null, arguments));
     }
 
+    /** Runs a command of the owner to its end and answers how it ended and what it wrote, a refused command included. */
+    public Ended cliEnded(String... arguments) {
+        JavaProcess.Result result = run(null, arguments);
+        return new Ended(result.exit(), result.out() + result.err());
+    }
+
     /**
      * One tool call of the session {@code sessionId} of the program {@code vendor}, signed by the installed hook, or sent
      * over the connection of a session that signed in with OAuth: the envelope of the answer, a refusal included.
