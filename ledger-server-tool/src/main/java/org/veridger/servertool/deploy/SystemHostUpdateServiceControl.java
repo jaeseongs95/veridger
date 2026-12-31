@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,9 +53,15 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
     private final HostCommands commands;
     private final Path lib;
     private final List<Path> systemctlCandidates;
+    private final @Nullable Path sc;
+    private final ServiceStartHold startHold = new ServiceStartHold();
 
-    /** Creates a service controller that looks for WinSW wrappers in {@code lib}, then for {@code systemctl} at the candidates. */
-    SystemHostUpdateServiceControl(HostCommands commands, Path lib, List<Path> systemctlCandidates) {
+    /**
+     * Creates a service controller that looks for WinSW wrappers in {@code lib}, then for {@code systemctl} at the candidates.
+     * The services of the wrappers are held with {@code sc}; null where the host has none.
+     */
+    SystemHostUpdateServiceControl(HostCommands commands, Path lib, List<Path> systemctlCandidates, @Nullable Path sc) {
+        this.sc = sc;
         this.commands = Objects.requireNonNull(commands, "commands");
         this.lib = Objects.requireNonNull(lib, "lib").toAbsolutePath().normalize();
         this.systemctlCandidates = List.copyOf(Objects.requireNonNull(systemctlCandidates, "systemctlCandidates"));
@@ -67,6 +74,9 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         Path mcpWrapper = plainWrapperOrNull(mcpService);
         Path adminWrapper = plainWrapperOrNull(adminService);
         if (mcpWrapper != null && adminWrapper != null) {
+            // before the status is asked: a stopped service whose restart is due would start while its files are replaced
+            startHold.hold(this::serviceControl, mcpService);
+            startHold.hold(this::serviceControl, adminService);
             stopWinswService(mcpWrapper, mcpService);
             stopWinswService(adminWrapper, adminService);
             return;
@@ -82,12 +92,28 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         Path mcpWrapper = plainWrapperOrNull(mcpService);
         Path adminWrapper = plainWrapperOrNull(adminService);
         if (mcpWrapper != null && adminWrapper != null) {
+            releaseServices();
             runChecked(List.of(mcpWrapper.toString(), "start"), mcpService + " start");
             runChecked(List.of(adminWrapper.toString(), "start"), adminService + " start");
             return;
         }
         Path systemctl = requireSystemctl();
         runChecked(List.of(systemctl.toString(), "start", mcpService, adminService), "systemctl start");
+    }
+
+    @Override
+    public void releaseServices() throws IOException {
+        startHold.release(this::serviceControl);
+    }
+
+    private HostCommands.CommandResult serviceControl(List<String> arguments) throws IOException, InterruptedException {
+        if (sc == null) {
+            throw new IOException("sc.exe was not found: the Windows folder is not known");
+        }
+        List<String> command = new ArrayList<>();
+        command.add(sc.toString());
+        command.addAll(arguments);
+        return run(command, CONTROL_TIMEOUT);
     }
 
     @Override

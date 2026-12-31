@@ -27,8 +27,14 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -60,6 +66,8 @@ class ServiceAccountSystemTest {
 
     /** The line of an installer that shows a new token once. */
     private static final Pattern SHOWN_TOKEN = Pattern.compile("(?m)(shown only now[^:\\r\\n]*: ).*");
+    /** The process of a service in the answer of {@code sc.exe queryex}. */
+    private static final Pattern SERVICE_PROCESS = Pattern.compile("PID\\s*:\\s*([1-9]\\d*)");
     /** What says how a service starts and what it wrote. */
     private static final Pattern DIAGNOSTIC = Pattern.compile(".*\\.(args|xml|log)");
     private static final int DIAGNOSTIC_LINES = 150;
@@ -105,13 +113,13 @@ class ServiceAccountSystemTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0128")
     @Test
-    @DisplayName("an installation that runs as LocalService keeps it on a run without the option and is changed to virtual "
-            + "accounts with it")
+    @DisplayName("an installation that runs as LocalService keeps it on a run without the option, which also succeeds while a "
+            + "service fails and is started again, and is changed to virtual accounts with it")
     void anInstallationOfLocalServiceIsChangedToVirtualAccounts() throws Exception {
         requireDisposableWindowsHost();
         try (Installation installation = new Installation("vsaold")) {
             installation.install(LOCAL_SERVICE);
-            String kept = installation.install(null);
+            String kept = installation.installWhileServicesAreStartedAgain();
             assertThat(kept).contains("--service-account=virtual");
             installation.assertServicesRunAs(LOCAL_SERVICE, LOCAL_SERVICE);
 
@@ -238,6 +246,43 @@ class ServiceAccountSystemTest {
                     jars.resolve("ledger-server-tool.jar"), arguments.toArray(String[]::new));
             assertThat(installed.exit()).as(() -> withoutSecrets(installed.streams()) + diagnostics()).isZero();
             return installed.out();
+        }
+
+        /**
+         * Runs the installer as over an installation whose MCP server fails: the process of its service is ended, so Windows
+         * has a restart of it due. That restart comes after some seconds; so that a start falls into the run for certain,
+         * both services are also started again and again, as a due restart starts them, until Windows refuses because the
+         * service is disabled. Returns what the installer printed.
+         */
+        String installWhileServicesAreStartedAgain() throws Exception {
+            Matcher process = SERVICE_PROCESS.matcher(tool("sc.exe", "queryex", name));
+            assertThat(process.find()).isTrue();
+            tool("taskkill.exe", "/f", "/t", "/pid", process.group(1));
+            AtomicBoolean installing = new AtomicBoolean(true);
+            Set<String> refused = ConcurrentHashMap.newKeySet();
+            try (ExecutorService starter = Executors.newSingleThreadExecutor()) {
+                Future<?> started = starter.submit(() -> Waits.until(Duration.ofSeconds(INSTALL_SECONDS), () -> {
+                    for (String service : List.of(name, name + "-admin")) {
+                        // nothing more is asked of a refused one: an open handle would delay its new registration
+                        if (!refused.contains(service) && tool("sc.exe", "start", service).contains(" 1058")) {
+                            refused.add(service);
+                        }
+                    }
+                    return !installing.get();
+                }));
+                try {
+                    String printed = install(null);
+                    assertThat(refused).as("the services that could not be started during the run")
+                            .containsExactlyInAnyOrder(name, name + "-admin");
+                    for (String service : refused) {
+                        assertThat(tool("sc.exe", "qc", service)).contains("AUTO_START");
+                    }
+                    return printed;
+                } finally {
+                    installing.set(false);
+                    started.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
+                }
+            }
         }
 
         /** What a failed test prints goes to a public log: the tokens that an installer shows once are hidden. */

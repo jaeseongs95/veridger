@@ -85,6 +85,7 @@ class InstallWorkflowTest {
                 "verifyToolsAvailable",
                 "renderDeployCheck",
                 "queryRunningServices",
+                "holdServices",
                 "stopServices",
                 "requireFreePorts",
                 "ensureServiceUser",
@@ -135,6 +136,7 @@ class InstallWorkflowTest {
                 "verifyToolsAvailable",
                 "renderDeployCheck",
                 "queryRunningServices",
+                "holdServices",
                 "stopServices",
                 "requireFreePorts",
                 "ensureServiceUser",
@@ -388,6 +390,54 @@ class InstallWorkflowTest {
                 .contains("install again with the same options").contains("restore the backup");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ01")
+    @Test
+    @DisplayName("the services are kept from starting before each stop, also the one that takes new services back, and get their "
+            + "start type again after the previous ones are restored")
+    void theServicesAreHeldWhileTheFilesChange() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt("start", events), stepsFailingAt("start", events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(events.stream().filter(event -> event.endsWith("Services") || event.startsWith("restoreServices")))
+                .containsExactly("queryRunningServices", "holdServices", "stopServices", "registerAndStartServices",
+                        "holdServices", "stopServices", "restoreServices:[veridger]", "releaseServices");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ02")
+    @Test
+    @DisplayName("a run that is interrupted gives the services their start type again, and a start type that cannot be put back "
+            + "is told")
+    void theStartTypesArePutBackAfterAnInterruptAndAFailureIsTold() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        List<String> events = new ArrayList<>();
+        List<Boolean> interruptedAtRelease = new ArrayList<>();
+        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events) {
+            @Override
+            public void stopServices(InstallPlan p) throws IOException, InterruptedException {
+                throw new InterruptedException("stopped by the operator");
+            }
+
+            @Override
+            public void releaseServices(InstallPlan p) throws IOException {
+                interruptedAtRelease.add(Thread.currentThread().isInterrupted());
+                throw new IOException("sc.exe config veridger start= auto failed");
+            }
+        };
+        InstallWorkflow workflow = workflow(platform, new RecordingSteps(events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(Thread.interrupted()).as("the interrupt is kept").isTrue();
+        assertThat(interruptedAtRelease).containsExactly(false);
+        assertThat(output.warnings()).singleElement().asString().contains("may be left disabled")
+                .contains("start= auto failed");
+    }
+
     private static RecordingPlatform platformFailingAt(String stage, List<String> events) {
         return new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
             @Override
@@ -527,7 +577,7 @@ class InstallWorkflowTest {
 
         assertThat(stopFailure.getSuppressed()).containsExactly(restoreFailure);
         assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
-                "restoreServices:[veridger]");
+                "holdServices", "restoreServices:[veridger]", "releaseServices");
         assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
     }
 
@@ -582,8 +632,9 @@ class InstallWorkflowTest {
 
         assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(held);
 
-        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices", "stopServices",
-                "restoreServices:[veridger]");
+        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
+                "holdServices", "stopServices",
+                "restoreServices:[veridger]", "releaseServices");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7524")
@@ -753,7 +804,7 @@ class InstallWorkflowTest {
             for (String jar : INSTALLED_JARS) {
                 assertThat(plan.lib().resolve(jar)).hasContent("previous " + jar);
             }
-            assertThat(events).contains("prepareHost").endsWith("restoreServices:[veridger]");
+            assertThat(events).contains("prepareHost").endsWith("restoreServices:[veridger]", "releaseServices");
             assertThat(leftBehind(root)).isEmpty();
         }
     }
@@ -781,7 +832,7 @@ class InstallWorkflowTest {
 
         assertThat(plan.installedCliJar()).as("replaced before the disk was full, and not restorable").hasContent("cli");
         assertThat(plan.lib().resolve(DeployLayout.MCP_JAR)).hasContent("previous " + DeployLayout.MCP_JAR);
-        assertThat(events).endsWith("restoreServices:[veridger]");
+        assertThat(events).endsWith("restoreServices:[veridger]", "releaseServices");
         assertThat(leftBehind(root)).isEmpty();
     }
 
@@ -918,7 +969,17 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public void stopServices(InstallPlan plan) throws IOException {
+        public void holdServices(InstallPlan plan) {
+            events.add("holdServices");
+        }
+
+        @Override
+        public void releaseServices(InstallPlan plan) throws IOException {
+            events.add("releaseServices");
+        }
+
+        @Override
+        public void stopServices(InstallPlan plan) throws IOException, InterruptedException {
             events.add("stopServices");
         }
 

@@ -969,6 +969,31 @@ class InstallPlatformAndMetadataTest {
                 Files.createDirectories(tempDir.resolve("root")), false, true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ06")
+    @Test
+    @DisplayName("Windows: both services are disabled by sc.exe and released to their start type; Linux runs no tool, as its stop "
+            + "takes a restart that is due back")
+    void holdsTheServicesOfWindowsOnly() throws Exception {
+        List<List<String>> calls = new ArrayList<>();
+        HostCommands commands = spec -> {
+            calls.add(spec.arguments().subList(1, spec.arguments().size()));
+            return ok("        START_TYPE         : 2   AUTO_START\n");
+        };
+        InstallPlan plan = linuxPlan();
+        SystemInstallPlatform linux = linuxPlatform(commands);
+        linux.holdServices(plan);
+        linux.releaseServices(plan);
+        assertThat(calls).isEmpty();
+
+        SystemInstallPlatform windows = windowsPlatform(commands);
+        windows.holdServices(plan);
+        windows.releaseServices(plan);
+
+        assertThat(calls).filteredOn(call -> "config".equals(call.getFirst())).containsExactly(
+                List.of("config", "acme", "start=", "disabled"), List.of("config", "acme-admin", "start=", "disabled"),
+                List.of("config", "acme", "start=", "auto"), List.of("config", "acme-admin", "start=", "auto"));
+    }
+
     private SystemInstallPlatform windowsPlatform(HostCommands commands) throws IOException {
         return windowsPlatform(commands, NO_ACCESS);
     }

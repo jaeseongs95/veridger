@@ -431,6 +431,10 @@ and `NT SERVICE\<name>-admin` for the admin web (an installation made with anoth
 writes its logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and Administrators and gives
 the services their access in the same step (Java, with ACLs):
 
+While the installer or the host updater replaces files, the two services are disabled so that a restart after a failure
+cannot start one of them in between; they get their start type back when the run ends. If a run is ended from outside and
+leaves them disabled, run the installer again.
+
 | Folder | MCP server | Admin web |
 |---|---|---|
 | `lib`, `lib\run`, `etc`, `etc\drivers` | read and run | read and run |
