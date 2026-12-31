@@ -47,9 +47,6 @@ import org.veridger.domain.error.InfrastructureException;
 @RequiredArgsConstructor
 public class GrantApplier {
 
-    /** The class path location of the template. */
-    public static final String TEMPLATE = GrantTemplate.LOCATION;
-
     /** A plain unquoted identifier: a letter, then letters, digits or underscores, at most 30 characters in all. */
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
 

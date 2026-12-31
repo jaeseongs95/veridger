@@ -34,7 +34,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.RecordingOutput;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.ServerErrorCode;
@@ -817,7 +817,7 @@ class InstallWorkflowTest {
             for (int version = 1; version <= schemaVersion; version++) {
                 entry(zip, "db/V" + version + "__file.sql", ("SELECT " + version + ";").getBytes(StandardCharsets.UTF_8));
             }
-            entry(zip, GrantApplier.TEMPLATE, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
+            entry(zip, GrantTemplate.LOCATION, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
         }
         ByteArrayOutputStream jar = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(jar)) {

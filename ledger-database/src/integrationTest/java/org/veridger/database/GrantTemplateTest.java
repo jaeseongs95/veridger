@@ -53,7 +53,7 @@ class GrantTemplateTest {
 
     private static String template() {
         try {
-            return new ClassPathResource(GrantApplier.TEMPLATE, GrantTemplateTest.class.getClassLoader())
+            return new ClassPathResource(GrantTemplate.LOCATION, GrantTemplateTest.class.getClassLoader())
                     .getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

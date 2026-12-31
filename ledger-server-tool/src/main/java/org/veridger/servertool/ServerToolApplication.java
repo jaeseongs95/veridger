@@ -87,7 +87,7 @@ public class ServerToolApplication {
         return switch (args.length == 0 ? null : ServerCommand.parse(args[0]).orElse(null)) {
             case INSTALL -> StandaloneCommand.run(new SmallContextCommand(ServerCommand.INSTALL, InstallOptions.NAMES,
                     InstallCommandConfiguration.class, InstallCommand.class), args, basenames, output);
-            case HOST_UPDATE -> StandaloneCommand.run(new SmallContextCommand(ServerCommand.HOST_UPDATE, HostUpdateCommand.OPTIONS,
+            case HOST_UPDATE -> StandaloneCommand.run(new SmallContextCommand(ServerCommand.HOST_UPDATE, HostUpdateCommand.EVERY_OPTION,
                     HostUpdateConfiguration.class, HostUpdateCommand.class), args, basenames, output);
             case null, default -> SpringApplication.exit(application(basenames).run(args));
         };

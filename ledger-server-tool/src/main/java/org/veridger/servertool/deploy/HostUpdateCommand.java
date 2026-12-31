@@ -93,7 +93,7 @@ public final class HostUpdateCommand implements LedgerCommand {
     }
 
     /** Every option of every operation. */
-    public static final Set<String> OPTIONS = Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
+    public static final Set<String> EVERY_OPTION = Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
             Stream.concat(operation.required.stream(), operation.optional.stream()),
             operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
 
@@ -112,7 +112,7 @@ public final class HostUpdateCommand implements LedgerCommand {
 
     @Override
     public Set<String> options() {
-        return OPTIONS;
+        return EVERY_OPTION;
     }
 
     @Override
