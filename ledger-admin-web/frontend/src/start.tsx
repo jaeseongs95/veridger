@@ -18,12 +18,16 @@ const KITS: Record<Device, () => Promise<{ kit: Kit }>> = {
   desktop: () => import("./devices/desktop/kit"),
 };
 
+/** The kind of device of the last start: the router keeps the resolver of the first one, so the resolver reads it here. */
+let drawnFor: Device;
+
 /** Draws the page that the document holds; what it returns takes the page down again. */
 export async function start(): Promise<() => void> {
   const data = document.querySelector('script[data-page="app"]')?.textContent ?? "{}";
   const first = JSON.parse(data) as { component: string; props: BaseProps };
   const device = deviceOf(first.props.app);
   document.documentElement.dataset.device = device;
+  drawnFor = device;
   const [{ kit }] = await Promise.all([KITS[device](), loadMessages(first.props.app.locale)]);
   const disconnect = connectRequests(first);
   forgetRefusal();
@@ -31,7 +35,7 @@ export async function start(): Promise<() => void> {
   let unmount = () => {};
 
   await createInertiaApp({
-    resolve: (name) => resolvePage(name, device),
+    resolve: (name) => resolvePage(name, drawnFor),
     title: (title) => (title ? `${title} · Veridger` : t("app.name")),
     // the content security policy allows no style element, so the bar has its style in styles.css
     progress: { delay: 200, includeCSS: false, showSpinner: false },
