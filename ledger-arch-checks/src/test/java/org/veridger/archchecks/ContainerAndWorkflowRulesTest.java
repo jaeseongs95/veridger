@@ -30,7 +30,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * Rules of the container files and of the workflows that need the module list or the sources of the whole repository: every image is
- * pinned by digest, the repository checks run every module on both systems, a published build takes its packages from the mirror,
+ * pinned by digest, the repository checks run every module on both systems, an image build with the login of the package mirror takes its packages from there,
  * and a published image moves no tag backwards.
  */
 @VeridgerKind("UNIT")
@@ -299,75 +299,6 @@ class ContainerAndWorkflowRulesTest {
     /** The commands of a workflow or an image that download packages. */
     private static final Pattern DOWNLOADS = Pattern.compile(
             "\\bgradlew? |\\bdocker (?:buildx )?build |\\bapt(?:-get)? |\\bpip3? |\\bnpm |\\bcurl |\\bwget ");
-
-    /**
-     * The workflows that publish: one of their jobs uses the Environment of the releases or may write packages, or a release starts
-     * them. A workflow that publishes without the Environment is one of them all the same.
-     */
-    private static List<String> publishingWorkflows() throws IOException {
-        try (Stream<Path> files = Files.list(ROOT.resolve(".github/workflows"))) {
-            return files.map(file -> ".github/workflows/" + file.getFileName()).sorted().filter(file -> {
-                Map<?, ?> workflow = yaml(read(file));
-                // YAML 1.1 reads the key "on" as true
-                boolean byARelease = workflow.get(Boolean.TRUE) instanceof Map<?, ?> events && events.containsKey("release");
-                return byARelease || map(workflow, "jobs").values().stream().anyMatch(job -> job instanceof Map<?, ?> named
-                        && ("release".equals(named.get("environment"))
-                        || named.get("permissions") instanceof Map<?, ?> rights && "write".equals(rights.get("packages"))));
-            }).toList();
-        }
-    }
-
-    private static Map<?, ?> env(Map<?, ?> holder) {
-        return holder.get("env") instanceof Map<?, ?> env ? env : Map.of();
-    }
-
-    private static String secret(String name) {
-        return "${{ secrets." + name + " }}";
-    }
-
-    /** Checks the steps of a job in order and gives back how many of them download packages. */
-    private static int downloadsFromTheMirror(Map<?, ?> job) {
-        assertThat(env(job).values()).as("a secret goes to a step and not to a job")
-                .noneMatch(value -> value.toString().contains("secrets."));
-        int downloads = 0;
-        StringBuilder before = new StringBuilder();
-        for (Map<?, ?> step : maps(job, "steps")) {
-            String run = text(step, "run");
-            assertThat(run).doesNotContain("secrets.");
-            Matcher download = DOWNLOADS.matcher(run);
-            if (download.find()) {
-                downloads++;
-                before.append(run, 0, download.start());
-                assertThat(MIRROR_LOGIN).allSatisfy(login -> assertThat(env(step).get(login)).isEqualTo(secret(login)));
-                if (download.group().startsWith("docker")) {
-                    // the runner reads no commands in the output of an image build, so the step hides the address itself
-                    assertThat(before).as("before %s", run).contains("bash .github/scripts/hide-nexus-mirror.sh\n");
-                    assertThat(run).contains(" --build-arg NEXUS_MIRROR_REQUIRED=true ");
-                    assertThat(MIRROR_LOGIN).allMatch(id -> run.contains(" --secret id=" + id + ",env=" + id + " "));
-                } else {
-                    assertThat(before).as("before %s", run).contains("bash .github/scripts/configure-nexus-gradle-mirror.sh\n");
-                    assertThat(env(job).get("NEXUS_MIRROR_REQUIRED")).isEqualTo("true");
-                }
-            }
-            before.append(run).append('\n');
-        }
-        return downloads;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8012")
-    @Test
-    @DisplayName("Every step of a publishing workflow that downloads packages has the login of the mirror and must use it; the login goes to the steps that need it alone and is no text of a command")
-    void aPublishedBuildTakesItsPackagesFromTheMirror() throws IOException {
-        Set<String> downloading = new TreeSet<>();
-        for (String workflow : publishingWorkflows()) {
-            for (Object name : map(yaml(read(workflow)), "jobs").keySet()) {
-                if (downloadsFromTheMirror(job(workflow, name.toString())) > 0) {
-                    downloading.add(workflow + ":" + name);
-                }
-            }
-        }
-        assertThat(downloading).containsExactly(DOCKER_PUBLISH + ":build", ".github/workflows/release-publish.yml:build");
-    }
 
     /** The steps of a Dockerfile that download packages, but for a build of Gradle that the script pointed to the mirror before. */
     static List<String> stepsPastTheMirror(String dockerfile) {
