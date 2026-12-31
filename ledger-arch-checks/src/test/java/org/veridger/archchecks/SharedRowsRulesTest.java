@@ -54,7 +54,7 @@ class SharedRowsRulesTest {
                     methodAlone |= inClass && alone;
                 } else if (TOP_LEVEL_CLASS.matcher(line).find()) {
                     inClass = true;
-                } else if (line.equals("    }")) {
+                } else if ("    }".equals(line)) {
                     // the end of a member: its lock does not reach the next one
                     methodAlone = false;
                 } else if (!code.startsWith("*") && !code.startsWith("/") && !code.startsWith("@")
