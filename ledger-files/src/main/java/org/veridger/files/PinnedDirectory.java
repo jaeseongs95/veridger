@@ -70,6 +70,12 @@ public sealed interface PinnedDirectory extends AutoCloseable
         return WindowsPinnedDirectory.open(absolute);
     }
 
+    /** Whether the ACL of {@code directory} takes nothing from the folders above. */
+    static boolean keepsOutInherited(Path directory) throws IOException {
+        return Objects.equals(directory.getFileSystem(), FileSystems.getDefault())
+                && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
+    }
+
     /**
      * On a host with ACLs: the folder takes no entry from the folders above from now on, and keeps the entries it has. The JDK
      * writes an ACL without that mark ({@link AclAccess#set} calls this after it does). Only the file system of the host hands

@@ -10,7 +10,7 @@ veridgerKind("INT");
 test.each([
   ["ko", "상태", "진행 중"],
   ["en", "Status", "In progress"],
-] as const)("a started issue is named in the language %s in the filter and the list, and on its page", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWW02", async (locale, filter, name) => {
+] as const)("a started issue is named in the language %s in the filter and the list, and on its page", veridgerCase("PG_LEDGER_MCP-TC-INT-10779", async (locale, filter, name) => {
   const list = await sample("issues");
   const shown = list.props.page as { items: object[] };
   const items = [{ ...shown.items[0], status: "ACTIVE" }];

@@ -17,7 +17,7 @@ import org.veridger.admin.support.AdminTest;
 @AdminTest
 class BearerManagerTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWQ07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10777")
     @Test
     @DisplayName("no bean is an authentication manager: the manager of the bearer tokens stays in the chain that reads them")
     void theBearerManagerIsNoBean(ApplicationContext context) {

@@ -152,7 +152,8 @@ class SystemHookAutostartTest {
     @Test
     @DisplayName("returns NONE when no scheduler executable is found and reports failures and timeouts")
     void noneAndErrorHandling(@TempDir Path emptyDir) throws IOException, InterruptedException {
-        SystemHookAutostart missing = SystemHookAutostart.create(List.of(emptyDir));
+        SystemHookAutostart missing = SystemHookAutostart.create(List.of(emptyDir),
+                Thread.ofPlatform().daemon().factory());
         assertThat(missing.kind()).isEqualTo(SchedulerKind.NONE);
         assertThat(missing.isRegistered("veridger-hook")).isFalse();
         AutostartEntry entry = AutostartEntry.of(

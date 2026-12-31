@@ -26,7 +26,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -50,6 +49,7 @@ import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.testing.Logs;
 
 @VeridgerKind("UNIT")
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
@@ -191,7 +191,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         OAuthBearerEntryPoint entryPoint = server(oauthProperties(true), mock(OAuthTokenPolicyService.class),
                 Clock.systemUTC(), runtimeState(OAuthOperationalState.ON)).getBean(OAuthBearerEntryPoint.class);
 
-        Logger logger = (Logger) LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
+        Logger logger = Logs.logger(OAuthBearerEntryPoint.class);
         Level previousLevel = logger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();

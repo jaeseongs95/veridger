@@ -8,7 +8,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.LoggerFactory;
+import org.veridger.testing.Logs;
 
 /** The lines that a class logs at INFO and above while this is open; closing it gives the logger its level back. */
 public final class LogCapture implements AutoCloseable {
@@ -18,7 +18,7 @@ public final class LogCapture implements AutoCloseable {
     private final ListAppender<ILoggingEvent> events = new ListAppender<>();
 
     private LogCapture(Class<?> logged) {
-        logger = (Logger) LoggerFactory.getLogger(logged);
+        logger = Logs.logger(logged);
         previous = logger.getLevel();
         events.start();
         logger.addAppender(events);

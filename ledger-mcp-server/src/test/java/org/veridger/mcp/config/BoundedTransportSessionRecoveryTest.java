@@ -48,7 +48,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -74,6 +73,7 @@ import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.TestMcpProperties;
+import org.veridger.testing.Logs;
 import org.veridger.testing.Waits;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
@@ -625,7 +625,7 @@ class BoundedTransportSessionRecoveryTest {
         transport.setSessionFactory(factory);
         fixture.liveFamilies(transport, "fam-live"::equals);
 
-        Logger transportLogger = (Logger) LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
+        Logger transportLogger = Logs.logger(BoundedStreamableServerTransportProvider.class);
         Level previousLevel = transportLogger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();

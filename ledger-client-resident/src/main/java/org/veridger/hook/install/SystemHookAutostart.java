@@ -56,8 +56,9 @@ public final class SystemHookAutostart implements HookAutostart {
     private final CommandRunner runner;
 
     /** Probes the given directories for scheduler executables and executes commands via {@link ProcessBuilder}. */
-    public static SystemHookAutostart create(List<Path> searchDirectories) {
-        return new SystemHookAutostart(directoryLocator(searchDirectories), new ProcessCommandRunner());
+    public static SystemHookAutostart create(List<Path> searchDirectories, ThreadFactory readers) {
+        return new SystemHookAutostart(directoryLocator(searchDirectories),
+                new ProcessCommandRunner(RunResources.of(readers)));
     }
 
     /** Probes with {@code locator} for a scheduler executable, whose commands {@code runner} executes. */
@@ -239,20 +240,20 @@ public final class SystemHookAutostart implements HookAutostart {
     }
 
     /** Runs a command through this boundary with optional UTF-8 standard input and bounded combined output. */
-    public static CommandOutput runCommand(List<String> command, Duration timeout, @Nullable String stdinText)
-            throws IOException, InterruptedException {
+    public static CommandOutput runCommand(List<String> command, Duration timeout, @Nullable String stdinText,
+            ThreadFactory readers) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.run(command, timeout, stdinText);
+        return ProcessCommandRunner.runCombined(command, timeout, stdinText, RunResources.of(readers));
     }
 
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
     public static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson,
-            Duration timeout) throws IOException, InterruptedException {
-        return runSmokeCommand(command, eventJson, timeout, RunResources.OF_THE_PROGRAM);
+            Duration timeout, ThreadFactory readers) throws IOException, InterruptedException {
+        return runSmokeCommand(command, eventJson, timeout, RunResources.of(readers));
     }
 
-    /** As {@link #runSmokeCommand(List, String, Duration)}, with what the run takes of this program. */
+    /** As {@link #runSmokeCommand(List, String, Duration, ThreadFactory)}, with what the run takes of this program. */
     static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson, Duration timeout,
             RunResources resources) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
@@ -264,8 +265,10 @@ public final class SystemHookAutostart implements HookAutostart {
     /** What a run of a command takes of this program: the folder that holds its input, and the threads that read its outputs. */
     record RunResources(InputFolder inputFolder, ThreadFactory readers) {
 
-        static final RunResources OF_THE_PROGRAM = new RunResources(() -> PrivateTemp.directory("veridger-hook-"),
-                Thread.ofPlatform().daemon().factory());
+        /** The private temporary folder of the program, with the threads of the program. */
+        static RunResources of(ThreadFactory readers) {
+            return new RunResources(() -> PrivateTemp.directory("veridger-hook-"), readers);
+        }
     }
 
     /** Makes the private folder of one input. */
@@ -276,15 +279,21 @@ public final class SystemHookAutostart implements HookAutostart {
 
     private static final class ProcessCommandRunner implements CommandRunner {
 
-        @Override
-        public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
-            return run(command, timeout, null);
+        private final RunResources resources;
+
+        private ProcessCommandRunner(RunResources resources) {
+            this.resources = resources;
         }
 
-        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
-                throws IOException, InterruptedException {
+        @Override
+        public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
+            return runCombined(command, timeout, null, resources);
+        }
+
+        static CommandOutput runCombined(List<String> command, Duration timeout, @Nullable String stdinText,
+                RunResources resources) throws IOException, InterruptedException {
             Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText,
-                    RunResources.OF_THE_PROGRAM);
+                    resources);
             return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 

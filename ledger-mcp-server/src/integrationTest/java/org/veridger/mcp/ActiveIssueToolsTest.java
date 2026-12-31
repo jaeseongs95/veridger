@@ -32,7 +32,7 @@ class ActiveIssueToolsTest {
 
     private static final String MILESTONE = "Started Work";
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWW01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10778")
     @Test
     @DisplayName("ledger_batch starts an OPEN issue: ledger_issues gives it for ACTIVE and not for OPEN, the statistics and the "
             + "milestone count it as open, and its deliverable resolves it")

@@ -214,7 +214,7 @@ final class InstallWorkflow {
 
     private void requireHealthy(InstallPlan plan) throws InterruptedException {
         try {
-            steps.verifyHealth(plan);
+            steps.verifyHealth(plan, platform.keptOffServices(plan));
         } catch (IOException unhealthy) {
             throw new FailureException(ServerErrorCode.INSTALL_SERVICES_UNHEALTHY, unhealthy, describe(unhealthy),
                     serviceLogs(plan));

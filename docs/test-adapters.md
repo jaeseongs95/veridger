@@ -209,7 +209,7 @@ Two Groovy scripts in `adapters/gradle/` connect the adapter:
 
 Neither script adds a task. Both work on the test tasks of the build, also the ones that are registered late, and with the configuration cache and isolated projects. They put the adapter on the runtime class path of every source set but `main`, so a test task has it when it takes its class path from a source set; a task that does not is warned about. The annotations must also be there when the tests are compiled, so add the adapter to the test dependencies of the build: `testImplementation("org.veridger:ledger-test-adapter:18.2.0")`, or `testImplementation(files("path/to/ledger-test-adapter.jar"))` with the file of a release.
 
-A test task with the adapter always runs: it is never up to date and never taken from the build cache, so the results come from a run of now. Each JVM of the task writes its own files to `<build folder>/veridger/parts/<task>`, and the task empties that folder before it runs.
+A test task with the adapter always runs: it is never up to date and never taken from the build cache, so the results come from a run of now. Each JVM of the task writes its own files to `<build folder>/veridger/parts/<task>`, and the task empties that folder before it runs. A build locks `<build folder>/veridger/parts.lock` from before a task empties its parts folder until the last task that uses it ends, so another build of the same project fails with an error instead of mixing the results; run `tests-join` after the build has ended.
 
 [Step 3](#3-run-the-tests-with-the-adapter) shows a run. To write the manifest without running the tests (JUnit Platform 1.10 or later), run the test tasks with `-Pveridger.discover=true` and join the manifest alone:
 

@@ -33,6 +33,9 @@ dependencies {
     api(libs.archunit)
     api("org.junit.jupiter:junit-jupiter-api")
     api("org.assertj:assertj-core")
+    // Logs: only the tests of a module that logs use it, and each of those has the logging of its module
+    compileOnly(platform(libs.spring.boot.bom))
+    compileOnly("ch.qos.logback:logback-classic")
     // ChildProcesses ends the processes of a test the way the product ends its own (ledger-files, JDK only).
     implementation(project(":ledger-files"))
     // @VeridgerCase: the marker of the product's own test adapter that keeps a rewritten test linked to its ledger test case

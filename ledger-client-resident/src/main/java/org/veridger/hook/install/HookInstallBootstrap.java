@@ -3,16 +3,15 @@
 package org.veridger.hook.install;
 
 import java.io.File;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ThreadFactory;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -27,7 +26,6 @@ import org.veridger.files.PathGuards;
 @Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HookInstallBootstrap {
-    private static final Duration RESIDENT_CONTROL_TIMEOUT = Duration.ofSeconds(60);
     private static final List<String> POSIX_SEARCH_DIRS = List.of("/usr/bin", "/bin", "/usr/local/bin");
     private static final List<String> USER_HOME_KEYS = List.of("HOME", "USERPROFILE", "user.home");
     private static final Pattern PATH_SPLIT = Pattern.compile(Pattern.quote(File.pathSeparator));
@@ -39,12 +37,6 @@ public final class HookInstallBootstrap {
      */
     public record InstallFolders(Path homeDir, Path dataDir, Path configDir, Path defaultCliBin, Path javaExecutable,
             boolean windowsShells, List<Path> pathEntries, List<Path> schedulerDirs) {
-    }
-
-    /** What the installer takes from the environment of the user, with the boundaries it works through. */
-    public static HookInstallEnvironment buildEnvironment(Map<String, String> hostValues) {
-        InstallFolders folders = folders(hostValues);
-        return environment(folders, autostart(folders), residentControl());
     }
 
     /** The folders that {@code hostValues} name. */
@@ -87,18 +79,13 @@ public final class HookInstallBootstrap {
     }
 
     /** The autostart of this system, whose scheduler programs are looked for in the folders of the installation. */
-    public static HookAutostart autostart(InstallFolders folders) {
-        return SystemHookAutostart.create(folders.schedulerDirs());
-    }
-
-    /** Stops and starts the resident program by running its jar. */
-    public static HookInstallEnvironment.ResidentControl residentControl() {
-        return new ResidentRunner();
+    public static HookAutostart autostart(InstallFolders folders, ThreadFactory readers) {
+        return SystemHookAutostart.create(folders.schedulerDirs(), readers);
     }
 
     /** The environment of the installer over the folders and the collaborators that the container made. */
     public static HookInstallEnvironment environment(InstallFolders folders, HookAutostart autostart,
-            HookInstallEnvironment.ResidentControl residentControl) {
+            HookInstallEnvironment.ResidentControl residentControl, ThreadFactory readers) {
         boolean windows = folders.windowsShells();
         return new HookInstallEnvironment(
                 folders.homeDir(),
@@ -112,28 +99,7 @@ public final class HookInstallBootstrap {
                 folders.pathEntries(),
                 autostart,
                 residentControl,
-                (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout));
-    }
-
-    private static final class ResidentRunner implements HookInstallEnvironment.ResidentControl {
-
-        @Override
-        public int stop(Path javaExecutable, Path hookJar) throws IOException, InterruptedException {
-            List<String> command = List.of(javaExecutable.toString(), "-jar", hookJar.toString(), "stop");
-            return SystemHookAutostart.runCommand(command, RESIDENT_CONTROL_TIMEOUT, null).exitCode();
-        }
-
-        @Override
-        public int start(Path javaExecutable, List<String> jvmFlags, Path hookJar)
-                throws IOException, InterruptedException {
-            List<String> command = new ArrayList<>();
-            command.add(javaExecutable.toString());
-            command.addAll(jvmFlags);
-            command.add("-jar");
-            command.add(hookJar.toString());
-            command.add("start");
-            return SystemHookAutostart.runCommand(command, RESIDENT_CONTROL_TIMEOUT, null).exitCode();
-        }
+                (_, call, eventJson, timeout) -> SystemHookAutostart.runSmokeCommand(call, eventJson, timeout, readers));
     }
 
     private static Path resolveJavaExecutable(String javaHome) {
