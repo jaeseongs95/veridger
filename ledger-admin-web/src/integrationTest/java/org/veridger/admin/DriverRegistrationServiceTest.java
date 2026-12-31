@@ -36,6 +36,7 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.Bean;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.setup.DriverRegistrationService;
 import org.veridger.testing.DirectoryLinks;
@@ -120,8 +121,18 @@ class DriverRegistrationServiceTest {
                 .withBean(Clock.class, () -> CLOCK)
                 .withBean(LedgerAdminProperties.class, () -> adminProperties(registrationFile, driverDirectory))
                 .withBean(DriverLoader.class)
-                .withBean(DriverRegistrar.class, () -> new DriverRegistrar(new DriverLoader(), url, driverDirectory))
+                .withUserConfiguration(Registrar.class)
                 .withBean(DriverRegistrationService.class);
+    }
+
+    /** The driver checks on the URL and the driver folder of the settings, as the configuration of the application makes them. */
+    @Configuration(proxyBeanMethods = false)
+    static class Registrar {
+
+        @Bean
+        DriverRegistrar driverRegistrar(DriverLoader loader, LedgerJdbcProperties jdbc, LedgerAdminProperties admin) {
+            return new DriverRegistrar(loader, jdbc.url(), admin.driverDirectory());
+        }
     }
 
     private static void withService(Path registrationFile, Path driverDirectory, String url, Body body) {
