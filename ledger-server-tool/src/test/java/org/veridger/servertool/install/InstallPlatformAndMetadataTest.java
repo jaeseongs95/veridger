@@ -969,7 +969,7 @@ class InstallPlatformAndMetadataTest {
                 Files.createDirectories(tempDir.resolve("root")), false, true));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8809")
     @Test
     @DisplayName("Windows: both services are disabled by sc.exe and released to their start type; Linux runs no tool, as its stop "
             + "takes a restart that is due back")

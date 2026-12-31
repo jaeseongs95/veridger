@@ -42,7 +42,7 @@ class ServiceStartHoldTest {
                 + services.get(service) + "\r\n        ERROR_CONTROL      : 1   NORMAL\r\n", "", false);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8806")
     @Test
     @DisplayName("held services are disabled and released to the start type that each had; one that is not installed is left out")
     void theStartTypeOfEachServiceComesBack() throws Exception {
@@ -61,7 +61,7 @@ class ServiceStartHoldTest {
         assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START  (DELAYED)"), Map.entry("b", "3   DEMAND_START"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8807")
     @Test
     @DisplayName("a service that a run left disabled is released to start automatically")
     void aServiceThatWasLeftDisabledStartsAgain() throws Exception {
@@ -74,7 +74,7 @@ class ServiceStartHoldTest {
         assertThat(services).containsOnly(Map.entry("a", "2   AUTO_START"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8808")
     @Test
     @DisplayName("a service that cannot be released is named, and the others are released all the same")
     void oneRefusalDoesNotKeepTheOthersHeld() throws Exception {

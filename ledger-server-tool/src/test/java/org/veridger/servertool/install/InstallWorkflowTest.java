@@ -390,7 +390,7 @@ class InstallWorkflowTest {
                 .contains("install again with the same options").contains("restore the backup");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8804")
     @Test
     @DisplayName("the services are kept from starting before each stop, also the one that takes new services back, and get their "
             + "start type again after the previous ones are restored")
@@ -408,7 +408,7 @@ class InstallWorkflowTest {
                         "holdServices", "stopServices", "restoreServices:[veridger]", "releaseServices");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8805")
     @Test
     @DisplayName("a run that is interrupted gives the services their start type again, and a start type that cannot be put back "
             + "is told")
