@@ -1,22 +1,64 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The rules of use that hold on every screen. The screens are the ones of the page registry (src/pages), each opened with the
-// samples of its data, so that a new page is looked at without being named here.
+// samples of its data, so that a new page is looked at without being named here. A device is walked through in a test file of its
+// own (ux-rules.<device>.test.tsx), so that the walks run at the same time.
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
 import { openPage, type Opened, type PageData, sample } from "./page";
 
-veridgerKind("UNIT");
-
 /** Every screen is opened many times on each device. */
 const LONG = 1_800_000;
-const DEVICES = ["phone", "tablet", "desktop"] as const;
 
 const fileName = (path: string, ending: string) => path.slice(path.lastIndexOf("/") + 1, -ending.length);
 const REGISTERED = [...new Set(Object.keys(import.meta.glob("../src/pages/{phone,tablet,desktop,shared}/*.tsx")).map((path) => fileName(path, ".tsx")))];
 const SAMPLES = Object.keys(import.meta.glob("./pages/*.json")).map((path) => fileName(path, ".json"));
+
+/**
+ * A screen or an open dialog that the walk stands on, from where it goes into one action after another. Its page stays open
+ * between them: it is drawn again only when closing what an action opened does not leave the screen as it was.
+ */
+interface Place {
+  /** The actions that led here from the screen. */
+  chain: Trigger[];
+  opened: Opened | null;
+  mark: string;
+}
+
+/** The page that is on the screen; opening another one takes it away. */
+let standing: Opened | null = null;
+async function draw(...what: Parameters<typeof openPage>): Promise<Opened> {
+  standing = await openPage(...what);
+  return standing;
+}
+
+/** What a person could tell two states of the screen apart by: the elements, what is typed or chosen, and what the browser keeps. */
+function sight(): string {
+  const fields = [...document.querySelectorAll<HTMLInputElement>("input, textarea, select")].map((field) => `${field.value}:${field.checked}`);
+  return JSON.stringify([document.body.innerHTML, fields, { ...localStorage }, location.href]);
+}
+
+/** The page at the place: the one that is open when what was opened from there closes again, and otherwise a new one. */
+async function standAt(place: Place, page: PageData, device: Device): Promise<Opened> {
+  if (place.opened && place.opened === standing) {
+    // a question first, then the dialog under it
+    for (let step = 0; step < 4 && sight() !== place.mark; step += 1) {
+      const discard = screen.queryByRole("button", { name: t("modal.dirtyDiscard") });
+      // with nothing left to close, the page is still putting itself back: what was behind a dialog is inert a little longer
+      if (discard) await place.opened.user.click(discard);
+      else if (dialogs().length > 0 || screen.queryByRole("menu")) await place.opened.user.keyboard("{Escape}");
+      await frames();
+    }
+    if (sight() === place.mark) return place.opened;
+  }
+  const opened = await draw(page, { device });
+  for (const step of place.chain) await press(opened.user, `${page.component} (${device})`, step);
+  place.opened = opened;
+  place.mark = sight();
+  return opened;
+}
 
 interface Screen {
   name: string;
@@ -52,6 +94,14 @@ function headControls(selector: string): HTMLElement[] {
 }
 /** What can be pressed where the reader is: in the open dialog, or on the page with the actions of its head. */
 const controls = <T extends HTMLElement>(selector: string): T[] => [...(headControls(selector) as T[]), ...shown<T>(main(), selector)];
+/**
+ * jsdom gives a frame every 16 ms, and a walk waits for thousands of them. Here a frame is the next timer: what asked for one
+ * still runs in the order in which it asked.
+ */
+function quickFrames() {
+  window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 0);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+}
 const frames = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
 async function choosePart(user: Opened["user"], words: string): Promise<boolean> {
@@ -317,7 +367,7 @@ async function leavesPage(one: PageData, device: Device, where: string, path: st
   const ways = (form: HTMLElement) => [...within(form).queryAllByRole("button", { name: t("common.cancel") }), ...within(form).queryAllByRole("link", { name: t("common.cancel") })];
   const count = forms().filter((form) => ways(form).length > 0).length;
   for (let index = 0; index < count; index += 1) {
-    const { user } = await openPage(one, { device });
+    const { user } = await draw(one, { device });
     for (const part of path) await choosePart(user, part);
     const form = forms().filter((candidate) => ways(candidate).length > 0)[index]!;
     looked.pageForms += 1;
@@ -343,11 +393,10 @@ async function leavesRevealed(user: Opened["user"], where: string, looked: Looke
 /** A milestone that is taken from a record is linked again with one choice of the same dialog. */
 const undoneInPlace = (name: string) => name.startsWith(t("milestones.unlinkNamed", "").trim()) && dialogs().length > 0;
 
-async function follow(one: Screen, device: Device, page: PageData, chain: Trigger[], looked: Looked) {
+async function follow(one: Screen, device: Device, page: PageData, place: Place, trigger: Trigger, looked: Looked) {
+  const chain = [...place.chain, trigger];
   const where = `${one.name} (${device}) ${chain.map((step) => `"${step.name}"`).join(" > ")}`;
-  const opened = await openPage(page, { device });
-  for (const step of chain.slice(0, -1)) await press(opened.user, where, step);
-  const trigger = chain.at(-1)!;
+  const opened = await standAt(place, page, device);
   const before = dialogs();
   const waysBefore = cancels().length;
   const sent = opened.sent.length;
@@ -376,24 +425,21 @@ async function follow(one: Screen, device: Device, page: PageData, chain: Trigge
   // what destroys something is asked about by its own dialog, whose reason is typed input as well; a dialog that another action
   // opens has actions of its own, which are followed once more
   if (!trigger.destroys && chain.length < 3 && dialogs().length > 0) {
+    // the dialog as the action opened it, which its actions start from
+    const here: Place = { chain, opened, mark: sight() };
     const inner = await triggers(
       opened.user,
       (words) => looked.destroyed.push(`${where}: ${words}`),
       () => searches(opened.user, where, one.name, looked),
     );
-    await leavesDialogOf(one, device, page, chain, where, looked);
-    for (const next of inner) await follow(one, device, page, [...chain, next], looked);
+    for (const next of inner) await follow(one, device, page, here, next, looked);
+    // last, as it types into the forms of the dialog
+    const { user } = await standAt(here, page, device);
+    await eachPart(user, () => leavesDialog(user, `${one.name} (${device})`, looked));
     return;
   }
   if (dialogs().length === 0) await leavesRevealed(opened.user, where, looked);
   else await leavesDialog(opened.user, where, looked);
-}
-
-/** The form of the dialog is looked at on a fresh screen: walking through its parts has moved it. */
-async function leavesDialogOf(one: Screen, device: Device, page: PageData, chain: Trigger[], where: string, looked: Looked) {
-  const { user } = await openPage(page, { device });
-  for (const step of chain) await press(user, `${one.name} (${device})`, step);
-  await eachPart(user, () => leavesDialog(user, where, looked));
 }
 
 const walks = new Map<Device, Promise<Looked>>();
@@ -408,48 +454,26 @@ function walk(device: Device): Promise<Looked> {
       const page = filled(one);
       const where = `${one.name} (${device})`;
       const paths: string[][] = [];
-      await eachPart((await openPage(page, { device })).user, (path) => void paths.push(path));
+      await eachPart((await draw(page, { device })).user, (path) => void paths.push(path));
       const found = await triggers(
-        (await openPage(page, { device })).user,
+        (await draw(page, { device })).user,
         (words) => looked.destroyed.push(`${where}: ${words}`),
         async () => {},
       );
       for (const path of paths) {
-        const opened = await openPage(page, { device });
+        const opened = await draw(page, { device });
         for (const part of path) await choosePart(opened.user, part);
         await searches(opened.user, where, one.name, looked);
         await leavesPage(page, device, where, path, looked);
       }
-      for (const trigger of found) await follow(one, device, page, [trigger], looked);
+      const root: Place = { chain: [], opened: null, mark: "" };
+      for (const trigger of found) await follow(one, device, page, root, trigger, looked);
     }
     return looked;
   })();
   walks.set(device, walked);
   return walked;
 }
-
-test.each(DEVICES)(
-  "on every screen of a %s a control that destroys something asks first: pressing it opens a question and writes nothing",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8684", async (device: Device) => {
-    const looked = await walk(device);
-    expect([...looked.destroying]).toEqual(
-      expect.arrayContaining(["sessions", "passkeys", "grants", "grants-session", "oauth-connections", "oauth-clients", "oauth-ci", "project-ci", "rules", "rule-set", "ms-issues", "verification", "codes"]),
-    );
-    expect(looked.destroyed).toEqual([]);
-  }),
-  LONG,
-);
-
-test.each(DEVICES)(
-  "on every screen of a %s leaving a form with typed input asks first: a dialog closed with Escape or Cancel, and a form of a page that is cancelled",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8686", async (device: Device) => {
-    const looked = await walk(device);
-    expect(looked.dialogForms).toBeGreaterThan(0);
-    expect(looked.pageForms).toBeGreaterThan(0);
-    expect(looked.left).toEqual([]);
-  }),
-  LONG,
-);
 
 /** What says where the reader is and not what narrows the list. */
 const PLACES = new Set(["project", "cursor", "back", "limit", "ccursor", "cback", "href", "tab", "normalizedTab", "auditAfter", "session", "selected", "show", "since", "from", "milestoneId", "view", "scope"]);
@@ -500,77 +524,11 @@ function filteredOut(page: PageData, parameters: string[]): PageData {
   return { ...page, props: { ...props, hasFilters: true, narrowed: true, matchingCount: 0, familyMatching: 0 } };
 }
 
-test.each(DEVICES)(
-  "on every screen of a %s a filtered list that is empty says so and offers to reset the filters, whether the server or the browser filters it",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8685", async (device: Device) => {
-    const wrong: string[] = [];
-    const server = new Set<string>();
-    for (const one of await screens()) {
-      if (!serverFiltered(one.page)) continue;
-      const { user } = await openPage(filteredOut(one.page, await textParameters(one.page)), { device });
-      await eachPart(user, () => {
-        // the filters say that they narrow by offering the way back: a part without it has no filter that is set
-        if (resetsIn(main()).length === 0) return;
-        server.add(one.name);
-        const empties = shown<HTMLElement>(main(), "[data-empty]");
-        if (empties.length === 0) wrong.push(`${one.name} (${device}): the narrowed list is empty without an empty state`);
-        if (empties.some((empty) => resetsIn(empty).length === 0)) wrong.push(`${one.name} (${device}): the filtered empty list offers no reset`);
-      });
-    }
-    const looked = await walk(device);
-    expect([...server]).toEqual(
-      expect.arrayContaining(["issues", "tasks", "specs", "adrs", "verifications", "reviews", "deliverables", "history", "tests", "test-run", "grants", "oauth-audit", "oauth-connections", "ms-issues", "ms-specs", "ms-tasks", "ms-cases", "ms-runs", "rules"]),
-    );
-    expect([...looked.searched]).toEqual(expect.arrayContaining(["codes", "projects", "milestones", "grants", "grants-session", ...Object.keys(LONG_LISTS)]));
-    expect([...wrong, ...looked.narrowed]).toEqual([]);
-  }),
-  LONG,
-);
-
 /** Tabs that choose a kind of record inside what the screen measures: the menu item of the same name leads to all records. */
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A name, with or without a count after it. */
 const named = (name: string) => new RegExp(`^${escaped(name)}(\\s*[\\d,.]+.*)?$`);
 const pathOf = (link: Element) => new URL(link.getAttribute("href")!, "http://console.test").pathname;
-
-test.each(DEVICES)(
-  "on no screen of a %s a tab and an item of the menu with the same name are two ways to the same thing, in both languages",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8687", async (device: Device) => {
-    const wrong: string[] = [];
-    const bare = new Set<string>();
-    let compared = 0;
-    for (const locale of ["en", "ko"] as const) {
-      for (const one of await screens()) {
-        // the menu of a desktop stands open and names every place; the other devices lead to the same ones
-        await openPage(one.page, { app: { locale } });
-        const menu = screen.queryByRole("navigation", { name: t("nav.label") });
-        if (!menu) {
-          bare.add(one.page.component);
-          continue;
-        }
-        const items = within(menu)
-          .getAllByRole("link")
-          .map((link) => ({ name: (link.textContent ?? "").replace(/[\d,]+$/, "").trim(), path: pathOf(link) }))
-          .filter((item) => item.name !== "");
-        const { user } = await openPage(one.page, { device, app: { locale } });
-        await eachPart(user, () => {
-          // a tab that shows a part of this screen in place leads nowhere; a tab that is a link is a second way when it leads where
-          // the menu item of its name leads. The place of the screen above its title leads back up and is no tab.
-          for (const tab of shown(main(), "nav a[href], a[role=tab][href]").filter((one) => !one.closest(`nav[aria-label="${t("nav.location")}"]`))) {
-            compared += 1;
-            const item = items.find((entry) => named(entry.name).test((tab.textContent ?? "").trim()));
-            if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${device}, ${locale}): the tab "${tab.textContent}" leads where the menu item does`);
-          }
-        });
-      }
-    }
-    // only the pages before the console have no menu
-    expect([...bare].sort()).toEqual(["login", "oauth-consent", "oauth-entry", "oauth-ready"]);
-    expect(compared).toBeGreaterThan(0);
-    expect(wrong).toEqual([]);
-  }),
-  LONG,
-);
 
 /** The words that are seen: without what is hidden from the eye and what is a mere sign. */
 function seen(element: Element): string {
@@ -589,12 +547,103 @@ function told(element: Element): string {
   return [by, element.getAttribute("aria-label"), hidden, element.getAttribute("title")].join(" ").trim();
 }
 
-test(
-  "on every screen a button or link that shows only a sign has a name for a screen reader",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8688", async () => {
-    const wrong: string[] = [];
-    let signs = 0;
-    for (const device of DEVICES) {
+/** The rules of use on every screen of one device. */
+export function rulesOfUse(device: Device) {
+  quickFrames();
+  test.each([device])(
+    "on every screen of a %s a control that destroys something asks first: pressing it opens a question and writes nothing",
+    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8684", async (device: Device) => {
+      const looked = await walk(device);
+      expect([...looked.destroying]).toEqual(
+        expect.arrayContaining(["sessions", "passkeys", "grants", "grants-session", "oauth-connections", "oauth-clients", "oauth-ci", "project-ci", "rules", "rule-set", "ms-issues", "verification", "codes"]),
+      );
+      expect(looked.destroyed).toEqual([]);
+    }),
+    LONG,
+  );
+
+  test.each([device])(
+    "on every screen of a %s leaving a form with typed input asks first: a dialog closed with Escape or Cancel, and a form of a page that is cancelled",
+    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8686", async (device: Device) => {
+      const looked = await walk(device);
+      expect(looked.dialogForms).toBeGreaterThan(0);
+      expect(looked.pageForms).toBeGreaterThan(0);
+      expect(looked.left).toEqual([]);
+    }),
+    LONG,
+  );
+
+  test.each([device])(
+    "on every screen of a %s a filtered list that is empty says so and offers to reset the filters, whether the server or the browser filters it",
+    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8685", async (device: Device) => {
+      const wrong: string[] = [];
+      const server = new Set<string>();
+      for (const one of await screens()) {
+        if (!serverFiltered(one.page)) continue;
+        const { user } = await openPage(filteredOut(one.page, await textParameters(one.page)), { device });
+        await eachPart(user, () => {
+          // the filters say that they narrow by offering the way back: a part without it has no filter that is set
+          if (resetsIn(main()).length === 0) return;
+          server.add(one.name);
+          const empties = shown<HTMLElement>(main(), "[data-empty]");
+          if (empties.length === 0) wrong.push(`${one.name} (${device}): the narrowed list is empty without an empty state`);
+          if (empties.some((empty) => resetsIn(empty).length === 0)) wrong.push(`${one.name} (${device}): the filtered empty list offers no reset`);
+        });
+      }
+      const looked = await walk(device);
+      expect([...server]).toEqual(
+        expect.arrayContaining(["issues", "tasks", "specs", "adrs", "verifications", "reviews", "deliverables", "history", "tests", "test-run", "grants", "oauth-audit", "oauth-connections", "ms-issues", "ms-specs", "ms-tasks", "ms-cases", "ms-runs", "rules"]),
+      );
+      expect([...looked.searched]).toEqual(expect.arrayContaining(["codes", "projects", "milestones", "grants", "grants-session", ...Object.keys(LONG_LISTS)]));
+      expect([...wrong, ...looked.narrowed]).toEqual([]);
+    }),
+    LONG,
+  );
+
+  test.each([device])(
+    "on no screen of a %s a tab and an item of the menu with the same name are two ways to the same thing, in both languages",
+    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8687", async (device: Device) => {
+      const wrong: string[] = [];
+      const bare = new Set<string>();
+      let compared = 0;
+      for (const locale of ["en", "ko"] as const) {
+        for (const one of await screens()) {
+          // the menu of a desktop stands open and names every place; the other devices lead to the same ones
+          await openPage(one.page, { app: { locale } });
+          const menu = screen.queryByRole("navigation", { name: t("nav.label") });
+          if (!menu) {
+            bare.add(one.page.component);
+            continue;
+          }
+          const items = within(menu)
+            .getAllByRole("link")
+            .map((link) => ({ name: (link.textContent ?? "").replace(/[\d,]+$/, "").trim(), path: pathOf(link) }))
+            .filter((item) => item.name !== "");
+          const { user } = await openPage(one.page, { device, app: { locale } });
+          await eachPart(user, () => {
+            // a tab that shows a part of this screen in place leads nowhere; a tab that is a link is a second way when it leads where
+            // the menu item of its name leads. The place of the screen above its title leads back up and is no tab.
+            for (const tab of shown(main(), "nav a[href], a[role=tab][href]").filter((one) => !one.closest(`nav[aria-label="${t("nav.location")}"]`))) {
+              compared += 1;
+              const item = items.find((entry) => named(entry.name).test((tab.textContent ?? "").trim()));
+              if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${device}, ${locale}): the tab "${tab.textContent}" leads where the menu item does`);
+            }
+          });
+        }
+      }
+      // only the pages before the console have no menu
+      expect([...bare].sort()).toEqual(["login", "oauth-consent", "oauth-entry", "oauth-ready"]);
+      expect(compared).toBeGreaterThan(0);
+      expect(wrong).toEqual([]);
+    }),
+    LONG,
+  );
+
+  test(
+    "on every screen a button or link that shows only a sign has a name for a screen reader",
+    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8688", async () => {
+      const wrong: string[] = [];
+      let signs = 0;
       for (const one of await screens()) {
         const { user } = await openPage(one.page, { device });
         await eachPart(user, () => {
@@ -606,9 +655,9 @@ test(
           }
         });
       }
-    }
-    expect(signs).toBeGreaterThan(0);
-    expect(wrong).toEqual([]);
-  }),
-  LONG,
-);
+      expect(signs).toBeGreaterThan(0);
+      expect(wrong).toEqual([]);
+    }),
+    LONG,
+  );
+}
