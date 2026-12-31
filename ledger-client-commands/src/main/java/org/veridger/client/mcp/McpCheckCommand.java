@@ -23,15 +23,15 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
 import org.springframework.context.annotation.Bean;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -68,7 +68,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class McpCheckCommand implements Command {
+public class McpCheckCommand implements LedgerCommand {
 
     static final String URL = "url";
     public static final String OAUTH = "oauth";
@@ -103,12 +103,13 @@ public class McpCheckCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        URI uri = endpoint(CliOptions.value(arguments, URL).orElseGet(this::defaultUrl));
-        String token = CliOptions.flag(arguments, OAUTH) ? tokens.login(call, uri) : storedToken(call, uri);
+        URI uri = endpoint(CliOptions.value(context, URL).orElseGet(this::defaultUrl));
+        String token = CliOptions.flag(context, OAUTH) ? tokens.login(call, uri) : storedToken(call, uri);
         String shown = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri);
         McpToolNamespace namespace;
         try (McpSyncClient client = openClient(uri, token, TIMEOUT, call)) {

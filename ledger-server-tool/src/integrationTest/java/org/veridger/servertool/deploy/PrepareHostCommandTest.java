@@ -39,6 +39,7 @@ import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
+import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
@@ -275,6 +276,7 @@ class PrepareHostCommandTest {
         return Stream.of(
                 Arguments.of("a bad name", new String[] { "--name=Bad_Name" }, ServerErrorCode.INVALID_DEPLOY_VALUE),
                 Arguments.of("--winsw on Linux", new String[] { "--winsw=/x/WinSW.exe" }, ErrorCode.INVALID_OPTION_VALUE),
+                Arguments.of("--regrant on Linux", new String[] { "--regrant" }, ServerErrorCode.INVALID_DEPLOY_VALUE),
                 Arguments.of("a service user that does not exist", new String[] { "--name=no-such-user-x1" }, ServerErrorCode.HOST_FAILED));
     }
 
@@ -345,7 +347,7 @@ class PrepareHostCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9189")
     @Test
     @RequiresNonPosixFileSystem
-    @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators, LocalService only lists it, its folders are closed and give the service account LocalService its access, the two secret folders are the installing user's with read for LocalService, the jars, the two WinSW executables and the driver are copied, the files are rendered")
+    @DisplayName("INS-044 (changed by PCS-034) Windows (in an elevated prompt): the home is closed to every account but SYSTEM and Administrators, LocalService only lists it, its folders are closed and give the service account LocalService its access, the secret directory and the folder of the attachment keys are the installing user's with read for LocalService, the folders of the three uses in it also let SYSTEM read, the jars, the two WinSW executables and the driver are copied, the files are rendered")
     void ins044_prepareWindows(Cli cli) throws IOException {
         assumeTrue(elevated(), "this needs an elevated prompt: only an administrator may close a folder to everybody else");
         FileSystem fileSystem = FileSystems.getDefault();
@@ -371,11 +373,19 @@ class PrepareHostCommandTest {
             List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
             assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).containsExactlyInAnyOrder(system, administrators, service);
         }
-        for (Path folder : List.of(home.resolve("etc/secrets"), home.resolve("etc/secrets/common"), home.resolve("etc/secrets/admin"),
-                home.resolve("etc/secrets/mcp"), home.resolve("attachment-keys"))) {
+        UserPrincipal installer = ProcessAccount.principal(fileSystem);
+        for (Path folder : List.of(home.resolve("etc/secrets"), home.resolve("attachment-keys"))) {
             List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
-            assertThat(acl).as("the installing user and the service account only: %s", folder).hasSize(2);
-            assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).contains(service).doesNotContain(system, administrators);
+            assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).containsExactlyInAnyOrder(installer, service);
+        }
+        // the host updater, which runs as SYSTEM, reads what the services import
+        for (Path folder : List.of(home.resolve("etc/secrets/common"), home.resolve("etc/secrets/admin"),
+                home.resolve("etc/secrets/mcp"))) {
+            List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
+            assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString())
+                    .containsExactlyInAnyOrder(installer, service, system);
+            assertThat(acl).as(folder.toString()).filteredOn(entry -> entry.principal().equals(system)).singleElement()
+                    .satisfies(entry -> assertThat(entry.permissions()).isEqualTo(ServicePrincipalAcl.READ_FOLDER));
         }
         assertThat(Files.readString(home.resolve("lib/veridger.exe"))).isEqualTo("content of WinSW.exe");
         assertThat(Files.readString(home.resolve("lib/veridger-admin.exe"))).isEqualTo("content of WinSW.exe");

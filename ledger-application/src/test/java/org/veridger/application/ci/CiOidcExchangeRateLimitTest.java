@@ -57,7 +57,8 @@ class CiOidcExchangeRateLimitTest {
     private final OidcJtiRepository jtis = mock(OidcJtiRepository.class);
     private final CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
     private final CiOidcExchangeService service = new CiOidcExchangeService(
-            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom());
+            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom(),
+            new ExchangeRateLimitConfiguration().exchangeRateLimiter(Clock.fixed(NOW, ZoneOffset.UTC)));
 
     private static OidcTrustPolicy policy(String id) {
         return new OidcTrustPolicy(id, "DEMO", "P", ISSUER, "aud", "repo:acme/*", List.of(), 0, 0, null, null,
@@ -185,7 +186,8 @@ class CiOidcExchangeRateLimitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7625")
     @Test
-    @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live window is reset")
+    @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live "
+            + "window is reset")
     void manyPoliciesDoNotResetALiveWindow() {
         OidcTrustPolicy busy = policy("tp_busy");
         AtomicReference<OidcTrustPolicy> current = new AtomicReference<>(busy);
@@ -262,7 +264,7 @@ class CiOidcExchangeRateLimitTest {
         try (var pool = Executors.newSingleThreadExecutor()) {
             Future<CiOidcExchangeService.ExchangeResult> first = pool.submit(() -> service.exchange("DEMO", "leaked", 900));
             try {
-                assertThat(storing.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(storing.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
                 for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
                     assertRefused("leaked", TrustCode.CI_OIDC_REJECTED);
                 }
@@ -282,16 +284,16 @@ class CiOidcExchangeRateLimitTest {
         ExchangeRateLimiter limiter = new ExchangeRateLimiter(held, 2, 2);
         Thread one = Thread.ofPlatform().daemon().start(() -> limiter.enter("tp_a", "one"));
         try {
-            assertThat(held.reading.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(held.reading.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
             Thread two = Thread.ofPlatform().daemon().start(() -> limiter.enter("tp_a", "two"));
-            Waits.untilOrFail("the second call waits for the first", Duration.ofSeconds(10),
+            Waits.untilOrFail("the second call waits for the first", Waits.STUCK,
                     () -> two.getState() == Thread.State.BLOCKED);
             held.release.countDown();
-            assertThat(two.join(Duration.ofSeconds(10))).isTrue();
+            assertThat(two.join(Waits.STUCK)).isTrue();
         } finally {
             held.release.countDown();
         }
-        assertThat(one.join(Duration.ofSeconds(10))).isTrue();
+        assertThat(one.join(Waits.STUCK)).isTrue();
         assertThatThrownBy(() -> limiter.enter("tp_a", "three")).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }

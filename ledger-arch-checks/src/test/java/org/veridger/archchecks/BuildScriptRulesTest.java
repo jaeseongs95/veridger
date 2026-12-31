@@ -29,7 +29,7 @@ class BuildScriptRulesTest {
             "\"(org\\.springframework(?:\\.[a-z0-9-]+)*|tools\\.jackson(?:\\.[a-z0-9-]+)*|org\\.postgresql|org\\.junit(?:\\.[a-z0-9-]+)*|org\\.assertj|org\\.awaitility):[a-zA-Z0-9._-]+:[^\"\\s]+\"");
     private static final List<String> BANNED_TOKENS = List.of(
             "org.flywaydb", "org.liquibase", "org.hibernate.orm", "info.picocli",
-            "org.springframework.shell");
+            "spring-shell-jline", "spring-shell-starter", "spring-shell-core-autoconfigure");
 
     /** A call that waits for the end of the evaluation: every task is registered as soon as what it belongs to is applied. */
     private static final Pattern DEFERRED = Pattern.compile("\\b(?:afterEvaluate|afterProject|projectsEvaluated)\\s*[({]");
@@ -160,7 +160,6 @@ class BuildScriptRulesTest {
         scripts.add(root.resolve("build.gradle.kts"));
         scripts.add(root.resolve("adapters/gradle/veridger-init.gradle"));
         scripts.add(root.resolve("adapters/gradle/veridger-tests.gradle"));
-        scripts.add(root.resolve(".github/scripts/configure-nexus-gradle-mirror.sh"));
         try (Stream<Path> plugins = Files.walk(root.resolve("build-logic/src/main/java"))) {
             plugins.filter(file -> file.toString().endsWith(".java")).forEach(scripts::add);
         }

@@ -24,8 +24,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -34,10 +32,15 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.util.backoff.FixedBackOff;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
+import org.veridger.files.ProcessTree;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestProblem;
 import org.veridger.testformat.TestNdjsonReader;
@@ -84,6 +87,7 @@ final class LanguageDiscovery {
     private static final String UNREAD_SUITE = "tests-scan";
     /** How long the processes of a run that outlived its time are given to end after they are killed. */
     private static final Duration END_TIME = Duration.ofSeconds(5);
+    private static final Duration RELEASE_POLL = Duration.ofMillis(50);
 
     /** The discoverer of one language: its files in the jar, the script to run, and the commands that may run it. */
     @RequiredArgsConstructor
@@ -204,7 +208,36 @@ final class LanguageDiscovery {
         } catch (IOException failed) {
             throw failure(tool, failed, failed.getClass().getSimpleName());
         } finally {
-            deleteQuietly(work);
+            if (!deleted(work, END_TIME)) {
+                deleteQuietly(work);
+            }
+        }
+    }
+
+    /**
+     * Deletes the work folder, trying again for at most {@code patience} while something in it is still held: a process that
+     * was ended may let its files go a moment after its exit code is there ({@code ProcessHandle.onExit} returns then).
+     *
+     * @return whether the folder is gone; what stays is left for {@link #deleteQuietly} to report
+     */
+    private static boolean deleted(Path work, Duration patience) {
+        RetryTemplate deletions = new RetryTemplate(RetryPolicy.builder()
+                .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), patience.dividedBy(RELEASE_POLL) - 1))
+                .includes(IOException.class)
+                .build());
+        try {
+            deletions.execute(() -> {
+                PathGuards.requirePlainDirectories(work, true);
+                for (Path entry : below(work)) {
+                    Files.deleteIfExists(entry);
+                }
+                return work;
+            });
+            return true;
+        } catch (RetryException stillHeld) {
+            // an interrupt ends the tries too and stays set
+            LOG.debug("The private work folder {} of the discoverer is still held.", work, stillHeld);
+            return false;
         }
     }
 
@@ -329,7 +362,7 @@ final class LanguageDiscovery {
 
     /**
      * Runs {@code command} without a shell in {@code work}, its output in files of which the first {@value #MAX_STREAM_BYTES}
-     * bytes are read; a run that outlives {@code time} is ended with the processes it started.
+     * bytes are read. When the run is over, or has outlived {@code time}, it is ended with the processes it started.
      *
      * @param variables the environment variables that the command gets, and no others
      */
@@ -346,45 +379,23 @@ final class LanguageDiscovery {
             process.getOutputStream().close();
             boolean finished = process.waitFor(time);
             if (!finished) {
-                endTree(process);
                 return new Run(-1, true, Head.EMPTY, Head.EMPTY);
             }
             return new Run(process.exitValue(), false, head(stdout), head(stderr));
         } catch (InterruptedException interrupted) {
-            endTree(process);
             Thread.currentThread().interrupt();
             throw new IOException("interrupted", interrupted);
         } finally {
-            if (process.isAlive()) {
-                endTree(process);
-            }
+            // also after a run that ended by itself: a discoverer leaves no process behind
+            endTree(process);
         }
     }
 
-    /**
-     * Kills {@code process} and every descendant it started. Descendants and their exit hooks are registered before killing so
-     * callers wait for actual exit completion rather than racing process teardown; then waits up to {@link #END_TIME} on
-     * {@code process.waitFor} first and each descendant exit future after.
-     */
+    /** Kills {@code process} with every process it started and waits, at most {@link #END_TIME}, until they are gone. */
     private static void endTree(Process process) {
-        List<ProcessHandle> descendants = process.descendants().toList();
-        List<CompletableFuture<ProcessHandle>> exits = descendants.stream().map(ProcessHandle::onExit).toList();
-        process.destroyForcibly();
-        descendants.forEach(ProcessHandle::destroyForcibly);
-        long deadline = System.nanoTime() + END_TIME.toNanos();
-        long left = deadline - System.nanoTime();
-        if (left > 0) {
-            try {
-                process.waitFor(left, TimeUnit.NANOSECONDS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        for (int i = 0; i < descendants.size(); i++) {
-            left = deadline - System.nanoTime();
-            if (left > 0) {
-                exits.get(i).completeOnTimeout(descendants.get(i), left, TimeUnit.NANOSECONDS).join();
-            }
+        List<ProcessHandle> left = ProcessTree.of(process).end(Duration.ZERO, END_TIME);
+        if (!left.isEmpty()) {
+            LOG.warn("The processes of a discoverer run are still running: {}", ProcessTree.describe(left));
         }
     }
 

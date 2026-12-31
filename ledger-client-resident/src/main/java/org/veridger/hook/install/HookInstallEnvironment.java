@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import org.veridger.hook.Client;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Injected host environment, capability-detected command styles, and process seams for {@link HookInstallWorkflow}.
@@ -28,8 +27,7 @@ public record HookInstallEnvironment(
         List<Path> pathEntries,
         HookAutostart autostart,
         ResidentControl residentControl,
-        SmokeRunner smokeRunner,
-        JsonMapper jsonMapper) {
+        SmokeRunner smokeRunner) {
 
     public HookInstallEnvironment {
         Objects.requireNonNull(homeDir, "homeDir");
@@ -45,7 +43,6 @@ public record HookInstallEnvironment(
         Objects.requireNonNull(autostart, "autostart");
         Objects.requireNonNull(residentControl, "residentControl");
         Objects.requireNonNull(smokeRunner, "smokeRunner");
-        Objects.requireNonNull(jsonMapper, "jsonMapper");
     }
 
     /** The shells in which the hosts run a hook line, discovered by probing for an executable rather than checking OS names. */

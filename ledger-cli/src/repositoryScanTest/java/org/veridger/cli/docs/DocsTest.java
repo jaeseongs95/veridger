@@ -532,12 +532,12 @@ class DocsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6130")
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("PCS-051 the READMEs and the header of install.cmd say that the secrets of Windows are the installing user's with read for LocalService, that nothing is handed over, and that the installer is run again as the same user; none says that another administrator is kept out")
-    void pcs051_theWindowsSecretsAreTheInstallingUsersWithReadForLocalService(Language language) {
+    @DisplayName("PCS-051 the READMEs and the header of install.cmd say that the secrets of Windows are the installing user's with read for the accounts of the services, that nothing is handed over, and that the installer is run again as the same user; none says that another administrator is kept out")
+    void pcs051_theWindowsSecretsAreTheInstallingUsersWithReadForTheServices(Language language) {
         String readme = language.guide().text();
 
         assertThat(readme).contains("LocalService").contains(language == Language.EN ? "same user" : "같은 사용자");
-        assertThat(readme).contains(language == Language.EN ? "Nothing is handed over to LocalService" : "LocalService에 넘기는 것은 없으므로");
+        assertThat(readme).contains(language == Language.EN ? "Nothing is handed over to the services" : "서비스에 넘기는 것은 없으므로");
         assertThat(readme.toLowerCase(java.util.Locale.ROOT)).doesNotContain("another administrator");
         assertThat(Repository.read("deploy/install.cmd")).contains("Run it again as the same user").contains("nothing is handed over");
     }

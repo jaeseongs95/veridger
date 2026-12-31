@@ -8,6 +8,7 @@ import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -100,12 +101,13 @@ class PageDeviceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8661")
     @Test
     @DisplayName("the answer that makes an outdated page load anew varies by the same headers as the page itself")
-    void theAnswerToAnOutdatedPageVaries() throws IOException {
+    void theAnswerToAnOutdatedPageVaries() throws Exception {
         MockHttpServletRequest request = pageRequest();
         request.addHeader("X-Inertia-Version", "another build");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        new PageView("verifications", Locale.ENGLISH, renderer()).render(Map.of(), request, response);
+        Objects.requireNonNull(new PageViewResolver(renderer()).resolveViewName("verifications", Locale.ENGLISH))
+                .render(Map.of(), request, response);
 
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(response.getHeader(HttpHeaders.VARY)).contains("X-Inertia-Version").contains("User-Agent")

@@ -3,6 +3,7 @@
 package org.veridger.client.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -13,7 +14,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +24,8 @@ import org.veridger.client.tests.LanguageDiscovery.Discovery;
 import org.veridger.client.tests.LanguageDiscovery.Run;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.testformat.TestRecord.TestLine;
+import org.veridger.testing.ChildProcesses;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
 /** The runs of the discoverers: what they are given, how much of what they print is read, and how a run that hangs is ended. */
@@ -34,14 +36,20 @@ class LanguageDiscoveryProcessTest {
             import java.nio.charset.StandardCharsets;
             import java.nio.file.Files;
             import java.nio.file.Path;
+            import java.nio.file.StandardOpenOption;
 
             public class Tree {
                 public static void main(String[] args) throws Exception {
                     switch (args[0]) {
                         case "parent" -> {
                             Process child = new ProcessBuilder(args[2], "-cp", args[3], "Tree", "child").start();
-                            Files.writeString(Path.of(args[1]), Long.toString(child.pid()));
+                            Files.writeString(Path.of(args[1]), child.pid() + "\\n", StandardOpenOption.CREATE,
+                                    StandardOpenOption.APPEND);
                             Thread.sleep(600_000);
+                        }
+                        case "leaver" -> {
+                            Process child = new ProcessBuilder(args[2], "-cp", args[3], "Tree", "child").start();
+                            Files.writeString(Path.of(args[1]), child.pid() + "\\n");
                         }
                         case "child" -> Thread.sleep(600_000);
                         case "variables" -> System.out.print(System.getenv("OF_THE_CALL") + " " + System.getenv("PATH"));
@@ -110,8 +118,7 @@ class LanguageDiscoveryProcessTest {
         Path pidFile = dir.resolve("child.pid");
         List<String> parent = List.of(java(), "-cp", classes().toString(), "Tree", "parent", pidFile.toString(), java(),
                 classes().toString());
-        Optional<ProcessHandle> child = Optional.empty();
-        try {
+        try (ChildProcesses children = new ChildProcesses()) {
             // a run whose time is over before the parent has started its child shows nothing yet: a slow machine gets more time
             Duration time = Duration.ofSeconds(1);
             do {
@@ -120,10 +127,39 @@ class LanguageDiscoveryProcessTest {
             } while (!isWritten(pidFile) && time.compareTo(Duration.ofMinutes(1)) < 0);
 
             assertThat(pidFile).as("the parent started its child before its time ran out").isNotEmptyFile();
-            child = ProcessHandle.of(Long.parseLong(Files.readString(pidFile).strip()));
-            assertThat(child.filter(ProcessHandle::isAlive)).as("the child of the run is ended").isEmpty();
-        } finally {
-            child.filter(ProcessHandle::isAlive).ifPresent(ProcessHandle::destroyForcibly);
+            List<Long> started = ids(pidFile);
+            started.forEach(children::track);
+            assertThat(started).as("the children of every run are ended")
+                    .noneMatch(id -> ProcessHandle.of(id).filter(ProcessHandle::isAlive).isPresent());
+        }
+    }
+
+    private static List<Long> ids(Path file) throws IOException {
+        return Files.readAllLines(file).stream().map(Long::valueOf).toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1739")
+    @Test
+    @DisplayName("a process that a run leaves behind when it ends by itself is ended, where the system still names it")
+    void aLeftoverOfARunThatEndedIsEnded() throws Exception {
+        Path work = Files.createDirectories(dir.resolve("work"));
+        Path pidFile = dir.resolve("child.pid");
+        List<String> leaver = List.of(java(), "-cp", classes().toString(), "Tree", "leaver", pidFile.toString(), java(),
+                classes().toString());
+        try (ChildProcesses children = new ChildProcesses()) {
+            // whether a child can be found once its parent has ended is up to the system: asked of one started the same way
+            Process probe = new ProcessBuilder(leaver).directory(work.toFile()).start();
+            assertThat(probe.waitFor(Waits.STUCK)).isTrue();
+            ids(pidFile).forEach(children::track);
+            boolean named = probe.toHandle().descendants().findAny().isPresent();
+            assumeTrue(named, "the system does not name the child of an ended process");
+
+            Run run = LanguageDiscovery.run(leaver, work, Waits.STUCK, Calls.silent().variables());
+
+            assertThat(run.exit()).isZero();
+            List<Long> started = ids(pidFile);
+            started.forEach(children::track);
+            assertThat(started).noneMatch(id -> ProcessHandle.of(id).filter(ProcessHandle::isAlive).isPresent());
         }
     }
 

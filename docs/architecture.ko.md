@@ -34,6 +34,10 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 | `ledger-system-test` | 시험 코드만 있는 모듈: 빌드한 jar를 그 컴퓨터의 PostgreSQL에 대해 실행하는, 패키지된 제품의 시스템 시험 |
 | `ledger-arch-checks` | 시험 코드만 있는 모듈: 모듈 간 아키텍처, 빌드 스크립트, SQL·트랜잭션 경계 및 의존성 규칙 검증 |
 
+두 프로그램의 명령줄은 [Spring Shell](https://docs.spring.io/spring-shell/reference/)의 명령 모델(`spring-shell-core`: 명령, 명령 목록, 호출 문맥)을
+씁니다. 옵션은 Spring Boot의 `ApplicationArguments`가, 종료 코드는 Boot의 매퍼가 처리합니다. Spring Shell의 해석기, 실행기, 대화형 셸,
+내장 명령, 자동 구성은 쓰지 않습니다.
+
 ## 도메인 모델
 
 - 프로젝트는 마일스톤과 장부 항목을 관리합니다. 항목 하나는 같은 프로젝트의 여러 마일스톤에 연결할 수 있습니다.
@@ -45,3 +49,5 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 상태 변경은 예상 행 버전을 검사합니다. 변경, 이력, 작업 영수증은 한 트랜잭션에서 반영하고, 일괄 요청의 작성 작업도 한꺼번에 반영합니다. 같은 작업 키와 본문으로 재시도하면 필요한 세션 권한을 유지한 경우 저장된 결과를 반환합니다.
 
 에이전트가 읽거나 쓰려면 작성자 증명과 유효한 프로젝트 권한(읽기 도구·리소스·프롬프트에는 `read`, 변경에는 쓰기·검수 권한)이 필요합니다. 훅 세션은 소유자가 등록한 호스트 키로 서명한 호스트 증명으로 PC를 증명하고, OAuth로 연결한 원격 클라이언트는 소유자 승인 뒤 서버가 발급한 액세스 토큰으로 `oauth:` 작성자를 증명하며 호스트 증명을 싣지 않습니다. 증명을 먼저 검사하고, 세션이 무엇을 할 수 있는지는 권한이 정합니다. 프로젝트 권한 없이 호출할 수 있는 도구는 `ledger_whoami`뿐입니다. 독립 검수에서는 검수 세션이 해당 기록에 기여했는지 확인합니다. 관리자 콘솔에는 소유자 인증을 적용합니다. PostgreSQL 스키마는 스키마 소유자가 변경하며 서비스를 실행할 때는 애플리케이션 계정으로 접속합니다. [관리자 가이드](administration.ko.md) · [운영 절차](operations.ko.md)
+
+OAuth를 켜면 MCP 서버의 토큰·해지·등록 주소, 메타데이터 문서 둘, 키 집합(JWKS)은 [Spring Security](https://docs.spring.io/spring-security/reference/servlet/oauth2/authorization-server/index.html)의 필터가 답합니다(`spring-security-oauth2-authorization-server`, Boot 스타터 없이 라이브러리로 씁니다). 장부의 규칙은 그 뒤에 그대로 있으며, 클라이언트·승인·토큰은 장부의 표에 있는 것입니다. 인가와 소유자 승인은 `/oauth/complete`를 포함해 관리 웹의 자체 코드입니다.

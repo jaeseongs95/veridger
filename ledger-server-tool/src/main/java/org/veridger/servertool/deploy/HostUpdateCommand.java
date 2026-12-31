@@ -17,16 +17,16 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
+import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.CommandName;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.StandardInput;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.FileKind;
 import org.veridger.servertool.ServerCommand;
@@ -46,8 +46,9 @@ import org.veridger.servertool.secret.StdinSecretInput;
  * anything is read or written. A step that fails is HOST_UPDATE_FAILED with the reason of the step (the updaters show the text
  * after {@code host-update: } as the reason of a failed update).
  */
+@Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public final class HostUpdateCommand implements Command {
+public final class HostUpdateCommand implements LedgerCommand {
 
     static final String LIB = HostUpdateApplyOptions.OPTION_LIB;
     static final String ETC = HostUpdateApplyOptions.OPTION_ETC;
@@ -91,15 +92,18 @@ public final class HostUpdateCommand implements Command {
         }
     }
 
+    /** Every option of every operation. */
+    public static final Set<String> OPTIONS = Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
+            Stream.concat(operation.required.stream(), operation.optional.stream()),
+            operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
+
     private final CliOutput output;
     private final Supplier<InputStream> standardInput;
     private final HostAccounts accounts;
     private final HostDatabaseUpdate.PosixFileWriter posix;
-
-    /** The command on the standard input of the process and the accounts of this host. */
-    public static HostUpdateCommand create(CliOutput output) {
-        return new HostUpdateCommand(output, StandardInput::ofProcess, new SystemHostAccounts(), HostDatabaseUpdate::writePinned);
-    }
+    private final HostDatabaseUpdate database;
+    private final HostUpdateApplier applier;
+    private final ConsoleSecretInput console;
 
     @Override
     public CommandName name() {
@@ -108,13 +112,12 @@ public final class HostUpdateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
-                Stream.concat(operation.required.stream(), operation.optional.stream()),
-                operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
+        return OPTIONS;
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -123,7 +126,7 @@ public final class HostUpdateCommand implements Command {
         }
         Operation operation = Operation.parse(operands.getFirst())
                 .orElseThrow(() -> new UsageException(ServerErrorCode.HOST_UPDATE_UNKNOWN_OPERATION));
-        for (String option : arguments.getOptionNames()) {
+        for (String option : CliOptions.names(context)) {
             if (!operation.accepts(option)) {
                 throw new UsageException(ErrorCode.UNKNOWN_OPTION);
             }
@@ -131,55 +134,54 @@ public final class HostUpdateCommand implements Command {
         try {
             switch (operation) {
                 case PROVISION -> {
-                    Path lib = path(arguments, LIB);
-                    Path etc = path(arguments, ETC);
-                    Path driver = path(arguments, DRIVER_JAR);
-                    Path pgDump = path(arguments, PG_DUMP);
-                    String owner = CliOptions.required(arguments, OWNER_ACCOUNT);
-                    String url = CliOptions.required(arguments, JDBC_URL);
-                    String app = CliOptions.required(arguments, APP_ACCOUNT);
-                    SecretInput input = CliOptions.flag(arguments, STDIN) ? new StdinSecretInput(standardInput.get())
-                            : new ConsoleSecretInput();
-                    HostDatabaseUpdate.provision(lib, etc, driver, pgDump, owner, url, app, input);
+                    Path lib = path(context, LIB);
+                    Path etc = path(context, ETC);
+                    Path driver = path(context, DRIVER_JAR);
+                    Path pgDump = path(context, PG_DUMP);
+                    String owner = CliOptions.required(context, OWNER_ACCOUNT);
+                    String url = CliOptions.required(context, JDBC_URL);
+                    String app = CliOptions.required(context, APP_ACCOUNT);
+                    SecretInput input = CliOptions.flag(context, STDIN) ? new StdinSecretInput(standardInput.get()) : console;
+                    database.provision(lib, etc, driver, pgDump, owner, url, app, input);
                 }
                 case PLAN -> {
-                    Path lib = path(arguments, LIB);
-                    Path candidate = path(arguments, CANDIDATE);
-                    Path etc = path(arguments, ETC);
-                    output.info(HostDatabaseUpdate.plan(lib, candidate, etc).name());
+                    Path lib = path(context, LIB);
+                    Path candidate = path(context, CANDIDATE);
+                    Path etc = path(context, ETC);
+                    output.info(database.migrationPlan(lib, candidate, etc).name());
                 }
                 case BACKUP -> {
-                    Path lib = path(arguments, LIB);
-                    Path backup = path(arguments, BACKUP_DIRECTORY);
-                    HostDatabaseUpdate.backup(lib, backup);
+                    Path lib = path(context, LIB);
+                    Path backup = path(context, BACKUP_DIRECTORY);
+                    database.backup(lib, backup);
                 }
                 case MIGRATE -> {
-                    Path lib = path(arguments, LIB);
-                    Path candidate = path(arguments, CANDIDATE);
-                    Path backup = path(arguments, BACKUP_DIRECTORY);
-                    HostDatabaseUpdate.migrate(lib, candidate, backup);
+                    Path lib = path(context, LIB);
+                    Path candidate = path(context, CANDIDATE);
+                    Path backup = path(context, BACKUP_DIRECTORY);
+                    database.migrate(lib, candidate, backup);
                 }
                 case INIT_ATTACHMENT_KEY -> {
-                    Path etc = path(arguments, ETC);
-                    String serviceAccount = CliOptions.required(arguments, SERVICE_ACCOUNT);
-                    HostDatabaseUpdate.initAttachmentKey(etc, serviceAccount, FileKind.of(etc) == FileKind.POSIX, accounts,
+                    Path etc = path(context, ETC);
+                    String serviceAccount = CliOptions.required(context, SERVICE_ACCOUNT);
+                    database.initAttachmentKey(etc, serviceAccount, FileKind.of(etc) == FileKind.POSIX, accounts,
                             posix);
                 }
                 case APPLY -> {
-                    String name = CliOptions.required(arguments, NAME);
-                    Path lib = CliPaths.given(CliOptions.required(arguments, LIB), ErrorCode.INVALID_OPTION_VALUE);
-                    Path etc = CliPaths.given(CliOptions.required(arguments, ETC), ErrorCode.INVALID_OPTION_VALUE);
-                    int mcpPort = positiveNumber(CliOptions.required(arguments, MCP_PORT));
-                    int adminPort = positiveNumber(CliOptions.required(arguments, ADMIN_PORT));
-                    String repo = CliOptions.required(arguments, REPO);
-                    Duration healthCeiling = CliOptions.value(arguments, HEALTH_CEILING)
+                    String name = CliOptions.required(context, NAME);
+                    Path lib = CliPaths.given(CliOptions.required(context, LIB), ErrorCode.INVALID_OPTION_VALUE);
+                    Path etc = CliPaths.given(CliOptions.required(context, ETC), ErrorCode.INVALID_OPTION_VALUE);
+                    int mcpPort = positiveNumber(CliOptions.required(context, MCP_PORT));
+                    int adminPort = positiveNumber(CliOptions.required(context, ADMIN_PORT));
+                    String repo = CliOptions.required(context, REPO);
+                    Duration healthCeiling = CliOptions.value(context, HEALTH_CEILING)
                             .map(raw -> Duration.ofSeconds(positiveNumber(raw)))
                             .orElse(HostUpdateApplyOptions.DEFAULT_HEALTH_CEILING);
-                    String rawJava = CliOptions.valueOrNull(arguments, JAVA);
+                    String rawJava = CliOptions.valueOrNull(context, JAVA);
                     Path javaExe = rawJava == null ? null : CliPaths.given(rawJava, ErrorCode.INVALID_OPTION_VALUE);
                     HostUpdateApplyOptions options = applyOptions(
                             name, lib, etc, mcpPort, adminPort, repo, healthCeiling, javaExe);
-                    HostUpdateApplyResult result = HostUpdateApplyService.apply(options, output);
+                    HostUpdateApplyResult result = applier.apply(options, output);
                     if (!result.succeeded()) {
                         throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, result.detail());
                     }
@@ -216,7 +218,7 @@ public final class HostUpdateCommand implements Command {
      * @throws UsageException MISSING_ARGUMENT when it is absent, INVALID_OPTION_VALUE when it is no path of this file system
      *         or one that the rule refuses (a device name, a stream, a UNC path)
      */
-    private static Path path(ApplicationArguments arguments, String name) {
-        return CliPaths.given(CliOptions.required(arguments, name), ErrorCode.INVALID_OPTION_VALUE);
+    private static Path path(CommandContext context, String name) {
+        return CliPaths.given(CliOptions.required(context, name), ErrorCode.INVALID_OPTION_VALUE);
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Long content that starts short: the first of many things, and the beginning of a long text.
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { RecordsProps } from "@/devices/kit";
 import { count } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -35,7 +35,10 @@ export const PART_ROWS = 10;
  * button on every use made the page longer and longer. Its selection stays when the page changes, and a list that becomes
  * shorter, by a filter, shows its last page.
  */
-export function useRows<T>({ rows, paged }: RecordsProps<T>, list?: RefObject<Element | null>): { shown: T[]; more: ReactNode } {
+export function useRows<T>(
+  { rows, paged }: Pick<RecordsProps<T>, "rows" | "paged">,
+  list?: RefObject<Element | null>,
+): { shown: T[]; more: ReactNode } {
   const here = useContext(PageRows);
   // a list on a page of its own takes the rows that the person chose, or those that the window shows, as the server lists do
   const own = !paged && here === PAGE_ROWS;
@@ -45,6 +48,15 @@ export function useRows<T>({ rows, paged }: RecordsProps<T>, list?: RefObject<El
     if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, ROW_SIZES, PAGE_ROWS));
   });
   return usePages(rows, paged ? rows.length : (chosen ?? (own ? fitting : null) ?? here));
+}
+
+/**
+ * A list that its screen divides itself, because the screen says something else when the list has pages, such as where its
+ * count stands. `box` goes around the list, so that the rows that the window shows can be measured; the list is `paged`.
+ */
+export function useOwnRows<T>(rows: T[]): { box: RefObject<HTMLDivElement | null>; shown: T[]; more: ReactNode } {
+  const box = useRef<HTMLDivElement>(null);
+  return { box, ...useRows({ rows }, box) };
 }
 
 function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
@@ -87,7 +99,12 @@ export function TextBox({ label, children }: { label: string; children: ReactNod
   // the end where more of the text is hidden fades, so a cut line tells that the box goes on
   const edges = useEdges(ref, children, true);
   return (
-    <fieldset ref={ref} aria-label={label} tabIndex={tabIndex} className={cx("min-w-0 max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2", edges)}>
+    <fieldset
+      ref={ref}
+      aria-label={label}
+      tabIndex={tabIndex}
+      className={cx("min-w-0 max-h-[70dvh] overflow-y-auto rounded-md border bg-surface px-4 py-3 outline-offset-2", edges)}
+    >
       {children}
     </fieldset>
   );
@@ -103,7 +120,13 @@ export function LongText({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const text = box.current!;
-    const measure = () => setLong(text.scrollHeight > 1.25 * Number.parseFloat(getComputedStyle(text).getPropertyValue("--room")) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize));
+    const measure = () =>
+      setLong(
+        text.scrollHeight >
+          1.25 *
+            Number.parseFloat(getComputedStyle(text).getPropertyValue("--room")) *
+            Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(text.firstElementChild ?? text);
@@ -145,12 +168,26 @@ export function Names({ items, first = 5 }: { items: ReactNode[]; first?: number
 }
 
 /**
- * Shows the rest of a text or less of it. It has no padding at its sides, so it starts where the text above it starts without
+ * A button of words that stands in a text, such as the one that shows the rest of it or less of it. It has no padding at its
+ * sides, so it starts where the text above it starts without
  * sticking out of its place, as a button with a negative margin did.
  */
-export function TextToggle({ open, onClick, className, children }: { open: boolean; onClick: () => void; className?: string; children: ReactNode }) {
+export function TextToggle({
+  open,
+  className,
+  children,
+  ...rest
+}: { /** Whether what it shows is shown; none for one that opens something else. */ open?: boolean } & ComponentProps<"button">) {
   return (
-    <button type="button" aria-expanded={open} onClick={onClick} className={cx("flex min-h-8 min-w-6 items-center text-sm font-medium text-accent underline-offset-3 hover:underline touch:min-h-11 touch:min-w-11 touch:text-base", className)}>
+    <button
+      type="button"
+      aria-expanded={open}
+      {...rest}
+      className={cx(
+        "flex min-h-8 min-w-6 items-center text-sm font-medium text-accent underline-offset-3 hover:underline touch:min-h-11 touch:min-w-11 touch:text-base",
+        className,
+      )}
+    >
       {children}
     </button>
   );
@@ -164,7 +201,8 @@ export function Title({ children, className, lines = 3 }: { children: string; cl
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const heading = text.current!;
-    const measure = () => setLong((before) => (heading.classList.contains(clamp) ? heading.scrollHeight > heading.clientHeight + 1 : before));
+    const measure = () =>
+      setLong((before) => (heading.classList.contains(clamp) ? heading.scrollHeight > heading.clientHeight + 1 : before));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(heading);

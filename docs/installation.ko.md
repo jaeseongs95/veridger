@@ -75,7 +75,7 @@
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
 | `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 설정 폴더와 데이터 폴더 밖인 Linux `/var/lib/<name>.attachment-keys`, Windows `<home>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
-| `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `LOCAL_SERVICE`(기본), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 `--service-account`에 따라 `application.yaml`에 적으므로 직접 정하지 않습니다 |
+| `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `VIRTUAL_SERVICE`(서비스마다 다른 계정이며 이름은 `ledger.service.name`이 정합니다), `LOCAL_SERVICE`(정한 값이 없을 때), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 두 값을 `application.yaml`에 적으므로 직접 정하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |
 | `ledger.attachments.staging-budget-bytes` | 서버, CLI | 열린 업로드 전체가 선언할 수 있는 크기, 기본 512MB |
 | `ledger.attachments.attachment-budget-bytes` | 서버, CLI | 보관 첨부 전체(와 열린 업로드)가 가질 수 있는 크기, 기본 10GB. 넘으면 새 `artifact_begin`을 거절하고 있는 첨부는 지우지 않습니다 |
@@ -100,9 +100,9 @@
 
 두 경우로 나뉩니다.
 
-**설치가 정한 첨부 디렉터리 안의 새 위치(호스트 작업과 재시작 없음).** 관리자 페이지의 **첨부**에서 **새 저장 위치 이름**에 이름을 넣고 **만들고 사용**을 누릅니다. 이름은 영문 소문자, 숫자, 밑줄, 하이픈으로 된 한 단계 이름(최대 63자)이며 점, 슬래시, 드라이브 문자, `con` 같은 장치 이름은 쓸 수 없습니다. 화면은 `<attachment directory>/locations/<name>`(Linux는 `/var/lib/<name>/attachments/locations/<name>`)을 기록합니다. 앞의 표기에서 첫 꺾쇠 부분은 설치가 정한 첨부 디렉터리이고, 마지막 꺾쇠 부분은 입력한 이름입니다. 다음 업로드가 시작될 때 MCP 서버가 서비스 계정만 쓸 수 있는 폴더(Linux `0700`, Windows는 서비스 계정 ACL)를 만듭니다. 그 뒤에 시작하는 업로드부터 이 위치를 사용하며 설정 변경과 서비스 재시작은 필요 없습니다. 첨부 디렉터리 밖으로 나가는 이름(링크·정션)과, 이미 있는데 제품 폴더가 아닌 것이 들어 있는 같은 이름의 폴더는 거부합니다. 폴더가 서비스가 쓸 수 있는 디렉터리 안에 있으므로 표준 설치(이전 버전으로 설치한 것 포함)에서 `ReadWritePaths`나 `local.yaml`을 바꿀 필요가 없고 jar를 바꾸는 업데이트로 충분합니다.
+**설치가 정한 첨부 디렉터리 안의 새 위치(호스트 작업과 재시작 없음).** 관리자 페이지의 **첨부**에서 **새 저장 위치 이름**에 이름을 넣고 **만들고 사용**을 누릅니다. 이름은 영문 소문자, 숫자, 밑줄, 하이픈으로 된 한 단계 이름(최대 63자)이며 점, 슬래시, 드라이브 문자, `con` 같은 장치 이름은 쓸 수 없습니다. 화면은 `<attachment directory>/locations/<name>`(Linux는 `/var/lib/<name>/attachments/locations/<name>`)을 기록합니다. 앞의 표기에서 첫 꺾쇠 부분은 설치가 정한 첨부 디렉터리이고, 마지막 꺾쇠 부분은 입력한 이름입니다. 다음 업로드가 시작될 때 MCP 서버가 서비스 계정만 읽을 수 있는 폴더(Linux `0700`, Windows는 두 서비스 계정의 ACL)를 만듭니다. 그 뒤에 시작하는 업로드부터 이 위치를 사용하며 설정 변경과 서비스 재시작은 필요 없습니다. 첨부 디렉터리 밖으로 나가는 이름(링크·정션)과, 이미 있는데 제품 폴더가 아닌 것이 들어 있는 같은 이름의 폴더는 거부합니다. 폴더가 서비스가 쓸 수 있는 디렉터리 안에 있으므로 표준 설치(이전 버전으로 설치한 것 포함)에서 `ReadWritePaths`나 `local.yaml`을 바꿀 필요가 없고 jar를 바꾸는 업데이트로 충분합니다.
 
-**별도 볼륨 또는 그 밖의 디렉터리(호스트 작업).** 서버에 첨부 전용 디렉터리를 준비하고 서비스 계정에 읽기와 쓰기 권한을 줍니다. Linux에서는 새 경로를 두 systemd 서비스의 `ReadWritePaths`에도 추가합니다. 별도 볼륨을 쓸 때는 볼륨 아래에 첨부 전용 디렉터리를 두고 서비스가 시작되기 전에 마운트되도록 설정합니다.
+**별도 볼륨 또는 그 밖의 디렉터리(호스트 작업).** 서버에 첨부 전용 디렉터리를 준비하고 서비스 계정에 읽기와 쓰기 권한을 줍니다. Windows의 가상 계정에서는 `NT SERVICE\<name>`(파일을 쓰는 MCP 서버)과 `NT SERVICE\<name>-admin`(관리 웹: 화면에서 위치를 고를 때 쓸 수 있는지 검사합니다) 둘 다에 읽기와 쓰기를 줍니다. 설치 폴더 안의 첨부 디렉터리는 직접 권한을 줄 필요가 없으며, 권한은 [Windows: 개인 PC 또는 서버](#windows-개인-pc-또는-서버)의 표와 같습니다. Linux에서는 새 경로를 두 systemd 서비스의 `ReadWritePaths`에도 추가합니다. 별도 볼륨을 쓸 때는 볼륨 아래에 첨부 전용 디렉터리를 두고 서비스가 시작되기 전에 마운트되도록 설정합니다.
 
 그 경로를 `local.yaml`의 `ledger.attachments.allowed-directories` 목록에 넣고 두 서비스를 다시 시작합니다. 관리자 페이지의 **첨부**에서 **준비된 위치로 바꾸기**의 목록에서 새 경로를 고르고 **이 위치 사용**을 누르면 그 뒤에 시작하는 업로드부터 적용됩니다. 이미 시작한 업로드와 기존 파일은 원래 경로를 사용합니다. 기존 경로도 마운트와 백업을 유지합니다.
 
@@ -116,9 +116,9 @@ Docker Engine과 Compose v2 기반 Linux 컨테이너 배포는 [Docker 및 Comp
 
 모든 대상에 공통인 것은 다음과 같습니다.
 
-- **서비스 계정 하나.** MCP 서버와 관리 웹은 어떤 사람에게도 속하지 않는 운영체제 계정 하나로 실행합니다. Linux는 시스템 사용자 `veridger`(로그인 없음,
-  root 아님), Windows는 내장 계정 LocalService(비밀번호 없음)입니다. 목적은 장부의 비밀인 관리 토큰과 데이터베이스 비밀번호를 그 컴퓨터에서 일하는 사람의
-  계정과 그 아래에서 도는 에이전트로부터 떼어 놓는 것이며, 비밀 디렉터리는 서비스 계정만 읽을 수 있습니다(Windows에서는 설치한 사용자와, 읽기만 하는 서비스 계정이 읽고 다른 누구도 읽지 못합니다). 비밀은 용도마다 폴더 하나에 두고 각 서비스는 자기 폴더와 공통 폴더만 읽어 들이므로, MCP 서버의 프로세스는 더 이상 관리 토큰이나 OpenID Connect 클라이언트 비밀을 설정에 가지지 않습니다(첨부의 키 파일도 어느 서비스의 속성도 아닙니다). 이것이 하지 못하는 일도 있습니다. 두 서비스는 같은 운영체제 사용자로 실행되므로 파일 권한이 한 서비스가 다른 서비스의 폴더를 읽는 것을 막지는 못합니다. 개인판은 설치 대상 전체를 신뢰하며, 이번 변경은 어떤 프로세스도 다른 용도의 비밀을 자기 환경에 싣지 않게 하는 것입니다. 한 설치를 인스턴스라고 부르며 서비스 이름은 그것을
+- **서비스 계정.** MCP 서버와 관리 웹은 어떤 사람에게도 속하지 않는 운영체제 계정으로 실행합니다. Linux는 시스템 사용자 `veridger`(로그인 없음,
+  root 아님), Windows는 서비스마다 다른 가상 계정(비밀번호 없음)입니다. 목적은 장부의 비밀인 관리 토큰과 데이터베이스 비밀번호를 그 컴퓨터에서 일하는 사람의
+  계정과 그 아래에서 도는 에이전트로부터 떼어 놓는 것이며, 비밀 디렉터리는 서비스 계정만 읽을 수 있습니다(Windows에서는 설치한 사용자와, 읽기만 하는 서비스 계정과 호스트 업데이터가 실행되는 `SYSTEM`이 읽고 다른 누구도 읽지 못합니다). 비밀은 용도마다 폴더 하나에 두고 각 서비스는 자기 폴더와 공통 폴더만 읽어 들이므로, MCP 서버의 프로세스는 더 이상 관리 토큰이나 OpenID Connect 클라이언트 비밀을 설정에 가지지 않습니다(첨부의 키 파일도 어느 서비스의 속성도 아닙니다). Windows의 가상 계정에서는 파일 권한이 한 서비스가 다른 서비스의 폴더를 읽는 것도 막습니다. Linux, 또는 두 서비스가 계정 하나를 함께 쓰는 Windows에서는 이것이 하지 못하는 일이 있습니다. 두 서비스는 같은 운영체제 사용자로 실행되므로 파일 권한이 한 서비스가 다른 서비스의 폴더를 읽는 것을 막지는 못합니다. 개인판은 설치 대상 전체를 신뢰하며, 이번 변경은 어떤 프로세스도 다른 용도의 비밀을 자기 환경에 싣지 않게 하는 것입니다. 한 설치를 인스턴스라고 부르며 서비스 이름은 그것을
   따릅니다. 인스턴스는 `--name=<name>`이 다른 이름을 주지 않으면 `veridger`이고, 서비스는 `<name>`과 `<name>-admin`입니다(기본값은 `veridger`와
   `veridger-admin`). Linux 사용자(`--service-account=<account>`로 다른 계정을 주지 않은 경우), 디렉터리(`/opt/<name>`, `/etc/<name>`, Windows는 `C:\ProgramData\<name>`), WinSW id가 이름을 따르므로, 두 번째
   인스턴스에는 자기 `--name=<name>`과 자기 포트만 있으면 됩니다.
@@ -163,7 +163,7 @@ cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/le
 | `--jars=<dir>` | 선택: jar 네 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`의 서명과 모든 해시를 검증합니다(릴리스 검증 참조). `SHA256SUMS` 또는 `SHA256SUMS.sig`가 있는 디렉터리도 같은 방식으로 검증하며, 직접 빌드한 jar 디렉터리에는 둘 다 없으므로 그대로 사용합니다 |
 | `--pg-dump=<path>` | 선택. 호스트에 설치된 `pg_dump` 절대 경로를 지정하여 PostgreSQL 스키마 자동 업데이트를 활성화합니다 |
 | `--updater=<file>` | 선택. 스테이징하고 설치할 호스트 업데이터 스크립트 경로(기본값은 설치기 옆이나 `--jars` 안의 사본) |
-| `--service-account=<account>` | 선택. 두 서비스를 실행하고 그 폴더, 비밀, 키의 권한을 받는 계정 하나입니다. 기본값은 Linux에서 인스턴스와 이름이 같은 시스템 사용자, Windows에서 `NT AUTHORITY\LocalService`입니다. Linux에서는 시스템 사용자 이름이면 됩니다(영문자, 숫자, `_`, `-`로 31자까지. 사용자가 없으면 사용자와 그룹을 만듭니다). Windows에서는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem` 가운데 하나이며, 다른 계정은 설치기가 비밀번호를 받을 방법이 없으므로 아무것도 바꾸기 전에 거절합니다([Windows 설치기의 알려진 한계](#windows-설치기의-알려진-한계) 참조). 첫 설치 때 정하고 이후 실행마다 같은 값을 줍니다. 설치된 계정과 다른 계정은 거절합니다 |
+| `--service-account=<account>` | 선택. 서비스를 실행하고 그 폴더, 비밀, 키의 권한을 받는 계정입니다. Linux에서는 시스템 사용자 이름이면 되고(영문자, 숫자, `_`, `-`로 31자까지. 사용자가 없으면 사용자와 그룹을 만듭니다), 기본값은 인스턴스와 이름이 같은 시스템 사용자입니다. Windows에서는 `virtual`(서비스마다 다른 계정 `NT SERVICE\<name>`, `NT SERVICE\<name>-admin`. 첫 설치의 기본값), `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(두 서비스가 계정 하나) 가운데 하나이며, 다른 계정은 설치기가 비밀번호를 받을 방법이 없으므로 아무것도 바꾸기 전에 거절합니다([Windows 설치기의 알려진 한계](#windows-설치기의-알려진-한계) 참조). 옵션 없이 다시 실행하면 설치된 계정을 유지합니다. `--service-account=virtual`로 다시 실행하면 가상 계정으로 전환하며, 그 밖의 계정 변경은 거절합니다 |
 | `--non-interactive` | 선택. 대화형 질의 없이 `ledger-server-tool.jar install`을 실행하며, 필수 값이 빠지면 묻지 않고 실패합니다 |
 | `--version=<tag>` | 선택: `--jars` 생략 시 내려받을 릴리스 태그(`vX.Y.Z` 또는 `latest`), 기본값은 스크립트가 속한 릴리스입니다(릴리스의 설치기는 그 릴리스에 고정되며, `latest`는 직접 지정해야 하고 같은 방식으로 검증합니다) |
 | `--repo=<owner/name>` | 선택: `--jars` 생략 시 릴리스를 내려받을 GitHub 저장소, 기본값 `jaeseongs95/veridger` |
@@ -358,7 +358,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 - **직접 빌드한 jar는 검증하지 않습니다.** `SHA256SUMS`와 그 서명이 없는 jar 디렉터리는 그대로 설치합니다(직접 빌드한 것은 서명되어 있지 않습니다). 설치기를 실행하기 전에 관리자만 바꿀 수 있는 폴더로 빌드하거나 jar를 복사하고, 또는 서명된 릴리스를 설치합니다(`--download`, 또는 릴리스 파일이 든 jar 디렉터리).
 - **설치기 자신은 놓인 곳에서 실행됩니다.** `install.cmd`는 실행 중에 자기 파일을 읽으므로, 관리자 권한 없는 사용자 프로그램도 바꿀 수 있는 폴더(다운로드 폴더, 바탕 화면)에 둔 사본은 그 폴더만큼만 안전합니다. `install.cmd`와 `veridger-updater.cmd`를 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래의 새 폴더)에 두고 그곳에서 실행합니다.
 - **NTFS 로컬 드라이브만 지원합니다.** ReFS, FAT, exFAT 드라이브와 `subst`로 만든 드라이브에 설치하는 것은 지원하지 않습니다. 설치기는 NTFS 로컬 드라이브가 제공하는 것, 곧 폴더와 비밀을 제한하는 접근 제어 목록(ACL), 사용하는 경로의 링크와 정션 거부, 파일의 원자적 교체에 의존합니다. 접근 제어 목록이 없는 볼륨(FAT, exFAT)에 있는 설치 폴더는 거부하지만, ReFS 드라이브나 `subst` 드라이브는 구분하지 않습니다.
-- **서비스 계정은 내장 계정입니다.** `--service-account`는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(컴퓨터의 모든 권한을 가집니다)을 받습니다. 일반 계정은 비밀번호가 필요한데 설치기에는 받을 방법이 없습니다. 가상 계정(`NT SERVICE\<service>`)은 서비스 하나에 속하지만 두 서비스는 계정 하나를 함께 쓰고, 도메인의 관리형 서비스 계정은 도메인 관리자가 준비하는 계정입니다. 설치기는 둘 다 설정하지 않습니다.
+- **서비스 계정은 내장 계정이거나 가상 계정입니다.** `--service-account`는 `virtual`, `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(컴퓨터의 모든 권한을 가집니다)을 받습니다. 일반 계정은 비밀번호가 필요한데 설치기에는 받을 방법이 없고, 도메인의 관리형 서비스 계정은 도메인 관리자가 준비하는 계정입니다. 설치기는 둘 다 설정하지 않습니다.
 - **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시 두 개로 끝날 때 `refused argument`로 멈춥니다. 값 끝의 백슬래시 하나는 `install.cmd`와 `install-hook.cmd`가 그대로 넘기지만(`--hosts` 목록은 백슬래시로 끝날 수 없습니다), `veridger-updater.cmd`는 하나도 거부합니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
 
 릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
@@ -375,11 +375,41 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 마이그레이션 시작 후 실패하면 JAR 디렉터리의 `.schema-update-in-progress`에 백업 위치와 대상 버전이 기록됩니다. 백업 폴더의 `backup.log`와 `migration.log`를 확인해 대상 버전의 마이그레이션을 완료하거나 백업과 일치하는 DB 및 JAR를 복원합니다. DB와 두 서비스가 일치하는 버전으로 정상 동작할 때 복구 표시를 제거합니다. 주 버전 변경에는 기존 설치 절차를 적용합니다.
 
-모든 것은 `C:\ProgramData\<name>`에 놓입니다. 두 서비스는 LocalService(`--service-account=<account>`를 주면 이 절의 LocalService 자리에 그 계정이 들어갑니다)로 실행하고, 실패하면 다시 시작하며(WinSW 설정), 로그는 `logs` 폴더에 씁니다.
-`prepare-host`는 폴더를 SYSTEM과 Administrators 외 모든 계정에게 닫고 같은 단계에서 LocalService에 필요한 접근을 줍니다(Java가 ACL로 하며 `icacls`는 쓰지 않습니다).
-서비스 계정은 설치 폴더 자체의 목록만 읽고(아래의 파일과 폴더는 이 권한을 물려받지 않습니다), jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 홈의 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
-LocalService(읽기만)의 ACL로 만들어지고 다른 누구에게도 접근이 없으므로, 서비스는 읽을 수 있고 에이전트가 실행되는 계정은 읽을 수 없습니다.
-LocalService에 넘기는 것은 없으므로(설치한 사용자가 소유자로 남고, 소유권을 가져오는 권한도 쓰지 않습니다) `ledger-server-tool`의 소유자 명령은 설치한 사용자에게 계속 동작하고, 설치기를 다시
+모든 것은 `C:\ProgramData\<name>`에 놓입니다. 서비스는 각자의 가상 계정(MCP 서버는 `NT SERVICE\<name>`, 관리 웹은
+`NT SERVICE\<name>-admin`)으로 실행하고(다른 계정으로 설치한 곳은 그 계정을 유지하며, `--service-account=<account>`로 두 서비스가
+함께 쓸 내장 계정 하나를 정할 수도 있습니다), 실패하면 다시 시작하며(WinSW 설정), 로그는 `logs` 폴더에 씁니다. `prepare-host`는
+폴더를 SYSTEM과 Administrators 외 모든 계정에게 닫고 같은 단계에서 서비스에 필요한 접근을 줍니다(Java가 ACL로 하며 `icacls`는 쓰지
+않습니다).
+
+| 폴더 | MCP 서버 | 관리 웹 |
+|---|---|---|
+| `lib`, `lib\run`, `etc`, `etc\drivers` | 읽기와 실행 | 읽기와 실행 |
+| `etc\driver-state` | 읽기 | 변경 |
+| `etc\update` | 없음 | 변경 |
+| `logs` | 변경 | 변경 |
+| `data` | 변경 | 통과 |
+| `data\attachments` | 변경 | 읽기 |
+| `attachment-keys`, `etc\secrets\common` | 읽기 | 읽기 |
+| `etc\secrets\mcp` | 읽기 | 없음 |
+| `etc\secrets\admin` | 없음 | 읽기 |
+
+OAuth 서명 키 폴더는 MCP 서버만 씁니다. 두 서비스가 계정 하나를 쓰면 그 계정은 각 행의 더 넓은 권한을 가집니다. 가상 계정은 서비스가
+등록되어 있을 때만 있으므로, 설치기는 파일 권한을 주기 전에 두 서비스를 시작하지 않고 등록하며, 실행이 실패하면 등록한 것을 지웁니다.
+
+**가상 계정으로 전환.** 같은 옵션에 `--service-account=virtual`을 더해 설치기를 다시 실행합니다. 서비스를 멈추고, 설치의 모든 파일에서
+(설정이 가리키는 홈 밖의 첨부·키 폴더 포함) 이전 계정의 항목을 새 두 계정의 항목으로 바꾼 뒤 서비스를 다시 시작합니다. 실패하면 계정과
+ACL을 되돌리고 서비스를 이전대로 시작합니다. 같은 실행에서 데이터베이스 스키마까지 올렸다면 새 프로그램과 새 계정을 그대로 두고 서비스는
+멈춘 상태로 남습니다([운영](operations.ko.md) 참고). 옵션 없이 실행하면 계정을 유지하고 전환 방법을 한 줄로 알립니다. 호스트 업데이터는
+계정을 유지합니다. 전환이 도중에 끊기면(컴퓨터가 다시 시작되거나 설치기가 닫힌 경우) 설치기를 다시 실행합니다. 전환이 프로그램
+폴더까지 적용된 뒤라면 `--service-account` 없이 실행해도 끝까지 마치며, 같은 옵션을 주는 것은 언제나 됩니다. 계정은 설치기만 바꿉니다.
+직접 실행한 `prepare-host`와 `render-deploy`는 설치된 것과 다른 계정을 거절합니다. 전환하면 OAuth 서명 키 폴더의 소유자가 MCP 서버 계정이
+됩니다(`prepare-host --regrant`도 같게 합니다).
+
+비밀은 설치한 사용자의 것입니다. 비밀 폴더, 용도별 폴더, 홈의 `attachment-keys` 폴더와 그 안에 만드는 비밀은 설치한 사용자(모든 권한)와
+그것을 읽는 서비스(읽기만)의 ACL로 만들어지고 다른 누구에게도 접근이 없습니다. 다만 용도별 폴더 셋과 그 안의 비밀은 `SYSTEM`도 읽습니다(비밀 폴더 자체, 첨부 키,
+서명 키는 읽지 못합니다). 그래서 서비스는 읽을 수 있고 에이전트가 실행되는 계정은 읽을 수
+없습니다.
+서비스에 넘기는 것은 없으므로(설치한 사용자가 소유자로 남고, 소유권을 가져오는 권한도 쓰지 않습니다) `ledger-server-tool`의 소유자 명령은 설치한 사용자에게 계속 동작하고, 설치기를 다시
 실행해도 모든 것이 그대로입니다. 같은 사용자로 다시 실행합니다(개인판은 사용자가 한 사람입니다). 소유자 작업은 관리 웹에서도 합니다(관리 웹 절 참고: 패스키 또는
 OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합니다). 개인 PC에서는 관리 웹을 `http://localhost:8865`로 엽니다(포트는 `--admin-port=<n>`입니다). 관리 웹은
 `Secure` 세션 쿠키를 설정하는데, 주요 브라우저는 `localhost`를 보안 컨텍스트로 취급하므로 이를 받아들이고, 패스키도 `localhost`에서는 HTTPS 없이 동작합니다.
@@ -407,6 +437,35 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 
 설치 기본값은 시드 번들의 `install-defaults.properties` 한 곳에 적습니다. `render-deploy`와 `prepare-host`는 옵션을 주지 않으면 이름과 포트를 거기서 가져오고, 설치 스크립트는
 `install-default <name>`(`instance-name`, `mcp-port`, `admin-port`)으로 받으므로 어느 스크립트도 기본값의 사본을 갖지 않습니다.
+
+### 서버가 시작하는 방식
+
+설치의 서비스가 떠서 상태 확인을 통과하면, 설치기는 서버 프로그램(MCP 서버, 관리 웹, `ledger-server-tool`)을 풀어 두고 그 호스트에서
+학습 실행을 해 [AOT 캐시](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html)를 만듭니다. 학습 실행은 설치의 설정을 쓰며
+서버가 요청을 받기 전에 끝납니다. **캐시는 다음 시작부터 쓰입니다.** 캐시 때문에 서비스를 다시 띄우지 않으며, 그때까지는 jar에서
+실행합니다. 만드는 데 1~2분이 걸리고 그동안 서비스는 동작합니다. `<lib>`(Linux `/opt/<name>`, Windows `<home>\lib`) 아래의 배치는
+다음과 같습니다.
+
+| 경로 | 내용 |
+|---|---|
+| `<program>.jar` | 배포 jar 그대로. 서명, 판본, 백업의 기준입니다 |
+| `run/<program>/<digest>-<id>/` | 그 jar를 푼 사본과 캐시 `app.aot` |
+| `run/<program>.args` | 서비스가 시작할 때 읽는 Java [인자 파일](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html) |
+
+서비스는 `java ... @<lib>/run/mcp.args ...`로 실행합니다. 서버 명령도 `java @<lib>/run/server-tool.args <command>`로 더 빨리 시작하며,
+`java -jar <lib>/ledger-server-tool.jar <command>`도 계속 됩니다. 서비스는 `run` 폴더를 읽을 수 있고 쓸 수 없습니다.
+
+- **디스크.** 세 프로그램마다 약 160MB이고, 갱신하는 동안에는 그 두 배입니다.
+- **만드는 때.** 설치기를 실행할 때마다, 호스트 업데이터가 갱신할 때마다, 서비스의 상태 확인이 끝난 뒤에 만듭니다. 업데이터는 성공을
+  먼저 기록합니다. 학습 실행이 실패하면 경고만 하고 설치도 갱신도 실패하지 않으며, 그 프로그램은 jar에서 시작합니다. 실행이 중간에
+  멈춰 캐시를 다 만들지 못한 프로그램도 같습니다.
+- **Windows의 업데이터.** `SYSTEM`으로 실행되며 학습 실행을 위해 비밀의 용도별 폴더 셋을 읽습니다. 이전 릴리스로 설치한 곳은 이 릴리스의
+  설치기를 한 번 실행해야 그 읽기 권한이 붙습니다. 그 전의 갱신은 새 jar를 캐시 없이 더 느리게 시작하고 경고합니다.
+- **Java가 바뀐 경우.** JVM은 다른 Java 릴리스의 캐시를 쓰지 않습니다. 서버는 더 느리게 시작하고 로그에 이유가 남습니다. 설치기를 다시
+  실행하면 캐시를 새로 만듭니다.
+- **jar를 손으로 바꾸지 마십시오.** 서비스는 이전 jar를 푼 사본을 계속 실행합니다. 설치기를 실행하거나, 인자 파일을 jar로 되돌리는
+  `prepare-host`를 실행하십시오.
+- **18.4.0 이전에 설치한 곳**은 설치기를 한 번 다시 실행하면 적용됩니다. 18.4.0으로의 갱신은 이전 릴리스의 업데이터가 하며 jar만 바꿉니다.
 
 ### 설치 뒤
 

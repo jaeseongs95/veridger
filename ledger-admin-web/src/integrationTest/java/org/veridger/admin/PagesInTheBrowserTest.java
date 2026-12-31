@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -45,17 +46,15 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.console.Paging;
 import org.veridger.admin.support.AdminServerTest;
-import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.admin.support.DevToolsBrowser;
-import org.veridger.admin.support.DevToolsBrowser.Device;
+import org.veridger.admin.support.ConsolePages;
 import org.veridger.admin.support.Seeds;
-import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
+import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.CiTokenService.IssueCommand;
 import org.veridger.application.ci.OidcTrustService;
@@ -98,6 +97,9 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.browser.DevToolsBrowser;
+import org.veridger.testing.browser.DevToolsBrowser.Device;
+import org.veridger.testing.browser.TestBrowser;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -116,9 +118,33 @@ class PagesInTheBrowserTest {
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
 
+    /** The least width that the screen gives a column. */
+    private static final double NARROWEST_COLUMN = 56;
+
+    /** The words and controls of a table that reach past the right edge of their cell, one in a line. */
+    private static final String OUT_OF_ITS_CELL = """
+            [...document.querySelectorAll('tbody td')].filter((cell) => cell.checkVisibility()).flatMap((cell) => {
+              const edge = cell.getBoundingClientRect().right + 1;
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              const shown = [...cell.querySelectorAll('button, a, svg')].map((el) => [el.getBoundingClientRect(), el.tagName]);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                // a text that ends in an ellipsis says that it is cut
+                if (getComputedStyle(node.parentElement).textOverflow !== 'ellipsis') {
+                  shown.push(...[...range.getClientRects()].map((rect) => [rect, node.textContent]));
+                }
+              }
+              return shown.filter(([rect]) => rect.width > 0 && rect.right > edge)
+                  .map(([rect, what]) => what + ' (' + Math.round(rect.right - edge) + 'px)');
+            }).join('\\n')""";
+
     /** The windows of a device in which its pages are looked at: the ones that most people have. */
     private record Windows(Device device, List<int[]> sizes) {
     }
+
+    /** The widest window of a desktop, on the other side of its layout steps from the one that most have. */
+    private static final int[] WIDEST = {3440, 1440};
 
     private static final List<Windows> DEVICES = List.of(
             new Windows(Device.PHONE, List.of(new int[] {360, 800}, new int[] {384, 832}, new int[] {390, 844}, new int[] {412, 892},
@@ -127,7 +153,7 @@ class PagesInTheBrowserTest {
                     new int[] {820, 1180}, new int[] {1180, 820}, new int[] {1280, 800})),
             // the last one is a window of 1280 by 800 at a zoom of 200%
             new Windows(Device.DESKTOP, List.of(new int[] {1366, 768}, new int[] {1600, 900}, new int[] {1920, 1080},
-                    new int[] {1920, 1200}, new int[] {2560, 1440}, new int[] {3440, 1440}, new int[] {640, 400})));
+                    new int[] {1920, 1200}, new int[] {2560, 1440}, WIDEST, new int[] {640, 400})));
 
     /**
      * The function {@code cutText(root, right)}: the texts shown in {@code root} that a person cannot read to their end,
@@ -163,7 +189,12 @@ class PagesInTheBrowserTest {
                   const scrolls = [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll");
                   const shortened = el !== root && style.display !== "inline"
                       && (style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none");
-                  const reached = el.closest("a[href], button, summary") || el.parentElement.querySelector("button") || el.closest("[title]");
+                  // the link or button may be around the text or be it; the button that copies a text stands beside it, with the
+                  // word about the copy after it; the button that shows the whole text stands after it
+                  const next = el.nextElementSibling;
+                  const reached = el.closest("a[href], button, summary") || el.querySelector(":scope > a[href], :scope > button")
+                      || el.parentElement.querySelector(":scope > span > button + output")
+                      || next?.matches("button[aria-expanded]") || next?.querySelector(":scope > button[aria-expanded]");
                   if (scrolls || shortened && reached) { readable = true; break; }
                   if (style.display !== "inline" && ["hidden", "clip"].includes(style.overflowX)) {
                     over = Math.max(over, end - box.right);
@@ -176,7 +207,8 @@ class PagesInTheBrowserTest {
                 }
                 if (!readable) { over = Math.max(over, end - right); }
                 if (over > 1.5) {
-                  cut.push(node.data.trim().slice(0, 40) + "(over=" + Math.round(over) + ")");
+                  cut.push(node.data.trim().slice(0, 40) + "(over=" + Math.round(over) + ") in "
+                      + parent.outerHTML.replace(/\\s+/g, " ").slice(0, 120));
                 }
               }
               return cut;
@@ -230,14 +262,17 @@ class PagesInTheBrowserTest {
               }
               for (const table of document.querySelectorAll("table:has(th[data-column])")) {
                 const hidden = table.offsetWidth - table.parentElement.clientWidth;
-                if (table.checkVisibility() && hidden > 0) { problems.push("the list " + table.caption.textContent + " is wider than its box by " + hidden); }
+                if (table.checkVisibility() && hidden > 0) { problems.push("the list " + table.caption.textContent + " is wider than its \
+              box by " + hidden); }
               }
               for (const text of cutText(document.body, width)) { problems.push("cut: " + text); }
               for (const target of smallTargets(least)) { problems.push("small target: " + target); }
               // a range, the edge of a column, shows no text
-              for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range]), select, textarea")) {
+              for (const field of document.querySelectorAll("input:not([type=hidden], [type=checkbox], [type=radio], [type=range]), \
+              select, textarea")) {
                 const size = parseFloat(getComputedStyle(field).fontSize);
-                if (field.checkVisibility() && size < leastText) { problems.push("small text in " + (field.name || field.id) + ": " + size); }
+                if (field.checkVisibility() && size < leastText) { problems.push("small text in " + (field.name || field.id) + ": " + \
+              size); }
                 if (field.placeholder && !field.value && field.tagName === "INPUT" && getComputedStyle(field).textOverflow !== "ellipsis") {
                   problems.push("a placeholder that is cut in a letter: " + field.placeholder);
                 }
@@ -345,7 +380,8 @@ class PagesInTheBrowserTest {
                 const el = node.parentElement;
                 if (!el || checkedTextEls.has(el)) continue;
                 checkedTextEls.add(el);
-                if (el.closest(".sr-only, [hidden], dialog:not([open]), script, style, template, option, :disabled, [aria-disabled='true']")) continue;
+                if (el.closest(".sr-only, [hidden], dialog:not([open]), script, style, template, option, :disabled, \
+            [aria-disabled='true']")) continue;
                 if (isHiddenByClosedDetails(el)) continue;
                 const cs = getComputedStyle(el);
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -406,6 +442,31 @@ class PagesInTheBrowserTest {
               return problems;
             })(%s)""";
 
+    /** With larger text: what scrolls sideways or is cut, and a list that scrolls without the button of its columns in sight. */
+    private static final String LARGE_TEXT_SCRIPT = """
+            (() => {
+            """ + CUT_TEXT + """
+              const problems = [];
+              const width = document.documentElement.clientWidth;
+              const over = document.documentElement.scrollWidth - width;
+              if (over > 0) {
+                const wide = [...document.querySelectorAll("body *")].filter((el) => el.checkVisibility()
+                    && el.getBoundingClientRect().right > width + 1).map((el) => el.outerHTML.slice(0, 90));
+                problems.push("the page scrolls sideways by " + over + ": " + wide.slice(0, 3).join(" | "));
+              }
+              for (const text of cutText(document.body, width)) { problems.push("cut: " + text); }
+              for (const table of document.querySelectorAll("table")) {
+                const button = table.parentElement.querySelector("button[data-nodrag][aria-haspopup]");
+                const box = table.parentElement.getBoundingClientRect();
+                if (!table.checkVisibility() || table.offsetWidth <= table.parentElement.clientWidth) continue;
+                const at = button?.getBoundingClientRect();
+                if (!at || at.left < box.left - 1 || at.right > box.right + 1) {
+                  problems.push("the button of the columns of " + table.caption.textContent + " is out of sight");
+                }
+              }
+              return problems;
+            })()""";
+
     /** Whether the element that a selector finds is inside of the window, and no text in it is cut. */
     private static final String INSIDE_SCRIPT = """
             (() => {
@@ -433,7 +494,8 @@ class PagesInTheBrowserTest {
               if (look(one) === look(other)) { problems.push("looks like the others: " + one.outerHTML.slice(0, 100)); }
               one.focus({ focusVisible: true });
               const ring = getComputedStyle(one);
-              if (ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) < 2) { problems.push("no ring: " + one.outerHTML.slice(0, 100)); }
+              if (ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) < 2) { problems.push("no ring: " + one.outerHTML.slice(0, \
+            100)); }
               return problems;
             })()""";
 
@@ -460,7 +522,8 @@ class PagesInTheBrowserTest {
               for (const fold of document.querySelectorAll("main details, [role=dialog] details")) fold.open = true;
               const top = overlays().at(-1);
               const within = top ? top.getAttribute("role") + " "
-                  + plain(top.getAttribute("aria-label") ?? document.getElementById(top.getAttribute("aria-labelledby"))?.textContent) + "/" : "";
+                  + plain(top.getAttribute("aria-label") ?? document.getElementById(top.getAttribute("aria-labelledby"))?.textContent) + \
+            "/" : "";
               const found = [];
               for (const el of (top ?? document.body).querySelectorAll("button, [role=tab], [role=menuitem]:not(a)")) {
                 if (!el.checkVisibility({ visibilityProperty: true }) || el.closest("[inert], .sr-only")) continue;
@@ -469,7 +532,7 @@ class PagesInTheBrowserTest {
                 if (tab && el.getAttribute("aria-selected") === "true") continue;
                 const popup = el.getAttribute("aria-haspopup") ?? "";
                 const name = plain(el.getAttribute("aria-label") || el.innerText);
-                if (!tab && !popup && /\\b(sign out|log ?out)\\b/i.test(name)) continue;
+                if (!tab && !popup && /\\b(sign out|log ?out)\\b|로그아웃/i.test(name)) continue;
                 const row = el.closest("tbody tr, ul[aria-label] > li");
                 const list = row?.parentElement.closest("table, ul");
                 const key = row
@@ -515,17 +578,20 @@ class PagesInTheBrowserTest {
     /** Waits for two frames and for every animation that ends, such as a popup that fades in. */
     private static final String STILL_SCRIPT = """
             new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations()
-                .filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished)).then(() => done(true)))))""";
+                .filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished))\
+            .then(() => done(true)))))""";
 
     /** Keeps a press from changing the records: no request but a read leaves the page, and no form is sent. */
     private static final String READ_ONLY_SCRIPT = """
             (() => {
               const reads = (method) => /^(get|head)$/i.test(method);
               const { open, send } = XMLHttpRequest.prototype;
-              XMLHttpRequest.prototype.open = function (method, ...rest) { this.writes = !reads(method); return open.call(this, method, ...rest); };
+              XMLHttpRequest.prototype.open = function (method, ...rest) { this.writes = !reads(method); return open.call(this, method, \
+            ...rest); };
               XMLHttpRequest.prototype.send = function (body) { if (!this.writes) send.call(this, body); };
               const get = window.fetch;
-              window.fetch = (input, init) => reads(init?.method ?? input.method ?? "GET") ? get.call(window, input, init) : new Promise(() => {});
+              window.fetch = (input, init) => reads(init?.method ?? input.method ?? "GET") ? get.call(window, input, init) : new \
+            Promise(() => {});
               HTMLFormElement.prototype.submit = () => {};
               addEventListener("submit", (event) => event.preventDefault(), true);
               return true;
@@ -534,17 +600,14 @@ class PagesInTheBrowserTest {
     /**
      * The texts and controls that something else lies over, so that a person cannot read or press them: the element at a point
      * of theirs is neither they, what holds them, nor what they hold. Looked at are those of the topmost popup, or of the page when
-     * there is none. Meant to lie over others are a popup and a bar that is fixed or sticks, and what is not seen (the select
-     * under a drawn choice) hides nothing. The points are at a quarter, the middle and three quarters of the width: the middle
+     * there is none. Meant to lie over others is a popup alone: a bar that is fixed or sticks leaves room for what is scrolled to
+     * the middle of the window. What is not seen (the select under a drawn choice) hides nothing. The points are at a quarter,
+     * the middle and three quarters of the width: the middle
      * alone misses a neighbour over one end, and a point at an edge falls on the border of the next one. What is left of a box
      * under 4 pixels is a remainder of clipping, not something to read or press.
      */
     private static final String OVERLAP_SCRIPT = """
             (() => {
-              const layerOf = (el) => {
-                while (el && !el.matches("%s") && !["fixed", "sticky"].includes(getComputedStyle(el).position)) el = el.parentElement;
-                return el;
-              };
               // the part of a rect of el that is in the window and not clipped by a box around it
               const seen = (el, rect) => {
                 let { left, top, right, bottom } = rect;
@@ -582,26 +645,36 @@ class PagesInTheBrowserTest {
                 range.selectNodeContents(node);
                 targets.push({ el: node.parentElement, name: node.data.trim().slice(0, 40), rects: () => [...range.getClientRects()] });
               }
-              for (const el of root.querySelectorAll("a[href], button, input:not([type=hidden], [type=range]), select, textarea, summary")) {
+              for (const el of root.querySelectorAll("a[href], button, input:not([type=hidden], [type=range]), select, textarea, \
+            summary")) {
                 const field = el.matches("input:not([type=checkbox], [type=radio]), select, textarea");
                 targets.push({ el, name: el.outerHTML.replace(/\\s+/g, " ").slice(0, 100),
                   rects: () => field ? [written(el)] : [...el.getClientRects()] });
               }
               const problems = new Set();
               for (const { el, name, rects } of targets) {
-                if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest(".sr-only, script, style, option")
+                if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest(".sr-only, script, style, \
+            option")
                     || el.offsetWidth === 1 || getComputedStyle(el).pointerEvents === "none") continue;
-                el.scrollIntoView({ block: "center", inline: "nearest" });
-                for (const rect of rects()) {
-                  const part = seen(el, rect);
+                el.scrollIntoView({ block: "center", inline: "center" });
+                for (let line = 0; line < rects().length; line++) {
+                  // a text of many lines is read line by line: each is brought between the bars before it is looked at
+                  const middle = () => (rects()[line].top + rects()[line].bottom) / 2;
+                  scrollBy(0, middle() - innerHeight / 2);
+                  const part = seen(el, rects()[line]);
                   if (part.width < 4 || part.height < 4) continue;
                   for (const at of [0.25, 0.5, 0.75]) {
                     const hit = document.elementFromPoint(part.left + part.width * at, part.top + part.height / 2);
                     if (!hit || el.contains(hit) || hit.contains(el) || !hit.checkVisibility({ opacityProperty: true })) continue;
                     const label = hit.closest("label");
                     if (label && (label.control === el || label.contains(el))) continue;
-                    const layer = layerOf(hit);
+                    const layer = hit.closest("%s");
                     if (layer && !layer.contains(el)) continue;
+                    // with large text a table is scrolled sideways, and what is under its fixed column is scrolled out from under it
+                    const stuck = hit.closest("td, th");
+                    if (stuck && parseFloat(getComputedStyle(document.documentElement).fontSize) >= 32
+                        && getComputedStyle(stuck).position === "sticky" && stuck.closest("table") === el.closest("table")
+                        && stuck.closest("table").parentElement.scrollWidth > stuck.closest("table").parentElement.clientWidth) continue;
                     problems.add("covered: " + name + " under " + hit.outerHTML.replace(/\\s+/g, " ").slice(0, 100));
                   }
                 }
@@ -609,6 +682,37 @@ class PagesInTheBrowserTest {
               scrollTo(0, 0);
               return [...problems].slice(0, 20);
             })()""".formatted(OVERLAY, OVERLAY);
+
+    /**
+     * What the last press of the Tab key reached. The walk ends when it leaves the page or comes back to its first stop; coming
+     * back to any other stop means that the key cannot get past a part of the page.
+     */
+    private static final String TAB_STEP_SCRIPT = """
+            (() => {
+              const reached = window.__tabbed ??= new Set();
+              const el = document.activeElement;
+              if (!el || el === document.body || el === reached.values().next().value) return { end: true, reached: reached.size };
+              if (reached.has(el)) return { end: true, reached: reached.size, trapped: el.outerHTML.replace(/\\s+/g, " ").slice(0, 120) };
+              reached.add(el);
+              const barOf = (one) => {
+                while (one && !["fixed", "sticky"].includes(getComputedStyle(one).position)) one = one.parentElement;
+                return one;
+              };
+              const box = el.getBoundingClientRect();
+              // of a part that is higher than the window, the middle of what is in it
+              const middle = box.height < innerHeight ? (box.top + box.bottom) / 2
+                : (Math.max(box.top, 0) + Math.min(box.bottom, innerHeight)) / 2;
+              const bar = barOf(document.elementFromPoint(box.left + box.width / 2, middle));
+              const hidden = box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth
+                || bar && !bar.contains(el) && !el.contains(bar);
+              return { end: false, hidden: hidden ? [el.outerHTML.replace(/\\s+/g, " ").slice(0, 120)] : [] };
+            })()""";
+
+    /** The page that sends the browser back to the app does so as it opens; here it stays, to be looked at. */
+    private static final String STAY_ON_THE_READY_PAGE = """
+            if (location.pathname === "/oauth/authorize/ready") {
+              navigation.addEventListener("navigate", (event) => { if (event.cancelable) event.preventDefault(); });
+            }""";
 
     /** The checker of accessibility rules of the frontend's packages; tests run in the folder of the module. */
     private static final Path AXE = Path.of("frontend/node_modules/axe-core/axe.min.js");
@@ -659,6 +763,8 @@ class PagesInTheBrowserTest {
     private final SaveService saves;
 
     private final ItemStatusService statuses;
+
+    private final AttachmentStore attachmentStore;
 
     private final TestSql jdbc;
 
@@ -721,6 +827,10 @@ class PagesInTheBrowserTest {
         screens.put("oauth-ci", "/oauth?tab=ci");
         screens.put("oauth-audit", "/oauth?tab=audit");
         screens.put("oauth-consent", data.consentPath());
+        screens.put("oauth-entry", data.entryPath());
+        screens.put("oauth-ready", data.readyPath());
+        screens.put("attachment-details", "/attachments/" + encode(data.attachmentId()) + "/details");
+        screens.put("attachment-viewer", "/attachments/" + encode(data.attachmentId()) + "/view");
         screens.put("tests", "/tests?project=" + data.project().project());
         screens.put("tests-new", "/tests/new?project=" + data.project().project());
         screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
@@ -765,7 +875,8 @@ class PagesInTheBrowserTest {
     @Test
     @DisplayName("every page of the console fits every window of a phone, a tablet and a desktop, with its folds closed and open, in the "
             + "light and in the dark theme, and breaks no rule of the content security policy; a time takes two "
-            + "lines at most, and the pointer tells what can be pressed")
+            + "lines at most, and the pointer tells what can be pressed; the Tab key goes round each page and no bar hides what "
+            + "has the focus")
     void everyPageFitsEveryWindow() throws Exception {
         assertThat(sideBySide(inHalves(pagesOf(records(), projectWithAWaiver()), this::lookAtAll))).isEmpty();
     }
@@ -791,8 +902,12 @@ class PagesInTheBrowserTest {
         List<String> problems = new ArrayList<>();
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signIn(browser, windows.device());
+            int[] first = windows.sizes().getFirst();
             for (Map.Entry<String, String> page : pages) {
                 look(browser, windows, page.getValue(), problems);
+                browser.open(base() + page.getValue(), first[0], first[1], windows.device());
+                ConsolePages.drawn(browser);
+                tabThrough(browser, page.getValue() + " on a " + windows.device(), problems);
                 watched(browser, page.getKey(), problems);
             }
             look(browser, windows, "/no-such-page", problems);
@@ -833,20 +948,47 @@ class PagesInTheBrowserTest {
         verifyOpenedParts(Device.DESKTOP);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10689")
+    @Test
+    @Tag("opened-parts-desktop")
+    @DisplayName("every tab, popup window and menu of every page of the console fits the window of a desktop in Korean and covers "
+            + "none of its own texts and controls")
+    void everyOpenedPartFitsTheWindowOfADesktopInKorean() throws Exception {
+        try (DevToolsBrowser korean = DevToolsBrowser.start(chrome.folder().resolve("ko-opened"), 1440, 900, "ko-KR",
+                "ko-KR,ko;q=0.9,en;q=0.5")) {
+            verifyOpenedParts(Device.DESKTOP, () -> {
+                DevToolsBrowser browser = korean.page(1440, 900);
+                browser.setLanguage("ko-KR", "ko-KR,ko;q=0.9,en;q=0.5");
+                return browser;
+            }, (visit, where) -> {
+                if (!"ko".equals(visit.evaluate("document.documentElement.lang").asString())) {
+                    visit.problems().add(where + ": not in Korean");
+                }
+                inWindows(visit, where);
+            });
+        }
+    }
+
     /** The pages of a device that are open at once: most of the time a check waits for its page. */
     private static final int PAGES_AT_ONCE = 6;
 
     private void verifyOpenedParts(Device device) throws Exception {
+        String axe = Files.readString(AXE);
+        verifyOpenedParts(device, () -> chrome.get().page(1440, 900), (visit, where) -> lookAtShown(visit, where, axe));
+    }
+
+    /** Opens every part of every page in the browsers that {@code browsers} makes, and {@code look}s at each. */
+    private void verifyOpenedParts(Device device, Callable<DevToolsBrowser> browsers, BiConsumer<Visit, String> look)
+            throws Exception {
         Windows windows = DEVICES.stream().filter(one -> one.device() == device).findFirst().orElseThrow();
         Map<String, Integer> opened = new ConcurrentHashMap<>();
         Queue<String> without = new ConcurrentLinkedQueue<>();
-        String axe = Files.readString(AXE);
         List<Map.Entry<String, String>> all = List.copyOf(pagesOf(records(), projectWithAWaiver()).entrySet());
 
         List<String> problems = sideBySide(IntStream.range(0, PAGES_AT_ONCE).<Callable<List<String>>>mapToObj(part -> {
             List<Map.Entry<String, String>> pages = IntStream.iterate(part, i -> i < all.size(), i -> i + PAGES_AT_ONCE)
                     .mapToObj(all::get).toList();
-            return () -> openAll(windows, pages, axe, opened, without);
+            return () -> openAll(windows, pages, browsers, look, opened, without);
         }).toList());
 
         // a test that opens nothing would find nothing wrong
@@ -857,35 +999,40 @@ class PagesInTheBrowserTest {
     }
 
     /**
-     * One page in one browser, the window in which its parts are pressed and the windows in which they are looked at, the parts
-     * of it that were already opened, and what is found.
+     * One page in one browser, the window in which its parts are pressed and the windows in which they are looked at, how they
+     * are looked at, the parts of it that were already opened, and what is found.
      */
-    private record Visit(DevToolsBrowser browser, Windows windows, int[] window, List<int[]> looked, String path, String axe,
-            Set<String> seen, Map<String, Integer> opened, List<String> problems) {
+    private record Visit(DevToolsBrowser browser, Windows windows, int[] window, List<int[]> looked, String path,
+            BiConsumer<Visit, String> look, Set<String> seen, Map<String, Integer> opened, List<String> problems) {
+
+        private JsonNode evaluate(String script) {
+            return browser.evaluate(script);
+        }
     }
 
-    private List<String> openAll(Windows windows, List<Map.Entry<String, String>> pages, String axe, Map<String, Integer> opened,
-            Queue<String> without) throws Exception {
+    private List<String> openAll(Windows windows, List<Map.Entry<String, String>> pages, Callable<DevToolsBrowser> browsers,
+            BiConsumer<Visit, String> look, Map<String, Integer> opened, Queue<String> without) throws Exception {
         List<String> problems = new ArrayList<>();
         Set<String> navigation = new HashSet<>();
-        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+        try (DevToolsBrowser browser = browsers.call()) {
             signIn(browser, windows.device());
             // the copy buttons are pressed like the others: the browser of a person copies when they are pressed
             browser.allowClipboard();
             int[] first = windows.sizes().getFirst();
             int[] last = windows.sizes().getLast();
+            List<int[]> looked = windows.device() == Device.DESKTOP ? List.of(first, WIDEST, last) : List.of(first, last);
             for (Map.Entry<String, String> page : pages) {
                 Set<String> seen = new HashSet<>(navigation);
-                Visit visit = new Visit(browser, windows, first, List.of(first, last), page.getValue(), axe, seen, opened, problems);
+                Visit visit = new Visit(browser, windows, first, looked, page.getValue(), look, seen, opened, problems);
                 reach(visit, List.of());
-                lookAtShown(visit, page.getValue() + " on a " + windows.device() + ", as it opens");
+                look.accept(visit, page.getValue() + " on a " + windows.device() + ", as it opens");
                 // looking has left the last window: what can be opened is read and pressed in one and the same window
                 reach(visit, List.of());
                 if (openEach(visit, List.of()) == 0) {
                     without.add(page.getKey() + " on a " + windows.device());
                 }
                 // and what only the last window shows, such as the button of a menu that a wide one has beside the page
-                Visit narrow = new Visit(browser, windows, last, List.of(last), page.getValue(), axe, seen, opened, problems);
+                Visit narrow = new Visit(browser, windows, last, List.of(last), page.getValue(), look, seen, opened, problems);
                 reach(narrow, List.of());
                 openEach(narrow, List.of());
                 seen.stream().filter(key -> key.startsWith("nav:")).forEach(navigation::add);
@@ -901,7 +1048,7 @@ class PagesInTheBrowserTest {
      */
     private int openEach(Visit visit, List<String> pressed) {
         int count = 0;
-        for (JsonNode opener : visit.browser().evaluate(OPENERS_SCRIPT)) {
+        for (JsonNode opener : visit.evaluate(OPENERS_SCRIPT)) {
             String key = opener.path("key").asString();
             if (!visit.seen().add(key)) {
                 continue;
@@ -920,7 +1067,7 @@ class PagesInTheBrowserTest {
             }
             count++;
             visit.opened().merge(outcome, 1, Integer::sum);
-            lookAtShown(visit, where);
+            visit.look().accept(visit, where);
             // looking has changed the window: the next part is looked for in the one in which it is pressed
             if (reach(visit, next) != null) {
                 count += openEach(visit, next);
@@ -939,7 +1086,7 @@ class PagesInTheBrowserTest {
         // a press may have changed what the browser keeps, such as the columns of a list
         browser.evaluate("localStorage.clear(), sessionStorage.clear()");
         browser.open(base() + visit.path(), window[0], window[1], visit.windows().device());
-        drawn(browser);
+        ConsolePages.drawn(browser);
         browser.settleRequests();
         browser.evaluate(READ_ONLY_SCRIPT);
         String outcome = "nothing";
@@ -958,22 +1105,28 @@ class PagesInTheBrowserTest {
     }
 
     /**
-     * Looks at what is shown, the page as it opens or an opened part, in both themes, in the window that most have and in the
-     * last one of the device, which is its narrowest, its lowest or its zoomed one; a part that only the last one shows is looked
-     * at there alone.
+     * Looks at what is shown, the page as it opens or an opened part, in both themes, in the window that most have, on a desktop
+     * in its widest one too, and in the last one of the device, which is its narrowest, its lowest or its zoomed one; a part
+     * that only the last one shows is looked at there alone.
      */
-    private static void lookAtShown(Visit visit, String where) {
+    private static void lookAtShown(Visit visit, String where, String axe) {
         DevToolsBrowser browser = visit.browser();
         standsOut(browser, where, visit.problems());
         // evaluated by the DevTools protocol, so the content security policy of the page stays as it is
         if (!browser.evaluate("Boolean(window.axe)").asBoolean()) {
-            browser.evaluate(visit.axe() + "\n;true");
+            browser.evaluate(axe + "\n;true");
         }
         for (String theme : List.of("light", "dark")) {
             browser.evaluate("document.documentElement.dataset.theme = " + quoted(theme));
             browser.evaluate(STILL_SCRIPT);
             told(browser.evaluate(AXE_SCRIPT.formatted(quoted(theme))), where, visit.problems());
         }
+        inWindows(visit, where);
+    }
+
+    /** Whether what is shown fits each window of the visit and covers none of itself. */
+    private static void inWindows(Visit visit, String where) {
+        DevToolsBrowser browser = visit.browser();
         for (int[] size : visit.looked()) {
             browser.setViewport(size[0], size[1], visit.windows().device());
             browser.evaluate(STILL_SCRIPT);
@@ -997,7 +1150,7 @@ class PagesInTheBrowserTest {
     private void look(DevToolsBrowser browser, Windows windows, String path, List<String> problems) {
         int[] first = windows.sizes().getFirst();
         browser.open(base() + path, first[0], first[1], windows.device());
-        drawn(browser);
+        ConsolePages.drawn(browser);
         standsOut(browser, path + " on a " + windows.device(), problems);
         for (String folds : List.of("closed", "open")) {
             if ("open".equals(folds)) {
@@ -1034,12 +1187,6 @@ class PagesInTheBrowserTest {
         browser.runtimeExceptions().forEach(failure -> problems.add(page + ": exception: " + failure));
         browser.consoleErrors().forEach(error -> problems.add(page + ": console: " + error));
         browser.clearObservedErrors();
-    }
-
-    /** Waits until React has drawn the page. */
-    private static void drawn(DevToolsBrowser browser) {
-        browser.until("document.getElementById('app').childElementCount > 0");
-        browser.settle();
     }
 
     /** Presses the last shown button of the page with that name: the one of a row comes after the one of the page. */
@@ -1080,7 +1227,7 @@ class PagesInTheBrowserTest {
                         }
                         int[] first = windows.sizes().getFirst();
                         browser.open(base() + path, first[0], first[1], windows.device());
-                        drawn(browser);
+                        ConsolePages.drawn(browser);
                         verifyFocusStaysInSight(browser, path + " on a " + windows.device());
                     }
                     for (String path : others) {
@@ -1106,7 +1253,7 @@ class PagesInTheBrowserTest {
                 for (int[] size : windows.sizes()) {
                     String where = " at " + size[0] + "x" + size[1] + " on a " + windows.device();
                     browser.open(base() + "/projects", size[0], size[1], windows.device());
-                    drawn(browser);
+                    ConsolePages.drawn(browser);
                     pressButton(browser, "More actions");
                     browser.until("document.querySelector('[role=menu]')");
                     browser.settle();
@@ -1135,7 +1282,7 @@ class PagesInTheBrowserTest {
             try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
                 signIn(browser, device);
                 browser.open(list, 1366, 1024, device);
-                drawn(browser);
+                ConsolePages.drawn(browser);
                 List<String> before = columns(browser);
 
                 JsonNode edge = box(browser, "id");
@@ -1156,7 +1303,7 @@ class PagesInTheBrowserTest {
                 assertThat(browser.evaluate("location.href").asString()).as("the list is not sorted by the drag").isEqualTo(list);
 
                 browser.open(list, 1366, 1024, device);
-                drawn(browser);
+                ConsolePages.drawn(browser);
                 assertThat(columns(browser)).as("the order when it is opened again").isEqualTo(moved);
                 assertThat(box(browser, "id").path("width").asDouble()).isCloseTo(wider.path("width").asDouble(), within(2.0));
 
@@ -1183,7 +1330,7 @@ class PagesInTheBrowserTest {
                 signIn(browser, windows.device());
                 for (int[] size : windows.sizes()) {
                     browser.open(base() + "/history?project=" + project.project(), size[0], size[1], windows.device());
-                    drawn(browser);
+                    ConsolePages.drawn(browser);
                     String where = " at " + size[0] + "x" + size[1] + " on a " + windows.device();
                     if (!columns(browser).contains("op")) {
                         problems.add("the column is left out" + where);
@@ -1195,7 +1342,11 @@ class PagesInTheBrowserTest {
                     // a word that is broken into its letters makes a row of many lines
                     if (browser.evaluate("[...document.querySelectorAll('main tbody tr')].some((row) => row.offsetHeight > 72)")
                             .asBoolean()) {
-                        problems.add("a row is higher than its two lines" + where);
+                        problems.add("a row is higher than its two lines" + where + ": " + browser.evaluate(
+                                "(() => [...[...document.querySelectorAll('main tbody tr')].find((row) => row.offsetHeight > 72).cells]"
+                                        + ".map((cell) => cell.offsetWidth + ':' + Math.max(0, ...[...cell.children].map((one) => "
+                                                + "one.offsetHeight))"
+                                        + " + ':' + cell.textContent.slice(0, 30)).join(' | '))()").asString());
                     }
                 }
             }
@@ -1216,13 +1367,45 @@ class PagesInTheBrowserTest {
         return browser.evaluate("document.querySelector('th[data-column=\"" + column + "\"]').getBoundingClientRect().toJSON()");
     }
 
+    /** A client with the longest ID that the ledger holds, which has no place to break in: the list of clients shows it whole. */
+    private void clientWithTheLongestId() {
+        jdbc.sql("INSERT INTO oauth_client (client_id, client_name, redirect_uris_json, reg_kind, auth_method, created_at, created_by) "
+                + "VALUES (:id, 'Client with a long ID', :uris, 'MANUAL', 'NONE', :now, 'token:owner')")
+                .param("id", ("oc_viewport-" + UUID.randomUUID() + UUID.randomUUID()).substring(0, 64))
+                .param("uris", "[\"" + CALLBACK_URI + "\"]")
+                .param("now", Timestamp.from(clock.instant()))
+                .update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10731")
+    @Test
+    @DisplayName("a column that is made as narrow as it gets breaks what its cells hold into lines: nothing leaves a cell, "
+            + "where the box of the cell would cut it unsaid")
+    void aNarrowColumnShowsItsCellsWhole() throws Exception {
+        clientWithTheLongestId();
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+            signIn(browser, Device.DESKTOP);
+            browser.open(base() + "/oauth", 1366, 768, Device.DESKTOP);
+            ConsolePages.drawn(browser);
+            for (String column : List.of("id", "created")) {
+                JsonNode head = box(browser, column);
+                double middle = head.path("top").asDouble() + head.path("height").asDouble() / 2;
+                browser.drag(head.path("right").asDouble() - 3, middle, head.path("left").asDouble(), middle);
+                assertThat(box(browser, column).path("width").asDouble()).as("the column %s got narrow", column)
+                        .isCloseTo(NARROWEST_COLUMN, within(1.0));
+                assertThat(browser.evaluate(OUT_OF_ITS_CELL).asString()).as("what leaves its cell beside %s", column).isEmpty();
+            }
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10515")
     @Test
     @DisplayName("an issue with long texts and dozens of deliverables, observed cases and links opens in a page of a few windows, and "
             + "so does each of its tabs")
     void aRecordWithVeryMuchStaysShort() throws Exception {
         Seeded project = seeds.project();
-        String paragraph = "The saved file loses its extension when its name is longer than the file system takes.\n\n- first\n- second\n\n";
+        String paragraph = "The saved file loses its extension when its name is longer than the file system takes.\n\n- first\n- "
+                + "second\n\n";
         String text = paragraph.repeat(4000 / paragraph.length());
         String issue = seeds.issue(project, "A name of a record that goes on and on ".repeat(7).strip());
         saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "issue", issue, 1L,
@@ -1242,7 +1425,7 @@ class PagesInTheBrowserTest {
             try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
                 signIn(browser, windows.device());
                 browser.open(base() + "/issues/" + encode(issue), size[0], size[1], windows.device());
-                drawn(browser);
+                ConsolePages.drawn(browser);
                 assertThat(browser.evaluate("document.documentElement.scrollHeight / innerHeight").asDouble())
                         .as("windows of the page on a %s", windows.device()).isLessThan(windows.device() == Device.PHONE ? 10 : 6);
                 for (String part : List.of("Observed cases40", "Deliverables40", "Links60")) {
@@ -1251,7 +1434,8 @@ class PagesInTheBrowserTest {
                     JsonNode shown = browser.evaluate("""
                             (() => {
                               const part = document.querySelector('[role="tabpanel"]:not([hidden])');
-                              return { top: part.getBoundingClientRect().top / innerHeight, windows: document.documentElement.scrollHeight / innerHeight };
+                              return { top: part.getBoundingClientRect().top / innerHeight, windows: \
+                            document.documentElement.scrollHeight / innerHeight };
                             })()""");
                     assertThat(shown.path("top").asDouble()).as("%s is on the screen of a %s", part, windows.device()).isBetween(0.0, 0.9);
                     assertThat(shown.path("windows").asDouble()).as("windows of %s on a %s", part, windows.device())
@@ -1272,7 +1456,7 @@ class PagesInTheBrowserTest {
             try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
                 signIn(browser, windows.device());
                 browser.open(base() + "/oauth?tab=keys", size[0], size[1], windows.device());
-                drawn(browser);
+                ConsolePages.drawn(browser);
                 for (boolean forced : List.of(false, true)) {
                     if (forced) {
                         browser.forceColors("dark");
@@ -1307,11 +1491,11 @@ class PagesInTheBrowserTest {
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signIn(browser, Device.DESKTOP);
             browser.open(base() + list, 1366, 768, Device.DESKTOP);
-            drawn(browser);
+            ConsolePages.drawn(browser);
             assertThat(browser.evaluate(SESSIONS_ON_SCREEN).asInt()).as("sessions on the first screen").isGreaterThanOrEqualTo(10);
             browser.open(base() + list + "&session=" + encode(list.substring("/grants?host=".length()) + ":session-3"), 1366, 768,
                     Device.DESKTOP);
-            drawn(browser);
+            ConsolePages.drawn(browser);
             assertThat(browser.evaluate(SESSIONS_ON_SCREEN).asInt()).as("sessions beside the details").isGreaterThanOrEqualTo(10);
             assertThat(browser.evaluate("document.querySelector('main section').innerText").asString()).contains("session-3");
         }
@@ -1326,11 +1510,11 @@ class PagesInTheBrowserTest {
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signIn(browser, Device.PHONE);
             browser.open(base() + list, 390, 844, Device.PHONE);
-            drawn(browser);
+            ConsolePages.drawn(browser);
             assertThat(browser.evaluate(SESSIONS_ON_SCREEN).asInt()).as("sessions on the first screen").isGreaterThanOrEqualTo(5);
             browser.open(base() + list + "&session=" + encode(list.substring("/grants?host=".length()) + ":session-3"), 390, 844,
                     Device.PHONE);
-            drawn(browser);
+            ConsolePages.drawn(browser);
             assertThat(browser.evaluate("document.querySelector('main').innerText").asString()).contains("session-3")
                     .doesNotContain("session-4");
         }
@@ -1344,6 +1528,58 @@ class PagesInTheBrowserTest {
             grants.grant(new GrantCommand(host + ":session-" + i, project.project(), List.of("read"), null, null), TestOwners.OWNER);
         }
         return host;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10691")
+    @Test
+    @DisplayName("with the text of the browser at twice its size every page of the console fits the window of a phone, a tablet and a "
+            + "desktop: nothing scrolls sideways, no text is cut or covered, and a list that scrolls keeps the button of its columns "
+            + "in sight")
+    void everyPageFitsWithTwiceTheText() throws Exception {
+        assertThat(sideBySide(inHalves(pagesOf(records(), projectWithAWaiver()), this::lookAtLargeText))).isEmpty();
+    }
+
+    private List<String> lookAtLargeText(Windows windows, List<Map.Entry<String, String>> pages) throws Exception {
+        List<String> problems = new ArrayList<>();
+        // a desktop also has its narrow window, where the pages of the console have the least room
+        List<int[]> sizes = windows.device() == Device.DESKTOP
+                ? List.of(windows.sizes().getFirst(), new int[] {481, 800}) : List.of(windows.sizes().getFirst());
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+            signIn(browser, windows.device());
+            browser.textSize(32);
+            for (Map.Entry<String, String> page : pages) {
+                for (int[] size : sizes) {
+                    browser.open(base() + page.getValue(), size[0], size[1], windows.device());
+                    ConsolePages.drawn(browser);
+                    browser.settleRequests();
+                    String where = page.getValue() + " with twice the text at " + size[0] + "x" + size[1] + " on a " + windows.device();
+                    if (!"32px".equals(browser.evaluate("getComputedStyle(document.documentElement).fontSize").asString())) {
+                        problems.add(where + ": the text did not grow");
+                    }
+                    told(browser.evaluate(LARGE_TEXT_SCRIPT), where, problems);
+                    told(browser.evaluate(OVERLAP_SCRIPT), where, problems);
+                }
+                watched(browser, page.getKey() + " with twice the text", problems);
+            }
+        }
+        return problems;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10692")
+    @Test
+    @DisplayName("on a phone the first record of the deliverables is on the first screen, below the filters of the list")
+    void theFiltersOfTheDeliverablesLeaveRoomForTheListOnAPhone() throws Exception {
+        String list = "/deliverables?project=" + records().project().project();
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+            signIn(browser, Device.PHONE);
+            for (int[] size : DEVICES.getFirst().sizes()) {
+                browser.open(base() + list, size[0], size[1], Device.PHONE);
+                ConsolePages.drawn(browser);
+                browser.settleRequests();
+                assertThat(browser.evaluate("document.querySelector('main ul[aria-label] > li').getBoundingClientRect().bottom "
+                        + "<= innerHeight").asBoolean()).as("the first deliverable at %sx%s", size[0], size[1]).isTrue();
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9777")
@@ -1382,7 +1618,7 @@ class PagesInTheBrowserTest {
         try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signIn(browser, Device.DESKTOP);
             browser.open(base() + "/tests/new?project=" + project.project());
-            drawn(browser);
+            ConsolePages.drawn(browser);
             write(browser, "title", "An amount is stored");
             write(browser, "purpose", "A typed amount must not change.");
             write(browser, "inputs", "amount = 10");
@@ -1396,15 +1632,15 @@ class PagesInTheBrowserTest {
 
             String listed = "document.querySelector('main').innerText.includes(" + quoted(number) + ")";
             browser.open(base() + withoutTest);
-            drawn(browser);
+            ConsolePages.drawn(browser);
             assertThat(browser.evaluate(listed).asBoolean()).as("listed as a case without a test").isTrue();
             seeds.syncSuite(project, "backend", new TestInput("org.example.AmountTest#isStored", number.replaceAll(".*-TC-|-\\d+$", ""),
                     List.of(number), "junit", "src/test/java/org/example/AmountTest.java", false));
             browser.open(base() + withoutTest);
-            drawn(browser);
+            ConsolePages.drawn(browser);
             assertThat(browser.evaluate(listed).asBoolean()).as("a test carries the number now").isFalse();
             browser.open(base() + "/tests/" + encode(number));
-            drawn(browser);
+            ConsolePages.drawn(browser);
             pressButton(browser, "Test in code");
             browser.settle();
             assertThat(browser.evaluate("document.querySelector('main').innerText").asString())
@@ -1428,17 +1664,33 @@ class PagesInTheBrowserTest {
         browser.type(text);
     }
 
-    /** Signs in as the device: a session belongs to the browser that made it. */
+    /** Signs in as the device; the browser then stays on the page that would send it back to the app. */
     private void signIn(DevToolsBrowser browser, Device device) {
-        browser.setViewport(1440, 900, device);
-        browser.open(base() + "/login");
-        drawn(browser);
-        browser.evaluate("document.getElementById('token').focus()");
-        browser.type(AdminTestSettings.TOKEN);
-        browser.press(DevToolsBrowser.Key.ENTER);
-        browser.until("location.pathname !== '/login'");
-        browser.settle();
-        browser.clearObservedErrors();
+        browser.onNewDocuments(STAY_ON_THE_READY_PAGE);
+        ConsolePages.signIn(browser, base(), device);
+    }
+
+    /**
+     * Goes round the page with the Tab key: each thing that takes the focus is in the window and no bar hides it, and the key
+     * leads out again, so that nothing holds it.
+     */
+    private static void tabThrough(DevToolsBrowser browser, String where, List<String> problems) {
+        // the key visits an element of the page once before it leaves the page, so no walk is longer than the page has elements
+        for (int left = browser.evaluate("document.querySelectorAll('*').length").asInt(); left > 0; left--) {
+            browser.press(DevToolsBrowser.Key.TAB);
+            JsonNode step = browser.evaluate(TAB_STEP_SCRIPT);
+            step.path("hidden").forEach(hidden -> problems.add(where + ": the focus is out of sight: " + hidden.asString()));
+            if (step.path("end").asBoolean()) {
+                if (step.path("reached").asInt() == 0) {
+                    problems.add(where + ": nothing takes the Tab key");
+                }
+                if (step.has("trapped")) {
+                    problems.add(where + ": the Tab key goes back before it left the page, at " + step.path("trapped").asString());
+                }
+                return;
+            }
+        }
+        problems.add(where + ": the Tab key never comes round");
     }
 
     private static void verifyFocusStaysInSight(DevToolsBrowser browser, String label) {
@@ -1514,12 +1766,16 @@ class PagesInTheBrowserTest {
                 titles.get(1), null));
         adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(), unbroken, titles.get(1),
                 titles.get(1), titles.get(1), titles.get(1), Seeds.AUTHOR, null, "ACCEPTED", null, null, null, Seeds.REASON));
+        // the newest row of the history is of a record with the long milestone
+        if (Seeds.newIssue(project, titles.get(0)) instanceof BatchOpInput.Save one) {
+            seeds.saveAll(List.of(new BatchOpInput.Save(one.entity(), one.fields(), one.reason(), null, 0L, LONG_MILESTONE, null)));
+        }
         return project;
     }
 
     private record SeededData(Seeded project, String milestoneId, String issueId, String specId, String taskId,
-            String adrId, long deliverableId, String verificationId, String consentPath,
-            String testCaseId, String testRunId, String sharedRuleSetCode) {
+            String adrId, long deliverableId, String verificationId, String consentPath, String entryPath, String readyPath,
+            String attachmentId, String testCaseId, String testRunId, String sharedRuleSetCode) {
     }
 
     /** A project in which the owner completed a task without a check of it and gave the reason. */
@@ -1554,10 +1810,14 @@ class PagesInTheBrowserTest {
                 "Keep monolithic CSS; adopt a build step.",
                 "Predictable cascade without build tools.", Seeds.AUTHOR, null, "ACCEPTED", null, null, null,
                 Seeds.REASON)).id();
+        attachmentStore.prepare();
+        String attachmentId = seeds.attachment("responsive-viewport-inspection-report-of-every-device-and-theme.md",
+                "text/markdown", ("# Inspection of the viewports\n\n| device | width |\n| --- | --- |\n| phone | 390 |\n\n"
+                        + "org.example.console.ResponsiveLayoutTest#noScreenScrollsSideways\n").getBytes(StandardCharsets.UTF_8));
         long deliverableId = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
                 UUID.randomUUID().toString(), "issue", issueId, "code_change", "a".repeat(40), Seeds.REASON,
                 "https://example.org/commits/1", "Updated responsive stylesheets.", "https://example.org/ci/1",
-                "passed", null, false, seeds.archivedAttachment())).deliverableId();
+                "passed", null, false, attachmentId)).deliverableId();
         String verificationId = verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(
                 UUID.randomUUID().toString(), project.project(), List.of(new TargetInput("issue", issueId)),
                 "Checked nine viewports in headless Chromium.",
@@ -1606,6 +1866,7 @@ class PagesInTheBrowserTest {
                 Integer.MAX_VALUE);
         assertThat(registered).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) registered).client().client().clientId();
+        clientWithTheLongestId();
         jdbc.sql("""
                 INSERT INTO oauth_token_family (
                     family_id, client_id, author_id, resource_uri, granted_scopes, approved_by,
@@ -1622,7 +1883,8 @@ class PagesInTheBrowserTest {
         jdbc.sql("INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at) VALUES (:kid, :pub, 'VERIFY_ONLY', :ts)")
                 .param("kid", keyId).param("pub", pubKey).param("ts", Timestamp.from(clock.instant().minusSeconds(60)))
                 .update();
-        jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, NULL, NULL, :note)")
+        jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, "
+                + "NULL, NULL, :note)")
                 .param("id", "okr_vp_" + UUID.randomUUID().toString().substring(0, 8))
                 .param("by", "token:owner").param("ts", Timestamp.from(clock.instant()))
                 .param("note", "Quarterly signing key rotation request for viewport verification").update();
@@ -1665,7 +1927,7 @@ class PagesInTheBrowserTest {
         byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".getBytes(StandardCharsets.US_ASCII));
         String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        String consentPath = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
+        String request = UriComponentsBuilder.newInstance()
                 .queryParam("client_id", clientId)
                 .queryParam("redirect_uri", CALLBACK_URI)
                 .queryParam("response_type", "code")
@@ -1675,9 +1937,16 @@ class PagesInTheBrowserTest {
                 .queryParam("resource", RESOURCE_URI)
                 .queryParam("scope", "mcp:tools offline_access")
                 .build().toUriString();
+        String readyPath = UriComponentsBuilder.fromPath("/oauth/authorize/ready")
+                .queryParam("denied", "true")
+                .queryParam("client_id", clientId)
+                .queryParam("redirect_uri", CALLBACK_URI)
+                .queryParam("state", "vp-state")
+                .build().toUriString();
 
         return new SeededData(project, milestoneId, issueId, specId, taskId, adrId, deliverableId,
-                verificationId, consentPath, testCaseId, runResult.runId(), sharedRuleSetCode);
+                verificationId, "/oauth/authorize/consent" + request, "/oauth/authorize" + request, readyPath, attachmentId,
+                testCaseId, runResult.runId(), sharedRuleSetCode);
     }
 
     private static String encode(String value) {

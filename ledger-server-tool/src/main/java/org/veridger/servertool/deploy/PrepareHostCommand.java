@@ -14,13 +14,13 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliPaths;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -51,10 +51,12 @@ import org.veridger.servertool.ServerErrorCode;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class PrepareHostCommand implements Command {
+public class PrepareHostCommand implements LedgerCommand {
 
     static final String JARS = "jars";
     static final String DRIVER_JAR = "driver-jar";
+    /** Gives every file of the installation to the accounts of the services again, after a restore. */
+    static final String REGRANT = "regrant";
 
     /** The options of the command; the documentation test reads this set, so an option cannot be added undocumented. */
     public static final Set<String> OPTION_NAMES = optionNames();
@@ -65,11 +67,13 @@ public class PrepareHostCommand implements Command {
     private final DeployFiles files;
     private final ServicePlatforms platforms;
     private final CliOutput output;
+    private final AttachmentKeyRelocation keyRelocation;
+    private final ServiceAccess serviceAccess;
     private final CliMessages messages;
 
     private static Set<String> optionNames() {
         Set<String> names = new HashSet<>(DeployOptions.ALL);
-        names.addAll(List.of(JARS, DRIVER_JAR, DeployOptions.WINSW));
+        names.addAll(List.of(JARS, DRIVER_JAR, DeployOptions.WINSW, REGRANT));
         return Set.copyOf(names);
     }
 
@@ -84,24 +88,30 @@ public class PrepareHostCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        DeployInput input = inputs.getObject().read(arguments);
+        DeployInput input = inputs.getObject().read(context);
         DeployParameters parameters = input.parameters();
         DeployLayout layout = parameters.layout();
         ServicePlatform platform = platforms.of(layout.platform());
         files.requireReachable(platform, input.root(), layout);
-        Path jars = CliPaths.given(CliOptions.required(arguments, JARS), ErrorCode.INVALID_OPTION_VALUE);
-        Path driver = CliPaths.given(CliOptions.required(arguments, DRIVER_JAR), ErrorCode.INVALID_OPTION_VALUE);
+        boolean regrant = CliOptions.flag(context, REGRANT);
+        if (regrant && layout.platform() != DeployLayout.Platform.WINDOWS) {
+            // a POSIX restore keeps the owner and the mode that the next run of this command sets anyway
+            throw new UsageException(ServerErrorCode.INVALID_DEPLOY_VALUE, REGRANT);
+        }
+        Path jars = CliPaths.given(CliOptions.required(context, JARS), ErrorCode.INVALID_OPTION_VALUE);
+        Path driver = CliPaths.given(CliOptions.required(context, DRIVER_JAR), ErrorCode.INVALID_OPTION_VALUE);
         List<Path> wrappers = platforms.capability(layout.platform(), ServiceWrappers.class)
-                .map(wrapping -> wrapping.wrappers(arguments)).orElseGet(() -> noWrapper(arguments));
+                .map(wrapping -> wrapping.wrappers(context)).orElseGet(() -> noWrapper(context));
         List<Path> sources = new ArrayList<>(List.of(jars.resolve(DeployLayout.CLI_JAR),
                 jars.resolve(DeployLayout.MCP_JAR), jars.resolve(DeployLayout.ADMIN_JAR), driver));
         sources.addAll(wrappers);
         try {
-            platform.requireSameServiceAccount(layout, input.root());
+            platform.requireSameServiceAccount(layout, input.root(), call.settings());
             for (Path source : sources) {
                 if (!Files.isRegularFile(source)) {
                     throw new FailureException(ServerErrorCode.HOST_FAILED, source.toString(), "NoSuchFile");
@@ -114,10 +124,15 @@ public class PrepareHostCommand implements Command {
         Optional<AttachmentKeyRelocation.Moved> keys = relocateKeys(platform, input.root(), layout);
         boolean prepared = false;
         try {
+            // before a JAR is replaced, so that a run that stops here leaves no program that starts an earlier one
+            AotStart.reset(platform.hostPath(input.root(), layout.lib()));
             platform.prepare(layout, input.root(), jars, driver, wrappers);
             for (Path file : files.writeIntoHost(platform, input.root(), renderer.render(parameters),
                     BackupNotice.told(output, messages))) {
                 output.info(messages.get("render-deploy.written", file.toString()));
+            }
+            if (regrant) {
+                serviceAccess.apply(layout, path -> platform.hostPath(input.root(), path), layout.services());
             }
             prepared = true;
         } catch (IOException e) {
@@ -132,10 +147,10 @@ public class PrepareHostCommand implements Command {
         output.info(messages.get("prepare-host.prepared", layout.name()));
     }
 
-    private static Optional<AttachmentKeyRelocation.Moved> relocateKeys(ServicePlatform platform, @Nullable Path root,
+    private Optional<AttachmentKeyRelocation.Moved> relocateKeys(ServicePlatform platform, @Nullable Path root,
             DeployLayout layout) {
         try {
-            return AttachmentKeyRelocation.relocate(platform.hostPath(root, layout.etc()),
+            return keyRelocation.relocate(platform.hostPath(root, layout.etc()),
                     platform.hostPath(root, layout.attachmentKeyDirectory()));
         } catch (IOException failure) {
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, String.valueOf(failure.getMessage()));
@@ -151,8 +166,8 @@ public class PrepareHostCommand implements Command {
     }
 
     /** A platform whose service manager needs no wrapper program ({@link ServiceWrappers}) is not given one: the option is refused. */
-    private static List<Path> noWrapper(ApplicationArguments arguments) {
-        if (CliOptions.value(arguments, DeployOptions.WINSW).isPresent()) {
+    private static List<Path> noWrapper(CommandContext context) {
+        if (CliOptions.value(context, DeployOptions.WINSW).isPresent()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         return List.of();

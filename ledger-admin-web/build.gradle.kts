@@ -1,4 +1,3 @@
-import org.veridger.gradle.ConcurrentClasses
 import org.veridger.gradle.VerifyTestCases
 
 plugins {
@@ -39,15 +38,12 @@ dependencies {
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the presenters, the security helpers, the request size filter, the update client and the signature checks
-    //    on plain values and mocks, without the database, a Spring context, a browser or a socket; the headless browser launcher that
-    //    the process and integration tests share;
+    //    on plain values and mocks, without the database, a Spring context, a browser or a socket;
     //  - src/integrationTest: the real application in a Spring Boot context (MockMvc or a real server on a random port) on the test
     //    PostgreSQL instance, each context on a database copied from the migrated template of the test platform (its feature
     //    "database"), the pages in a headless browser, and the light Spring contexts;
-    //  - src/processTest: the headless browser launcher itself, with no database;
     //  - src/repositoryScanTest: the architecture rules and the rules of the pages.
-    for (suite in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
-        "repositoryScanTestImplementation")) {
+    for (suite in listOf("testImplementation", "integrationTestImplementation", "repositoryScanTestImplementation")) {
         suite(project(":ledger-test-platform"))
         // TestOwners and OwnerOnlyFiles (they need a domain class) stay in the domain test fixtures.
         suite(testFixtures(project(":ledger-attestation")))
@@ -63,6 +59,14 @@ dependencies {
             requireCapability("org.veridger:ledger-test-platform-database")
         }
     }
+    // The headless browser of the tests of the pages.
+    for (suite in listOf("integrationTestImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform")) {
+            capabilities {
+                requireCapability("org.veridger:ledger-test-platform-browser")
+            }
+        }
+    }
     // MockMvc and @AutoConfigureMockMvc (Boot 4 keeps the MVC test support in its own starter).
     integrationTestImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     // Spring Security test support: the security filter chain in MockMvc.
@@ -73,8 +77,8 @@ dependencies {
     repositoryScanTestImplementation(libs.archunit)
 }
 
-// The DB-free helpers of the small tests (the headless browser launcher, the signatures of the update) are used by the other suites.
-for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+// The DB-free helpers of the small tests (the signatures of the update) are used by the other suites.
+for (suite in listOf("integrationTest", "repositoryScanTest")) {
     sourceSets.named(suite) {
         compileClasspath += sourceSets.test.get().output
         runtimeClasspath += sourceSets.test.get().output
@@ -86,11 +90,6 @@ tasks.withType<Test>().configureEach {
     // enabled; the executable jar allows it with its manifest, while a test JVM receives the flag explicitly.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("ledger.test.project-version", project.version.toString())
-}
-
-tasks.named<Test>("processTest") {
-    // Each class waits for a headless browser of its own.
-    ConcurrentClasses.fixed(this, 3)
 }
 
 tasks.named<Test>("integrationTest") {

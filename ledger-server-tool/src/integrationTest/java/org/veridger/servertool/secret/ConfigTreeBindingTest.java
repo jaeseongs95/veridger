@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,6 +20,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
+import org.veridger.files.ServiceRole;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.SystemProcessUser;
@@ -43,7 +45,7 @@ class ConfigTreeBindingTest {
     @DisplayName("SEC-015 a temporary file left behind by a crash is not visible to configtree as a property")
     void sec015_leftoverTemporaryFileIsNotAProperty() throws IOException {
         Path secrets = tmp.resolve("secrets");
-        new SecretStore(secrets, secrets.getParent(), SystemProcessUser.create())
+        new SecretStore(secrets, secrets.getParent(), SystemProcessUser.create(), Set.of(ServiceRole.MCP, ServiceRole.ADMIN))
                 .store(new SecretName("ledger.mcp.bearer-token"), "bearer-VALUE-1".toCharArray());
         String leftover = PinnedDirectory.newTemporaryName();
         Files.writeString(secrets.resolve(leftover), "partial-VALUE-9");

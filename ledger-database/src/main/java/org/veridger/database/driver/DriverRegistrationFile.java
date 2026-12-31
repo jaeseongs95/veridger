@@ -12,15 +12,16 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
-import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -137,11 +138,21 @@ public final class DriverRegistrationFile {
             driver = values.isObject() ? Optional.of(YAML.treeToValue(values, Document.Driver.class)) : Optional.empty();
         } catch (JacksonException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of(ErrorPhrase.REGISTRATION_UNREADABLE.text(file)), e);
+                    List.of(ErrorPhrase.REGISTRATION_UNREADABLE.text(file)), place(e));
         }
         return Optional.of(driver.flatMap(DriverRegistrationFile::entry)
                 .orElseThrow(() -> new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(
                         ErrorPhrase.REGISTRATION_INCOMPLETE.text(file)))));
+    }
+
+    /**
+     * Where the parser stopped, as the cause of the refusal. Its own exception is not kept: its message quotes the file, and the
+     * cause of a refusal is written to the log.
+     */
+    private static IllegalStateException place(JacksonException invalid) {
+        TokenStreamLocation location = invalid.getLocation();
+        return new IllegalStateException("the registration file is not valid YAML of a registration"
+                + (location == null ? "" : ", line " + location.getLineNr()));
     }
 
     /** The values of the driver, or none when one of them is missing. */

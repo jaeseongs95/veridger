@@ -115,6 +115,18 @@ public enum ErrorPhrase {
     ANY_GRANT("phrase.ANY_GRANT", "any", "SESSION_NOT_GRANTED"),
     OAUTH_DISABLED("phrase.OAUTH_DISABLED", "disabled", "NOT_FOUND"),
     AND_MORE("phrase.AND_MORE", "{0} +{1} more", "MILESTONE_NOT_READY"),
+    /* Two reasons of a list; it is taken apart before the reasons themselves. */
+    BOTH("phrase.BOTH", "{0}; also {1}", "MILESTONE_NOT_READY"),
+    MILESTONE_OPEN_ITEMS("phrase.MILESTONE_OPEN_ITEMS", "{0} has {1} open item(s)", "MILESTONE_NOT_READY"),
+    MILESTONE_UNMET_TESTS("phrase.MILESTONE_UNMET_TESTS", "{0} has {1} unmet test case(s)", "MILESTONE_NOT_READY"),
+    RECORD_NO_CASE("phrase.RECORD_NO_CASE", "{0} has no test case", "MILESTONE_NOT_READY"),
+    RECORD_FAILED("phrase.RECORD_FAILED", "{0} has a failed test case", "MILESTONE_NOT_READY"),
+    RECORD_NOT_RUN("phrase.RECORD_NOT_RUN", "{0} has a test case that has not passed", "MILESTONE_NOT_READY"),
+    RECORD_PARTIAL("phrase.RECORD_PARTIAL", "{0} is checked only in part", "MILESTONE_NOT_READY"),
+    STANDING_NO_CASE("phrase.STANDING_NO_CASE", "without a test case", "COVERAGE_INCOMPLETE"),
+    STANDING_FAILED("phrase.STANDING_FAILED", "with a failed test case", "COVERAGE_INCOMPLETE"),
+    STANDING_NOT_RUN("phrase.STANDING_NOT_RUN", "with a test case that has not passed", "COVERAGE_INCOMPLETE"),
+    STANDING_PARTIAL("phrase.STANDING_PARTIAL", "checked only in part", "COVERAGE_INCOMPLETE"),
     ACTION_CREATE("phrase.ACTION_CREATE", "create", "EXISTS_ONLY_FOR"),
     ACTION_EDIT("phrase.ACTION_EDIT", "edit", "EXISTS_ONLY_FOR"),
     UNUSED_ATTRIBUTE("phrase.UNUSED_ATTRIBUTE", "unused attribute", "EXISTS_ONLY_FOR"),
@@ -150,9 +162,13 @@ public enum ErrorPhrase {
     public record Match(String messageKey, List<String> arguments) {
     }
 
-    /** The phrases, those without a value first and then the longer words first, so the closest one is found. */
+    /**
+     * The phrases, those without a value first, then the one that joins two and then the longer words first, so the closest
+     * one is found.
+     */
     private static final List<ErrorPhrase> BY_PRECEDENCE = Arrays.stream(values()).sorted(Comparator
             .comparing((ErrorPhrase phrase) -> phrase.holes)
+            .thenComparing(phrase -> phrase != BOTH)
             .thenComparing(phrase -> phrase.format.length(), Comparator.reverseOrder())).toList();
 
     /** A place of the format: {@code {0}}, {@code {1}}, and so on. */

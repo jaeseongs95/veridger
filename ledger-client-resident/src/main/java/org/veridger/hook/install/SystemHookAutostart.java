@@ -12,22 +12,22 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.util.backoff.FixedBackOff;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ProcessAccount;
+import org.veridger.files.ProcessTree;
 import org.veridger.files.ProgramOutput;
 
 /**
@@ -329,19 +329,18 @@ public final class SystemHookAutostart implements HookAutostart {
             if (!ended) {
                 return;
             }
-            for (long waited = 0; waited < GRACE.toMillis(); waited += RELEASE_POLL.toMillis()) {
-                try {
+            RetryTemplate discards = new RetryTemplate(RetryPolicy.builder()
+                    .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), GRACE.dividedBy(RELEASE_POLL) - 1))
+                    .includes(IOException.class)
+                    .build());
+            try {
+                discards.execute(() -> {
                     PinnedDirectory.discard(input);
-                    return;
-                } catch (IOException stillOpen) {
-                    LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
-                }
-                try {
-                    Thread.sleep(RELEASE_POLL);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+                    return input;
+                });
+            } catch (RetryException stillOpen) {
+                // the input stays behind, emptied; an interrupt ends the tries too and stays set
+                LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
             }
         }
 
@@ -413,43 +412,10 @@ public final class SystemHookAutostart implements HookAutostart {
          * have closed their files.
          */
         private static void endProcessTree(Process process) {
-            Set<ProcessHandle> tree = new LinkedHashSet<>();
-            tree.add(process.toHandle());
-            addDescendants(tree);
-            tree.forEach(ProcessHandle::destroy);
-            if (outlivesGrace(process, tree)) {
-                addDescendants(tree);
-                tree.forEach(ProcessHandle::destroyForcibly);
-                if (outlivesGrace(process, tree)) {
-                    LOG.warn("the processes of an ended command have not all ended and closed their files: {}",
-                            tree.stream().map(ProcessHandle::pid).toList());
-                }
-            }
-        }
-
-        private static void addDescendants(Set<ProcessHandle> tree) {
-            List.copyOf(tree).forEach(member -> member.descendants().forEach(tree::add));
-        }
-
-        /**
-         * Whether a process of the tree still runs: the command after {@link #GRACE}, a descendant {@link #GRACE} after the command
-         * has ended. The command is waited for until it is gone with its handles; a descendant, which has no {@link Process}, until
-         * it has its exit code. An interrupt ends the wait and stays set for the caller.
-         */
-        private static boolean outlivesGrace(Process command, Set<ProcessHandle> tree) {
-            try {
-                if (!command.waitFor(GRACE)) {
-                    return true;
-                }
-                CompletableFuture<?>[] exits = tree.stream().filter(member -> member.pid() != command.pid())
-                        .map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
-                CompletableFuture.allOf(exits).get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
-                return false;
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return true;
-            } catch (ExecutionException | TimeoutException stillRunning) {
-                return true;
+            List<ProcessHandle> left = ProcessTree.of(process).end(GRACE, GRACE);
+            if (!left.isEmpty()) {
+                LOG.warn("the processes of an ended command have not all ended and closed their files: {}",
+                        ProcessTree.describe(left));
             }
         }
     }

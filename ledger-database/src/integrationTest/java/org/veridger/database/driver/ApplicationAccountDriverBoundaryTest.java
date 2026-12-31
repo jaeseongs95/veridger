@@ -41,6 +41,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.BaseFakeDriver;
 import org.veridger.database.fake.NoDefaultConstructorDriver;
 import org.veridger.database.schema.ApplicationAccountAccess;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -70,7 +71,8 @@ class ApplicationAccountDriverBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
-    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on failure")
+    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on "
+            + "failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
         Driver driver = mock(Driver.class);
         Connection lowerConn = mock(Connection.class);
@@ -131,14 +133,15 @@ class ApplicationAccountDriverBoundaryTest {
         try (RegisteredDriver registered = new RegisteredDriver(driver, new URLClassLoader(new URL[0]),
                 dir.resolve("unused-copy.jar"))) {
             ApplicationAccountAccess unconfigured = configuration.applicationAccountAccess(registered,
-                    ApplicationAccountSettings.NOT_CONFIGURED, resolver, schema);
+                    ApplicationAccountSettings.NOT_CONFIGURED, resolver, schema, GrantTemplate.packaged());
             assertThat(unconfigured.account()).isEqualTo("(not configured)");
             assertThat(unconfigured.canUseSchema()).isFalse();
 
             LedgerJdbcProperties appProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5432/ledger",
                     "ledger_app", "pw", 2, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             ApplicationAccountAccess configured = configuration.applicationAccountAccess(registered,
-                    new ApplicationAccountSettings(appProps), resolver, schema);
+                    new ApplicationAccountSettings(appProps), resolver, schema,
+                    GrantTemplate.packaged());
             assertThat(configured.account()).isEqualTo("ledger_app");
             assertThat(configured.canUseSchema()).isFalse();
         }

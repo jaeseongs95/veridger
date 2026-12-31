@@ -151,7 +151,8 @@ public sealed interface WriteResult {
             implements WriteResult {
 
         /**
-         * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes are in, and whether it
+         * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes
+         * are in, and whether it
          * waits for them ({@code STAGED}), was read ({@code PARSED}) or was refused ({@code FAILED}); while it is staged, when it
          * is given up if it is not sent and read by then ({@code stagedUntil}, otherwise null).
          */
@@ -163,11 +164,14 @@ public sealed interface WriteResult {
     /**
      * A change of the links of a record to the test cases that check it: the link added, taken away or carried, the milestone that
      * judges an issue or a task (null for the other records), and for an issue or a task how many cases its test scope holds after
-     * the change and how many it lost (0 for the other records).
+     * the change and how many it lost (0 for the other records). A move changes all links, so it has no {@code linkNo}; it has
+     * the milestone it moved from, how many links it moved, and the cases that the new milestone does not have, those that were
+     * retired apart.
      */
     record TestLinkResult(WriteStatus status, String projectId, String entity, String id, @Nullable String milestoneId,
-            String action, int linkNo, int members, int left, long historyId, String author, String login)
-            implements WriteResult {
+            String action, @Nullable Integer linkNo, int members, int left, @Nullable String fromMilestoneId,
+            @Nullable Integer links, @Nullable List<String> dropped, @Nullable List<String> retired, long historyId,
+            String author, String login) implements WriteResult {
     }
 
     /** A purpose of a project proposed or changed: its id, and its state and version after the call. */

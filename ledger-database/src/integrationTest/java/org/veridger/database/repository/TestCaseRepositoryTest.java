@@ -35,7 +35,10 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 
-/** The test case catalog of a project: its cases found by id, reference hash and prior id, changed under their version, and linked to milestones. */
+/**
+ * The test case catalog of a project: its cases found by id, reference hash and prior id, changed under their version, and linked
+ * to milestones.
+ */
 @VeridgerKind("INT")
 @DatabaseTest
 class TestCaseRepositoryTest {
@@ -68,7 +71,8 @@ class TestCaseRepositoryTest {
     private Case testCase(int n, @Nullable String framework, TestCaseState state, @Nullable String priorId) {
         String ref = "pkg.Suite.case" + n + "()";
         String hash = Sha256.ofText(code + ref).hex();
-        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, null, "purpose " + n,
+        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, null,
+                "purpose " + n,
                 null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, framework, "src/Suite.java", priorId, state, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0);
     }
@@ -277,6 +281,14 @@ class TestCaseRepositoryTest {
         });
         assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.TAG, "SMOKE"))
                 .as("the enabled active cases that carry the tag, whatever its state").containsExactly(candidate(stored.get(1)));
+        ctx.txVoid(() -> {
+            tags.insert(new TestTagRepository.Tag(project, "FAST", "fast", TestTagState.ACTIVE, 0, Seed.ALICE.value(), T0));
+            tags.attach(List.of(new TestTagRepository.CaseTag(project, stored.get(1).id(), "FAST")));
+        });
+        assertThat(catalog.casePage(project, new CaseFilter(null, List.of(), List.of(), List.of(), null, List.of("SMOKE", "FAST"),
+                false, null, false), 0, 10))
+                .as("a case that carries both tags is listed once").extracting(Case::id)
+                .containsExactly(stored.get(1).id(), stored.get(2).id());
         assertThat(catalog.scopeCandidatesOfRule(project, later, TestPatternKind.TAG, "SMOKE")).isEmpty();
         Map<String, List<CaseMilestone>> byCase = catalog.milestonesByCases(project, List.of(stored.get(0).id(), stored.get(1).id()));
         assertThat(byCase.get(stored.get(0).id())).extracting(CaseMilestone::milestoneId, CaseMilestone::disabled)
@@ -300,7 +312,8 @@ class TestCaseRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9978")
     @Test
-    @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and the aliases are one insert that skips a taken key with no read before it")
+    @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and the "
+            + "aliases are one insert that skips a taken key with no read before it")
     void aliasesAreRecordedOnce() {
         ThreeCases cases = threeCases();
         assertThat(ctx.tx(() -> catalog.insertAliases(project,

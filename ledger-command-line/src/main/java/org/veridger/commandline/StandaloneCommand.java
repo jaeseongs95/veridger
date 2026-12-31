@@ -11,13 +11,13 @@ import org.springframework.core.env.StandardEnvironment;
 import org.veridger.domain.rule.Deprecations;
 
 /**
- * Runs one {@link Command} on the command line machinery of this module without starting the application context: the same
+ * Runs one {@link LedgerCommand} on the command line machinery of this module without starting the application context: the same
  * parser of the command line ({@link DefaultApplicationArguments}, the one Spring Boot gives a runner), the same refusals of the
  * runner (a secret on the command line, an option the command does not declare, the deprecation warnings), the same bundles
  * ({@link CliMessages#of}) and the same exit codes ({@link CliErrorTranslator}, {@link CliExitCodeMapper}). A refusal is written
  * to the warning stream of the output: its description and, for a usage error, the usage line of the command.
  *
- * <p>Only a command that reads no setting of the application and needs no bean runs here; the program decides which. A command line
+ * <p>Only a command that reads no setting of the application and needs no bean of it runs here; the program decides which. A command line
  * that names no command of the program is refused here too ({@link #refuse}), with the list of every command.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -30,7 +30,7 @@ public final class StandaloneCommand {
      * @param output where the command writes and where a refusal is reported
      * @return the exit code ({@link ExitStatus})
      */
-    public static int run(Command command, String[] args, List<String> basenames, CliOutput output) {
+    public static int run(LedgerCommand command, String[] args, List<String> basenames, CliOutput output) {
         CliMessages messages = CliMessages.of(basenames);
         return report(messages, List.of(command.name()), output, () -> {
             ApplicationArguments arguments = new DefaultApplicationArguments(args);
@@ -88,12 +88,12 @@ public final class StandaloneCommand {
      * @return the exit code of the refusal ({@link ExitStatus})
      */
     public static int report(CliException refusal, CliMessages messages, List<? extends CommandName> commands, CliOutput output) {
-        CliErrorTranslator translator = new CliErrorTranslator(messages, () -> List.copyOf(commands));
+        CliErrorTranslator translator = CliErrorTranslator.withoutContext(messages, commands);
         CliErrorTranslator.Report report = translator.translate(refusal);
         output.warn(report.description());
         if (report.action() != null) {
             output.warn(report.action());
         }
-        return new CliExitCodeMapper(translator).getExitCode(refusal);
+        return CliExitCodeMapper.over(translator).getExitCode(refusal);
     }
 }

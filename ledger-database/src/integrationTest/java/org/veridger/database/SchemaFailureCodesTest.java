@@ -29,6 +29,7 @@ import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
@@ -80,7 +81,8 @@ class SchemaFailureCodesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0296")
     @Test
-    @DisplayName("SCH-033: a location whose files cannot be read is SCHEMA_FILES_UNREADABLE with the location as its argument and the read failure as its cause")
+    @DisplayName("SCH-033: a location whose files cannot be read is SCHEMA_FILES_UNREADABLE with the location as its argument and the "
+            + "read failure as its cause")
     void aLocationThatCannotBeReadIsRefusedWithItsCause(@TempDir Path directory) {
         UnreadableFolder resolver = new UnreadableFolder();
         String location = locationOf(directory);
@@ -115,12 +117,13 @@ class SchemaFailureCodesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0298")
     @Test
-    @DisplayName("SCH-033: a database that cannot be connected to is SCHEMA_DATABASE_UNREACHABLE with no argument and the connection failure as its cause, for the verifier and for the session zone check")
+    @DisplayName("SCH-033: a database that cannot be connected to is SCHEMA_DATABASE_UNREACHABLE with no argument and the connection "
+            + "failure as its cause, for the verifier and for the session zone check")
     void aDatabaseThatCannotBeReachedIsRefusedWithItsCause(@TempDir Path directory) throws IOException {
         writeValid(directory);
         UnreachableHistory history = new UnreachableHistory();
         SchemaVerifier verifier = new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME));
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), GrantTemplate.packaged());
 
         InfrastructureException verified = failureOf(verifier::verify);
 
@@ -182,7 +185,8 @@ class SchemaFailureCodesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0295")
     @Test
-    @DisplayName("SCH-033: a history table that cannot be created and is not there afterwards is SCHEMA_HISTORY_NOT_CREATED with no argument and the failure of the creation as its cause")
+    @DisplayName("SCH-033: a history table that cannot be created and is not there afterwards is SCHEMA_HISTORY_NOT_CREATED with no "
+            + "argument and the failure of the creation as its cause")
     void aHistoryTableThatCannotBeCreatedIsRefusedWithItsCause(Databases databases, @TempDir Path directory)
             throws IOException {
         writeValid(directory);

@@ -15,7 +15,11 @@ import { type Filter, type FiltersProps, useKit } from "./kit";
 
 function usePill(active: boolean): string {
   const { touch } = useKit();
-  return cx("relative inline-flex max-w-60 items-center gap-1.5 rounded-md border px-2.5", touch ? "h-11 text-base" : "h-8 text-sm", active ? "border-accent bg-accent-soft text-accent" : "border-control bg-surface hover:bg-hover");
+  return cx(
+    "relative inline-flex min-w-0 max-w-[min(15rem,100%)] items-center gap-1.5 rounded-md border px-2.5",
+    touch ? "min-h-11 text-base" : "min-h-8 text-sm",
+    active ? "border-accent bg-accent-soft text-accent" : "border-control bg-surface hover:bg-hover",
+  );
 }
 
 type SelectFilter = Extract<Filter, { type: "select" }>;
@@ -39,7 +43,9 @@ function MultiPill({ filter, open }: { filter: SelectFilter; open: (changed: Que
       }}
       trigger={
         <button type="button" className={usePill(isActive(shown))}>
-          <span className={cx("min-w-0 truncate", (isActive(shown) || filter.required) && "font-medium")}>{picked.length > 0 ? `${filter.label}: ${valueText(shown)}` : filter.label}</span>
+          <span className={cx("min-w-0 truncate", (isActive(shown) || filter.required) && "font-medium")}>
+            {picked.length > 0 ? `${filter.label}: ${valueText(shown)}` : filter.label}
+          </span>
           <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-60" />
         </button>
       }
@@ -54,9 +60,12 @@ export function SelectPill({ filter, open }: { filter: SelectFilter; open: (chan
 
 function SinglePill({ filter, open }: { filter: SelectFilter; open: (changed: Query) => void }) {
   return (
-    <span className={cx(usePill(isActive(filter)), "pr-7 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent")}>
+    <span
+      className={cx(usePill(isActive(filter)), "pr-7 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent")}
+    >
       {/* the name stays beside the value: a value alone does not say what it narrows */}
-      <span aria-hidden="true" className={cx("min-w-0 truncate", (isActive(filter) || filter.required) && "font-medium")}>
+      {/* the select over it takes the press, so what it shows is read here and none of it is cut */}
+      <span aria-hidden="true" className={cx("min-w-0 break-words", (isActive(filter) || filter.required) && "font-medium")}>
         {filter.value ? (
           <>
             <span>{filter.label}: </span>
@@ -120,7 +129,12 @@ function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }
 
 function CheckPill({ filter, open }: { filter: Extract<Filter, { type: "check" }>; open: (changed: Query) => void }) {
   return (
-    <button type="button" aria-pressed={filter.value} className={usePill(filter.value)} onClick={() => open({ [filter.name]: filter.value ? null : "true" })}>
+    <button
+      type="button"
+      aria-pressed={filter.value}
+      className={usePill(filter.value)}
+      onClick={() => open({ [filter.name]: filter.value ? null : "true" })}
+    >
       {filter.label}
     </button>
   );
@@ -136,7 +150,15 @@ function OneFilter({ filter, open }: { filter: Filter; open: (changed: Query) =>
     case "check":
       return <CheckPill filter={filter} open={open} />;
     case "text":
-      return <SearchBox label={filter.label} example={filter.placeholder} value={filter.value} onSearch={(text) => open({ [filter.name]: text })} className={cx("max-w-full", touch ? "w-72" : "w-56")} />;
+      return (
+        <SearchBox
+          label={filter.label}
+          example={filter.placeholder}
+          value={filter.value}
+          onSearch={(text) => open({ [filter.name]: text })}
+          className={touch ? "w-[min(18rem,100%)]" : "w-[min(14rem,100%)]"}
+        />
+      );
   }
 }
 
@@ -152,7 +174,13 @@ function MorePill({ filters, open }: { filters: Filter[]; open: (changed: Query)
       <Popover.Portal>
         <Popover.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">
           {/* one column of fields of one width, so that a text field and a choice line up and an example is not cut short */}
-          <Popover.Popup aria-label={t("ui.moreFilters")} className={cx(touch ? "w-80" : "w-72", "flex max-w-[var(--available-width)] flex-col gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none [&>*]:w-full! [&>*]:max-w-none!")}>
+          <Popover.Popup
+            aria-label={t("ui.moreFilters")}
+            className={cx(
+              touch ? "w-80" : "w-72",
+              "flex max-w-[var(--available-width)] flex-col gap-3 rounded-lg bg-surface p-4 shadow-pop outline-none [&>*]:w-full! [&>*]:max-w-none!",
+            )}
+          >
             {filters.map((filter) => (
               <OneFilter key={filter.name} filter={filter} open={open} />
             ))}
@@ -169,7 +197,14 @@ export function BarFilters(props: FiltersProps) {
   const behind = props.filters.filter((filter) => filter.more && !isActive(filter));
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {props.search && <SearchBox label={props.search.label} value={props.search.value} onSearch={(text) => open({ [props.search!.name]: text })} className={cx("max-w-full", touch ? "w-72" : "w-48 xl:w-64")} />}
+      {props.search && (
+        <SearchBox
+          label={props.search.label}
+          value={props.search.value}
+          onSearch={(text) => open({ [props.search!.name]: text })}
+          className={touch ? "w-[min(18rem,100%)]" : "w-[min(12rem,100%)] xl:w-[min(16rem,100%)]"}
+        />
+      )}
       {props.filters.map((filter) => !behind.includes(filter) && <OneFilter key={filter.name} filter={filter} open={open} />)}
       {behind.length > 0 && <MorePill filters={behind} open={open} />}
       {props.children}

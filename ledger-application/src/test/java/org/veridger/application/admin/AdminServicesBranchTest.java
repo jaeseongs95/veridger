@@ -45,6 +45,7 @@ import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.ReopenedMilestones;
@@ -53,8 +54,8 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.LedgerSessionRepository;
+import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionFilter;
@@ -247,7 +248,8 @@ class AdminServicesBranchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6009")
     @Test
-    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages; a cursor of another order or of an earlier edition starts at the first page")
+    @DisplayName("GrantScreens short-circuits countSessions on non-truncated page 1 and counts on truncated or cursor pages; a cursor of "
+            + "another order or of an earlier edition starts at the first page")
     void grantScreensMatchingCountShortCircuit() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
@@ -317,7 +319,7 @@ class AdminServicesBranchTest {
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
                 mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
-                new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
+                new MilestoneCloseGuard(milestones, uncoveredVerdicts()), uncoveredVerdicts());
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -397,7 +399,8 @@ class AdminServicesBranchTest {
         }
         when(milestones.readiness("p1", true)).thenReturn(sixIds.stream().map(id -> new MilestoneRepository.Readiness(
                 id, "M-" + id, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)).toList());
-        assertThatThrownBy(() -> service.changeStatuses("p1", sixIds.stream().map(AdminServicesBranchTest::read).toList(), MilestoneStatus.CLOSED, OWNER))
+        assertThatThrownBy(() -> service.changeStatuses("p1", sixIds.stream().map(AdminServicesBranchTest::read).toList(),
+                MilestoneStatus.CLOSED, OWNER))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY);
                     assertThat(e.args().get(2)).contains("+1 more");
@@ -509,13 +512,15 @@ class AdminServicesBranchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1528")
     @Test
-    @DisplayName("AWM-12: the length of a milestone identifier is counted in characters as the database counts them: 200 four-byte characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
+    @DisplayName("AWM-12: the length of a milestone identifier is counted in characters as the database counts them: 200 four-byte "
+            + "characters (400 UTF-16 units) reach the lookup, 201 are refused as too long")
     void awm12_milestoneIdLengthCountsCharacters() {
         MilestoneRepository milestones = mock(MilestoneRepository.class);
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
+                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, uncoveredVerdicts()),
+                uncoveredVerdicts());
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
@@ -531,7 +536,8 @@ class AdminServicesBranchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1525")
     @Test
-    @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and listing")
+    @DisplayName("ProjectService and Project model cover duplicate add races, active toggles, no-op edits, concurrent conflicts, and "
+            + "listing")
     void projectServiceAndProjectModelBranches() {
         // Project 9-arg constructor defaults active=1
         Project defaultActive = new Project(PROJECT, ProjectCode.of("PRJ"), "Title", "Display",
@@ -590,7 +596,8 @@ class AdminServicesBranchTest {
         service.setActive(new ActiveCommand("p1", true, 2L), OWNER);
         verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "active=true");
 
-        // edit & rename: identical fields -> no-op; null active keeps current; active-only change updates; failed edit -> CONCURRENT_MODIFICATION
+        // edit & rename: identical fields -> no-op; null active keeps current; active-only change updates; failed edit ->
+        // CONCURRENT_MODIFICATION
         when(projects.findById(PROJECT)).thenReturn(Optional.of(defaultActive));
         service.edit(new EditCommand("p1", "Display", "Title", 1L), OWNER);
         verify(projects, never()).edit(eq(PROJECT), eq("Display"), eq("Title"), eq(1), eq(1L));
@@ -614,6 +621,10 @@ class AdminServicesBranchTest {
     }
 
     /** The attributes of a project that leaves the coverage gate off, as a project does by default. */
+    private static MilestoneVerdicts uncoveredVerdicts() {
+        return new MilestoneVerdicts(coverageGateOff(), mock(RecordChecks.class));
+    }
+
     private static ProjectAttributeService coverageGateOff() {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         when(attributes.of(any())).thenAnswer(call -> new ProjectAttributes(call.getArgument(0), List.of(), List.of()));

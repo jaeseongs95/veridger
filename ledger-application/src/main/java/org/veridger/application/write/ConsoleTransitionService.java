@@ -10,6 +10,8 @@ import java.util.function.Predicate;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
@@ -34,8 +36,6 @@ import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The state change of an issue, specification, or task that the signed-in owner makes at the admin
@@ -183,7 +183,8 @@ public class ConsoleTransitionService {
         return new Choices(HistoryEntity.ISSUE.token(), id, status.name(), version,
                 targets(IssueStatus.values(), status, HistoryEntity.ISSUE, id, IssueStatus.RESOLVED,
                         IssueStatus.VERIFIED,
-                        to -> to != IssueStatus.MERGED && (to != IssueStatus.RESOLVED || delivered)),
+                        to -> to != IssueStatus.MERGED && (to != IssueStatus.RESOLVED || delivered)
+                                && (to != IssueStatus.ACTIVE || status == IssueStatus.OPEN)),
                 status.verification() ? IssueStatus.OPEN.name() : null);
     }
 

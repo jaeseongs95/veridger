@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.console.http.McpHealthClient;
 
 /**
  * The HTTP clients with which the console asks other servers. Each is a bean, so it ends with the application: the request

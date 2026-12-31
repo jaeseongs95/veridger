@@ -207,14 +207,14 @@ class SecretSetCommandTest {
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("SEC-016 on a file system with ACLs and without POSIX permissions secret-set stores the secret with an ACL "
-            + "that lets in this account and the service account to read, and nobody else (changed by install: it was refused "
+            + "that lets in this account, and the service account and the host updater to read, and nobody else (changed by install: it was refused "
             + "before)")
     void sec016_aclFileSystemStoresTheSecret(Cli cli, CapturedOutput captured) throws IOException {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("acl"), "the default file system has no ACLs");
 
         assertTheSecretIsAskedForOnceAndStored(cli, captured);
 
-        assertThat(BroadAccess.ownerAndServiceRead(folder().resolve(NAME)))
+        assertThat(BroadAccess.ownerServiceAndUpdaterRead(folder().resolve(NAME)))
                 .as("only this account and the service account").isTrue();
     }
 

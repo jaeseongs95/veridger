@@ -42,6 +42,8 @@ export interface Refusal {
   formErrorDetail?: string | null;
   formErrorCode?: string | null;
   formOutdated?: boolean;
+  /** Where what the refusal is about can be read. */
+  formRefusalLink?: string;
   fieldErrors?: Record<string, string>;
   firstErrorField?: string;
 }

@@ -32,12 +32,12 @@ import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.AdminSessionFilter;
-import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
 import org.veridger.admin.session.SessionSignIn;
 import org.veridger.application.admin.AdminSessionService;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -206,7 +206,7 @@ class ClientFingerprintTest {
                 .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
 
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
-        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);
+        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn, repo);
         AtomicInteger chainCalls = new AtomicInteger();
         FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },

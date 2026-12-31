@@ -3,23 +3,29 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
-import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
+import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliPaths;
 import org.veridger.commandline.ErrorCode;
@@ -27,28 +33,24 @@ import org.veridger.commandline.ProcessUser;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
-import org.veridger.files.WindowsServiceAccount;
 import org.veridger.servertool.deploy.DeployLayout.Platform;
 import org.veridger.servertool.secret.SecretFolder;
 
 /**
  * A personal PC or a Windows server: the services are WinSW configurations ({@link WinswServices}) below one home
- * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the one service account
- * ({@link WindowsServiceAccount}, LocalService unless another is given).
+ * directory ({@code --home}, for example {@code C:/ProgramData/<name>}), run by the accounts that
+ * {@link DeployLayout#services} names: a virtual account for each service, or one built-in account for both.
  * {@code prepare-host} (run in an elevated prompt) closes the home and its folders to every account but SYSTEM and
- * Administrators and gives the service account in the same step what it needs ({@link WindowsAccess}): list the home itself (Java
- * resolves the real path of a folder by listing every folder above it), read and run the jars
- * (the folders {@code lib} and {@code etc\drivers}: nothing of the services writes there), change the settings folder (where the driver
- * page of the admin web writes its registration), write the logs, the data folder and the attachment folder. It copies the jars, the two WinSW executables and the driver; what it
+ * Administrators and gives the services in the same step what they need ({@link ServiceGrants}). It copies the jars, the two WinSW executables and the driver; what it
  * makes inside these folders inherits those entries. {@code mkdir}, {@code icacls} and {@code copy} did this.
  *
  * <p>The secrets are the installing user's: the secret directory with its folders of the uses ({@link SecretFolder}) and the folder of
  * the attachment keys ({@code attachment-keys} of the home, in no configuration tree) are made with the ACL
- * of {@link ServicePrincipalAcl} (the installing user with everything, the service account with read; the entry of the settings
- * folder for the service account to modify is not carried over, because the ACL is written at once), and what the store of
- * secrets and the key setup make in them has the same two entries. Why the service account reads: it runs the services, which
- * read the secrets, and the installation does not hand the secrets over to it (the installing user stays the owner and no
+ * of {@link ServicePrincipalAcl} (the installing user with everything, the services that read the folder with read), and what
+ * the store of secrets and the key setup make in them has the same entries. Why the services only read: they run with what
+ * the secrets give them, and the installation does not hand the secrets over to it (the installing user stays the owner and no
  * privilege to take ownership is used). An existing folder of the secrets is never changed (a re-run by the
  * same user finds everything as it left it; the personal edition has one user). A run that fails at any step puts the ACL of the
  * folders it changed back as it found them: the services of the installation, stopped for the run, can start again.
@@ -70,6 +72,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     private final WindowsAccess access;
     private final HostFiles host;
     private final DeployFiles files;
+    private final CliOutput output;
+    private final CliMessages messages;
 
     @Override
     public Platform platform() {
@@ -105,8 +109,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
 
     @Override
     public Optional<String> installedServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
-        List<String> shared = files.renderedLines(hostPath(root, layout.etc() + "/application.yaml"));
-        return shared.isEmpty() ? Optional.empty() : Optional.of(ServiceSettings.serviceAccountOf(shared));
+        return DeployLayout.installedWindowsAccount(hostPath(root, layout.etc()));
     }
 
     @Override
@@ -120,8 +123,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     }
 
     @Override
-    public List<Path> wrappers(ApplicationArguments arguments) {
-        return List.of(CliPaths.given(CliOptions.required(arguments, DeployOptions.WINSW), ErrorCode.INVALID_OPTION_VALUE));
+    public List<Path> wrappers(CommandContext context) {
+        return List.of(CliPaths.given(CliOptions.required(context, DeployOptions.WINSW), ErrorCode.INVALID_OPTION_VALUE));
     }
 
     @Override
@@ -144,17 +147,14 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         host.requireKind(protectedFolders, FileKind.ACL);
         UserPrincipal system = accounts.wellKnown(fileSystem, WellKnownAccount.SYSTEM);
         UserPrincipal administrators = accounts.wellKnown(fileSystem, WellKnownAccount.ADMINISTRATORS);
-        UserPrincipal service = accounts.wellKnown(fileSystem,
-                DeployLayout.windowsServiceAccount(layout.serviceAccount()).account());
+        Map<ServiceRole, UserPrincipal> services = serviceAccounts(fileSystem, layout);
         UserPrincipal installer = processUser.current(fileSystem);
-        // The folders and what the service account may do in each; the secrets are not among them (see below). The settings
-        // folder itself is read-only for the service account so it can never rewrite application.yaml or local.yaml; only the
-        // dedicated driver-state and update subdirectories grant modify rights to the service account.
-        List<Folder> folders = List.of(new Folder(lib, WindowsAccess.READ_EXECUTE),
-                new Folder(etc, WindowsAccess.READ_EXECUTE), new Folder(drivers, WindowsAccess.READ_EXECUTE),
-                new Folder(driverState, WindowsAccess.MODIFY), new Folder(update, WindowsAccess.MODIFY),
-                new Folder(logs, WindowsAccess.MODIFY), new Folder(data, WindowsAccess.MODIFY),
-                new Folder(attachments, WindowsAccess.MODIFY));
+        // What each service may do in each folder ({@link ServiceGrants}); the secrets are made below. The settings folder is
+        // read-only for the services so that they can never rewrite application.yaml or local.yaml; only the driver-state and
+        // update subdirectories take changes.
+        List<ServiceGrants.Grant> granted = ServiceGrants.folders(path -> hostPath(root, path), layout);
+        // the home has its own ACL, set before any folder below it is made
+        List<ServiceGrants.Grant> folders = granted.subList(1, granted.size());
         // Verify every pre-existing installation path is neither a symlink nor owned by an untrusted account before an elevated
         // run modifies ACLs or writes beneath it (prevents C:\ProgramData pre-creation squat / junction takeover).
         Set<UserPrincipal> trustedOwners = Set.of(system, administrators, installer);
@@ -183,23 +183,27 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         try {
             // the home first: a folder made below it takes what the home gives, and the file system propagates nothing by itself
             Files.createDirectories(home);
-            // Java resolves the real path of a folder by listing every folder above it, so the service lists the home; nothing
-            // below it takes the entry
-            List<AclEntry> forHome = new ArrayList<>(WindowsAccess.closed(system, administrators));
-            forHome.add(WindowsAccess.allow(service, ServicePrincipalAcl.READ_FOLDER, false));
-            access.set(home, forHome);
-            for (Folder folder : folders) {
-                Files.createDirectories(folder.path());
-                access.set(folder.path(), WindowsAccess.closedWith(system, administrators, service, folder.serviceRights()));
+            access.set(home, WindowsAccess.closedWith(system, administrators,
+                    ServiceGrants.entries(granted.getFirst(), services, true, true)));
+            for (ServiceGrants.Grant folder : folders) {
+                Files.createDirectories(folder.folder());
+                access.set(folder.folder(), WindowsAccess.closedWith(system, administrators,
+                        ServiceGrants.entries(folder, services, true, true)));
             }
             // The folders of the secrets and the folder of the attachment keys: the installing user with everything and the
-            // service account with read, set when the folder is made. An existing one is never changed. The folder above holds
-            // entries that a new folder inherits, so the ACL is written at once, not left to inheritance.
-            List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(installer, service, true);
-            for (Path secretFolder : secretFolders) {
-                if (!Files.isDirectory(secretFolder, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.createDirectories(secretFolder);
-                    access.set(secretFolder, forSecrets);
+            // services that read them with read, set when the folder is made. The folder above holds entries that a new folder
+            // inherits, so the ACL is written at once, not left to inheritance. The host updater also reads the folders of the
+            // uses; an existing one and its secrets get that read added and nothing else.
+            for (ServiceGrants.Grant secrets : ServiceGrants.secrets(path -> hostPath(root, path), layout)) {
+                // neither there nor missing is a folder that is closed to the running account: it is not made again
+                if (Files.notExists(secrets.folder(), LinkOption.NOFOLLOW_LINKS)) {
+                    Files.createDirectories(secrets.folder());
+                    List<AclEntry> acl = new ArrayList<>(ServicePrincipalAcl.ownerOnly(installer, true));
+                    ServiceGrants.entries(secrets, services, true, true).stream()
+                            .filter(entry -> !Objects.equals(entry.principal(), installer)).forEach(acl::add);
+                    access.set(secrets.folder(), ServiceGrants.withUpdaterRead(secrets, List.copyOf(acl), system, true));
+                } else if (secrets.updaterReads()) {
+                    letTheUpdaterRead(secrets, system, saved);
                 }
             }
             host.copyProduct(jars, driver, lib, drivers);
@@ -211,8 +215,49 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         }
     }
 
-    /** A folder of the installation and what the service account may do in it. */
-    private record Folder(Path path, Set<AclEntryPermission> serviceRights) {
+    /**
+     * Adds the read of the host updater to an existing folder of secrets and its files, keeping what was there for a put-back.
+     * The read only makes the start after an automatic update faster, so a path that the running account may not change (made
+     * by another administrator) is left as it is with a warning, and the run goes on. No ownership is taken to get at it.
+     */
+    private void letTheUpdaterRead(ServiceGrants.Grant secrets, UserPrincipal system, List<WindowsAccess.Saved> saved)
+            throws IOException {
+        List<Path> paths = new ArrayList<>(List.of(secrets.folder()));
+        boolean refused = false;
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(secrets.folder())) {
+            entries.forEach(paths::add);
+        } catch (AccessDeniedException closed) {
+            refused = true;
+        }
+        for (Path path : paths) {
+            try {
+                BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                boolean folder = Objects.equals(path, secrets.folder());
+                if (folder || attributes.isRegularFile()) {
+                    WindowsAccess.Saved before = access.save(path);
+                    List<AclEntry> acl = ServiceGrants.withUpdaterRead(secrets, before.acl(), system, folder);
+                    if (!Objects.equals(acl, before.acl())) {
+                        access.set(path, acl);
+                        saved.add(before);
+                    }
+                }
+            } catch (AccessDeniedException closed) {
+                refused = true;
+            }
+        }
+        if (refused) {
+            output.warn(messages.get("prepare-host.updater-not-let", secrets.folder().toString()));
+        }
+    }
+
+    /** The account of each service; a virtual account is there only when its service is registered. */
+    private Map<ServiceRole, UserPrincipal> serviceAccounts(FileSystem fileSystem, DeployLayout layout) throws IOException {
+        try {
+            return WindowsServiceAccess.accounts(accounts, fileSystem, layout.services());
+        } catch (UserPrincipalNotFoundException unknown) {
+            throw new IOException("the account " + unknown.getName() + " is not known: with virtual accounts, register both "
+                    + "services before preparing the host (the installer does this)", unknown);
+        }
     }
 
     /**

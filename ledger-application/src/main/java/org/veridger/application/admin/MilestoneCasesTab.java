@@ -48,7 +48,7 @@ public class MilestoneCasesTab {
 
     /** Puts the rows and the choices of the tab into the model of the page. */
     void put(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone,
-            MilestoneTestsView tests, List<Readiness> all) {
+            MilestoneTestsView tests, List<MilestoneService.Milestone> all) {
         long dropped = testScopeDrops.countOfMilestone(milestone.id());
         List<ViewChoice> views = new ArrayList<>(List.of(new ViewChoice(MilestoneCaseView.UNMET.token(), tests.unmet()),
                 new ViewChoice(MilestoneCaseView.FAILED.token(), tests.failed()),

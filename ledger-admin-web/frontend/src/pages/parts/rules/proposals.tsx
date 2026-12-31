@@ -30,11 +30,19 @@ const marks = (proposal: Proposal) => (
 /** What a proposal is called: its own title, else the one of the rule it changes. */
 function useTitle() {
   const { publishedRules } = useProps<WorkProps>();
-  return (proposal: Proposal) => proposal.title ?? (proposal.targetRuleId ? (publishedRules[proposal.targetRuleId]?.title ?? proposal.targetRuleId) : proposal.proposalId);
+  return (proposal: Proposal) =>
+    proposal.title ??
+    (proposal.targetRuleId ? (publishedRules[proposal.targetRuleId]?.title ?? proposal.targetRuleId) : proposal.proposalId);
 }
 
 /** What a proposal asks for; a decided one is not compared with the rule that may have taken it in. */
-function Content({ proposal, reason }: { proposal: Proposal; /** A rejection is written against why it was proposed. */ reason?: boolean }) {
+function Content({
+  proposal,
+  reason,
+}: {
+  proposal: Proposal;
+  /** A rejection is written against why it was proposed. */ reason?: boolean;
+}) {
   const { publishedRules } = useProps<WorkProps>();
   const before = proposal.targetRuleId ? publishedRules[proposal.targetRuleId] : undefined;
   const pending = proposal.state === "PENDING";
@@ -45,7 +53,10 @@ function Content({ proposal, reason }: { proposal: Proposal; /** A rejection is 
         <Badge tone="warn">{t("rules.proposal.agentAuthored")}</Badge>
         {marks(proposal)}
       </div>
-      <Compare before={pending || proposal.action === "RETIRE" ? before : undefined} after={proposal.action === "RETIRE" ? null : proposal} />
+      <Compare
+        before={pending || proposal.action === "RETIRE" ? before : undefined}
+        after={proposal.action === "RETIRE" ? null : proposal}
+      />
       {reason && (
         <p className="break-words whitespace-pre-wrap">
           <strong>{t("history.reason")}</strong>: {proposal.reason}
@@ -74,7 +85,12 @@ function View({ space, proposal, decide }: { space: Space; proposal: Proposal; d
           !space.path.startsWith("/projects/") && [t("common.project"), projectNames[proposal.projectId] ?? proposal.projectId],
           [t("col.at"), <Time key="at" at={proposal.proposedAt} full />],
           !!proposal.targetRuleId && [t("rules.proposal.targetRule"), <Code key="rule">{proposal.targetRuleId}</Code>],
-          !pending && [t("common.status"), <Status key="state" state={proposal.state}>{label("ruleProposalState", proposal.state)}</Status>],
+          !pending && [
+            t("common.status"),
+            <Status key="state" state={proposal.state}>
+              {label("ruleProposalState", proposal.state)}
+            </Status>,
+          ],
           !pending && !!proposal.decidedBy && [t("rules.proposal.decider"), names.session(proposal.decidedBy, proposal.decidedAt)],
           !pending && !!proposal.decidedAt && [t("rules.proposal.decidedAt"), <Time key="decided" at={proposal.decidedAt} full />],
           !pending && !!proposal.decisionReason && [t("rules.proposal.decisionReason"), proposal.decisionReason],
@@ -181,8 +197,18 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
           { key: "title", header: t("col.title"), main: true, cell: (proposal) => <span title={title(proposal)}>{title(proposal)}</span> },
           { key: "id", header: t("col.id"), cell: (proposal) => <Code className="text-muted">{proposal.proposalId}</Code> },
           { key: "status", header: t("common.status"), essential: true, cell: state },
-          { key: "decidedAt", header: t("rules.proposal.decidedAtSorted"), essential: true, cell: (proposal) => <Time at={proposal.decidedAt} /> },
-          { key: "reason", header: t("history.reason"), desktopOnly: true, cell: (proposal) => <span title={proposal.decisionReason ?? undefined} className="block max-w-48 truncate">{proposal.decisionReason}</span> },
+          {
+            key: "decidedAt",
+            header: t("rules.proposal.decidedAtSorted"),
+            essential: true,
+            cell: (proposal) => <Time at={proposal.decidedAt} />,
+          },
+          {
+            key: "reason",
+            header: t("history.reason"),
+            desktopOnly: true,
+            cell: (proposal) => <span className="block w-max max-w-48 whitespace-normal break-words">{proposal.decisionReason}</span>,
+          },
           { key: "proposer", header: t("rules.proposal.proposer"), wideOnly: true, cell: proposer },
           { key: "decider", header: t("rules.proposal.decider"), desktopOnly: true, cell: decider },
         ]}
@@ -190,7 +216,15 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
           title: <PhoneTitle>{title(proposal)}</PhoneTitle>,
           subtitle: proposal.proposalId,
           status: state(proposal),
-          facts: [<Time key="at" at={proposal.decidedAt} />, <span key="proposer">{t("rules.proposal.proposer")}: {proposer(proposal)}</span>, <span key="decider">{t("rules.proposal.decider")}: {decider(proposal)}</span>],
+          facts: [
+            <Time key="at" at={proposal.decidedAt} />,
+            <span key="proposer">
+              {t("rules.proposal.proposer")}: {proposer(proposal)}
+            </span>,
+            <span key="decider">
+              {t("rules.proposal.decider")}: {decider(proposal)}
+            </span>,
+          ],
         })}
         empty={narrow.none ?? <Empty title={t("rules.proposals.decidedEmpty")} />}
       />
@@ -201,9 +235,14 @@ function Decided({ open }: { open: (opened: Opened) => void }) {
 export function Proposals({ space }: { space: Space }) {
   const { pendingProposals, decidedProposals, preview, projectNames, refusedDecision } = useProps<WorkProps>();
   // a refused decision comes back with its popup open
-  const [opened, setOpened] = useState<Opened>(() => (refusedDecision ? { id: refusedDecision.proposalId, mode: rejects(refusedDecision.decision) ? "reject" : "approve" } : null));
+  const [opened, setOpened] = useState<Opened>(() =>
+    refusedDecision ? { id: refusedDecision.proposalId, mode: rejects(refusedDecision.decision) ? "reject" : "approve" } : null,
+  );
   const title = useTitle();
-  const chosen = opened && (pendingProposals.find((proposal) => proposal.proposalId === opened.id) ?? decidedProposals.find((proposal) => proposal.proposalId === opened.id));
+  const chosen =
+    opened &&
+    (pendingProposals.find((proposal) => proposal.proposalId === opened.id) ??
+      decidedProposals.find((proposal) => proposal.proposalId === opened.id));
   const close = () => setOpened(null);
   const heading = () => {
     if (!chosen) return "";

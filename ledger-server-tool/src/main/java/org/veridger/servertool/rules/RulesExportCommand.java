@@ -14,14 +14,14 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.ExportComparison;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -46,7 +46,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class RulesExportCommand implements Command {
+public class RulesExportCommand implements LedgerCommand {
 
     static final String PROJECT = "project";
     static final String OUT = "out";
@@ -72,15 +72,16 @@ public class RulesExportCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        String projectId = CliOptions.required(arguments, PROJECT);
-        Path outPath = parsePath(CliOptions.required(arguments, OUT));
-        boolean check = CliOptions.flag(arguments, CHECK);
-        boolean force = CliOptions.flag(arguments, FORCE);
-        String langOption = CliOptions.valueOrNull(arguments, LANG);
+        String projectId = CliOptions.required(context, PROJECT);
+        Path outPath = parsePath(CliOptions.required(context, OUT));
+        boolean check = CliOptions.flag(context, CHECK);
+        boolean force = CliOptions.flag(context, FORCE);
+        String langOption = CliOptions.valueOrNull(context, LANG);
         String requestedLang = parseLangOption(langOption);
 
         CliLedger target = DatabaseBeans.require(ledger);

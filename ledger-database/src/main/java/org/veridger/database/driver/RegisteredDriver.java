@@ -40,6 +40,11 @@ public final class RegisteredDriver implements AutoCloseable {
     private final URLClassLoader loader;
     private final Path privateCopy;
 
+    /** The factory of the type: {@link DriverLoader} makes one for each jar that it loads, the container none. */
+    static RegisteredDriver of(Driver driver, URLClassLoader loader, Path privateCopy) {
+        return new RegisteredDriver(driver, loader, privateCopy);
+    }
+
     /** Fails with DRIVER_INVALID unless the driver accepts {@code url}; the URL in the message has no password. */
     public void requireAccepts(@Nullable String url) {
         try {

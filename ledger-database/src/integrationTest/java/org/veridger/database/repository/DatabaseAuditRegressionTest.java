@@ -2,8 +2,8 @@
 
 package org.veridger.database.repository;
 
-import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Types;
 import java.time.Instant;
@@ -22,13 +22,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -59,6 +60,7 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
@@ -388,7 +390,8 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9845")
     @Test
-    @DisplayName("for every kind of an issue, a task and a specification the filtered list, its pages, its count and the attention list have the same rows: those of the kind alone, in the milestone when one is given, and none where the project has none")
+    @DisplayName("for every kind of an issue, a task and a specification the filtered list, its pages, its count and the attention list "
+            + "have the same rows: those of the kind alone, in the milestone when one is given, and none where the project has none")
     void filteredListsCountsAndTheAttentionListAgreeForEveryKind() {
         String issue1 = issue.id().value();
         String issue2 = seed.issue(project, 2, "resolved with waived tests", T0.plusSeconds(1)).id().value();
@@ -460,7 +463,8 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9846")
     @Test
-    @DisplayName("the list of issues, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
+    @DisplayName("the list of issues, its pages and its count have the rows that match every given condition: with no condition, with "
+            + "each one, with each two and with all of them")
     void issueListsAndCountsMatchEveryCombinationOfConditions() {
         String owner = Seed.BOB.value();
         TaskId taskId = seed.task(project, 1, "linked task").id();
@@ -506,10 +510,13 @@ class DatabaseAuditRegressionTest {
 
         for (Set<String> given : combinations(conditions.keySet())) {
             IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(
-                    FilterValues.one(given.contains("status") ? IssueStatus.OPEN : null), FilterValues.one(given.contains("severity") ? CodeValue.of("P1") : null),
-                    FilterValues.one(given.contains("category") ? CodeValue.of("PROCESS") : null), given.contains("from") ? T0.plusSeconds(4) : null,
+                    FilterValues.one(given.contains("status") ? IssueStatus.OPEN : null),
+                            FilterValues.one(given.contains("severity") ? CodeValue.of("P1") : null),
+                    FilterValues.one(given.contains("category") ? CodeValue.of("PROCESS") : null),
+                            given.contains("from") ? T0.plusSeconds(4) : null,
                     given.contains("to") ? T0.plusSeconds(22) : null, FilterValues.one(given.contains("owner") ? owner : null),
-                    FilterValues.one(given.contains("attention") ? AttentionKind.OPEN_NO_OWNER : null), given.contains("task") ? taskId : null);
+                    FilterValues.one(given.contains("attention") ? AttentionKind.OPEN_NO_OWNER : null),
+                            given.contains("task") ? taskId : null);
             String milestone = given.contains("milestone") ? msId : null;
             List<String> expected = all.stream().filter(row -> given.stream().allMatch(name -> conditions.get(name).test(row)))
                     .map(row -> row.id().value()).toList();
@@ -522,7 +529,8 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9847")
     @Test
-    @DisplayName("the list of tasks, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
+    @DisplayName("the list of tasks, its pages and its count have the rows that match every given condition: with no condition, with each "
+            + "one, with each two and with all of them")
     void taskListsAndCountsMatchEveryCombinationOfConditions() {
         String owner = Seed.BOB.value();
         Set<String> inMilestone = new HashSet<>();
@@ -554,8 +562,10 @@ class DatabaseAuditRegressionTest {
         assertThat(all).hasSize(24);
 
         for (Set<String> given : combinations(conditions.keySet())) {
-            TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(FilterValues.one(given.contains("state") ? TaskState.COMPLETED : null),
-                    FilterValues.one(given.contains("owner") ? owner : null), FilterValues.one(given.contains("attention") ? AttentionKind.DONE_NOT_VERIFIED : null));
+            TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(
+                    FilterValues.one(given.contains("state") ? TaskState.COMPLETED : null),
+                    FilterValues.one(given.contains("owner") ? owner : null),
+                            FilterValues.one(given.contains("attention") ? AttentionKind.DONE_NOT_VERIFIED : null));
             String milestone = given.contains("milestone") ? msId : null;
             List<String> expected = all.stream().filter(row -> given.stream().allMatch(name -> conditions.get(name).test(row)))
                     .map(row -> row.id().value()).toList();
@@ -667,7 +677,8 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0261")
     @Test
-    @DisplayName("the OAuth settings of a new installation are ON with nothing else set, and they are read back as they were written, with an unset number as none")
+    @DisplayName("the OAuth settings of a new installation are ON with nothing else set, and they are read back as they were written, "
+            + "with an unset number as none")
     void theOAuthSettingsAreReadBackAsWritten() {
         OAuthSettingRepository settings = ctx.bean(OAuthSettingRepository.class);
         OAuthSettingRepository.SettingRow installed = new OAuthSettingRepository.SettingRow(OAuthOperationalState.ON, null, null,
@@ -684,6 +695,30 @@ class DatabaseAuditRegressionTest {
             ctx.txVoid(() -> settings.update(OAuthOperationalState.ON, null, null, null, null, null, null));
         }
         assertThat(settings.read()).isEqualTo(installed);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10675")
+    @Test
+    @DisplayName("a waived milestone names the project of its waiver: a milestone of another project is refused")
+    void aWaivedMilestoneBelongsToTheProjectOfItsWaiver() {
+        Project other = seed.project();
+        String otherMs = "ms-" + UUID.randomUUID().toString().substring(0, 8);
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(other.id().value(), otherMs, "1.0", "first"));
+        TestCompletionWaiverRepository waivers = ctx.bean(TestCompletionWaiverRepository.class);
+        long historyId = ids.next(Counter.HISTORY);
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
+            ctx.bean(HistoryRepository.class).insert(new HistoryEntry(historyId, T0, Seed.ALICE, Channel.AUTHOR.login(),
+                    ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.TRANSITION,
+                    IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), JsonDocument.EMPTY_OBJECT, null,
+                    "resolved with a waiver", null, null, null, OperationKey.parse(UUID.randomUUID().toString()), null, null));
+            waivers.insert(new TestCompletionWaiverRepository.Waiver(historyId, pid, DeliverableTarget.ISSUE,
+                    issue.id().value(), IssueStatus.RESOLVED.name(), msId, 1, 1, 0, 0, 0, 0, "waived for the test",
+                    Seed.ALICE.value(), T0));
+        }));
+
+        assertThatThrownBy(() -> ctx.txVoid(() -> waivers.insertMilestones(historyId, other.id().value(), List.of(otherMs))))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        ctx.txVoid(() -> waivers.insertMilestones(historyId, pid, List.of(msId)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0263")

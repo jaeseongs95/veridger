@@ -43,6 +43,7 @@ import org.veridger.application.read.SearchService.SearchQuery;
 import org.veridger.application.read.StatsService.DayCount;
 import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -271,7 +272,8 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK));
         // so is one that shows nothing, and a control character is refused as what it is
-        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of(Character.toString(0x3164)), null, null, null, null, null,
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of(Character.toString(0x3164)), null, null, null, null,
+                null,
                 null))).satisfies(refusal("keywords", ValidationReason.MUST_NOT_BE_BLANK));
         assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("\u000B"), null, null, null, null, null,
                 null))).satisfies(refusal("keywords", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000B"));
@@ -328,7 +330,7 @@ class ReadServicesBranchTest {
         StatsQueryRepository statsRepo = mock(StatsQueryRepository.class);
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
         StatsService service = new StatsService(statsRepo, codeRepo, mock(MilestoneRepository.class),
-                mock(org.veridger.database.repository.ProjectAttrRepository.class));
+                mock(org.veridger.database.repository.ProjectAttrRepository.class), mock(MilestoneVerdicts.class));
         when(codeRepo.catalog(CodeGroup.PROJECT_KIND)).thenReturn(new CodeCatalog(CodeGroup.PROJECT_KIND, List.of()));
 
         // stats with day bucket merging disjoint days across issues, specs, and tasks + unknown severity in actual map
@@ -409,7 +411,8 @@ class ReadServicesBranchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1289")
     @Test
-    @DisplayName("CatalogService and HistoryService cover ProjectView default active, blank code group, missing version, and sort cursor checks")
+    @DisplayName("CatalogService and HistoryService cover ProjectView default active, blank code group, missing version, and sort cursor "
+            + "checks")
     void catalogAndHistoryServiceBranches() {
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
@@ -421,7 +424,7 @@ class ReadServicesBranchTest {
         CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo,
                 mock(org.veridger.database.repository.ProjectAttrRepository.class),
                 mock(org.veridger.database.repository.WorkRuleReadRepository.class),
-                mock(org.veridger.database.repository.DefaultProjectRepository.class));
+                mock(org.veridger.database.repository.DefaultProjectRepository.class), mock(MilestoneVerdicts.class));
 
         // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);

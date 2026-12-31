@@ -26,6 +26,7 @@ import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.testing.ChildJvm;
+import org.veridger.testing.ChildProcesses;
 
 /**
  * CLH-01 and CLH-02: the main method of {@code ledger-cli}, run in a JVM of its own as {@code java -jar ledger-cli.jar} runs it
@@ -51,10 +52,12 @@ class HelpEntryPointTest {
                 args);
         Path out = Files.createTempFile(tmp, "out", ".txt");
         Path err = Files.createTempFile(tmp, "err", ".txt");
-        Process process = builder.redirectOutput(out.toFile()).redirectError(err.toFile()).start();
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
-        return new Run(process.exitValue(), Files.readAllLines(out, StandardCharsets.UTF_8),
-                Files.readString(err, StandardCharsets.UTF_8));
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder.redirectOutput(out.toFile()).redirectError(err.toFile()));
+            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
+            return new Run(process.exitValue(), Files.readAllLines(out, StandardCharsets.UTF_8),
+                    Files.readString(err, StandardCharsets.UTF_8));
+        }
     }
 
     private static List<String> usage(Properties messages, CliCommand... commands) {

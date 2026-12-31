@@ -10,6 +10,7 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -48,15 +49,7 @@ public final class ServicePrincipalAcl {
      * name this host gives it.
      */
     public static UserPrincipal principal(FileSystem fileSystem) throws IOException {
-        return principal(fileSystem, WindowsServiceAccount.LOCAL_SERVICE);
-    }
-
-    /**
-     * Looks up the account that the services run as, which reads the secrets and the attachment keys that the installing user
-     * created, on {@code fileSystem}, by the name this host gives it.
-     */
-    public static UserPrincipal principal(FileSystem fileSystem, WindowsServiceAccount service) throws IOException {
-        return principal(fileSystem, service.account(), WellKnownAccounts.host());
+        return principal(fileSystem, WellKnownAccount.SERVICE, WellKnownAccounts.host());
     }
 
     /** Looks up a well-known account on {@code fileSystem} by the name that {@code accounts} gives it. */
@@ -70,14 +63,21 @@ public final class ServicePrincipalAcl {
         return List.of(entry(owner, EnumSet.allOf(AclEntryPermission.class), directory));
     }
 
-    /** Owner full-control plus read-only access for {@code service} (when distinct from {@code owner}). */
-    public static List<AclEntry> ownerAndService(UserPrincipal owner, UserPrincipal service, boolean directory) {
+    /** Owner full-control plus read-only access for each of {@code services} that is not {@code owner}. */
+    public static List<AclEntry> ownerAndServices(UserPrincipal owner, Collection<UserPrincipal> services, boolean directory) {
         List<AclEntry> acl = new ArrayList<>();
         acl.add(entry(owner, EnumSet.allOf(AclEntryPermission.class), directory));
-        if (!Objects.equals(owner, service)) {
-            acl.add(entry(service, directory ? READ_FOLDER : READ_FILE, directory));
+        for (UserPrincipal service : services) {
+            if (!Objects.equals(owner, service)) {
+                acl.add(entry(service, directory ? READ_FOLDER : READ_FILE, directory));
+            }
         }
         return List.copyOf(acl);
+    }
+
+    /** As {@link #ownerAndServices}, for one service account. */
+    public static List<AclEntry> ownerAndService(UserPrincipal owner, UserPrincipal service, boolean directory) {
+        return ownerAndServices(owner, List.of(service), directory);
     }
 
     /**

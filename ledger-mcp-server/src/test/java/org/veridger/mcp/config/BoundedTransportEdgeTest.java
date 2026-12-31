@@ -72,6 +72,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.TestMcpProperties;
+import org.veridger.testing.Waits;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
@@ -113,7 +114,8 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7897")
     @Test
-    @DisplayName("PERF-MCP-04: the keep-alive interval is the one of the settings unless Spring AI's own is set; 0s turns it off, and an interval that is not positive or not shorter than the idle timeout is refused")
+    @DisplayName("PERF-MCP-04: the keep-alive interval is the one of the settings unless Spring AI's own is set; 0s turns it off, and an "
+            + "interval that is not positive or not shorter than the idle timeout is refused")
     void theKeepAliveIntervalIsResolved() {
         LedgerMcpProperties defaults = TestMcpProperties.bound(Map.of());
         LedgerMcpProperties off = TestMcpProperties.bound(Map.of("keep-alive-interval", "0s"));
@@ -264,7 +266,7 @@ class BoundedTransportEdgeTest {
         });
         sseWorker.start();
         try {
-            assertThat(inFlightStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(inFlightStarted.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
 
             // Advance 25s and initialize s-fresh so it stays within the 30s timeout when we advance another 10s.
             now.set(now.get().plusSeconds(25));
@@ -281,7 +283,7 @@ class BoundedTransportEdgeTest {
             verify(freshSession, never()).closeGracefully();
         } finally {
             releaseInFlight.emitEmpty(Sinks.EmitFailureHandler.FAIL_FAST);
-            sseWorker.join(5000);
+            sseWorker.join(Waits.STUCK.toMillis());
         }
         assertThat(sseFailure.get()).isNull();
     }
@@ -367,7 +369,8 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6672")
     @Test
-    @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, closeGracefully, a write that the container refuses, and async error")
+    @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, "
+            + "closeGracefully, a write that the container refuses, and async error")
     void postResponseAndSseTransportErrorAndHelperPaths() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), clock);
@@ -482,7 +485,7 @@ class BoundedTransportEdgeTest {
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
         assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.OK);
 
-        assertThat(released.await(3, TimeUnit.SECONDS))
+        assertThat(released.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS))
                 .as("keep-alive scheduler must invoke releaseListeningStream on failed ping")
                 .isTrue();
         verify(postOnly, never()).sendRequest(anyString(), any(), ArgumentMatchers.any());
@@ -623,7 +626,7 @@ class BoundedTransportEdgeTest {
         assertThat(sseResp.statusCode()).isEqualTo(HttpStatus.OK);
 
         now.set(now.get().plusSeconds(10));
-        assertThat(evicted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(evicted.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         assertThat(sweepFaulted).isTrue();
         assertThat(transport.activeSessionCount()).isZero();
     }
@@ -656,7 +659,8 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6676")
     @Test
-    @DisplayName("a request whose session is deleted before its SSE stream starts is answered on that stream with a JSON-RPC error of its id, and the session does not get it")
+    @DisplayName("a request whose session is deleted before its SSE stream starts is answered on that stream with a JSON-RPC error of its "
+            + "id, and the session does not get it")
     void aRequestWhoseSessionGoesBeforeTheStreamIsAnsweredWithAnError() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), clock);
@@ -733,7 +737,8 @@ class BoundedTransportEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6889")
     @Test
-    @DisplayName("the keep-alive scheduler pings a listening session at every interval, a disallowed DELETE is 405 and a closed transport refuses every method")
+    @DisplayName("the keep-alive scheduler pings a listening session at every interval, a disallowed DELETE is 405 and a closed transport "
+            + "refuses every method")
     void keepAliveRepeats() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         // the scheduler of the SDK gives each ping one interval to be answered, measured on a timer that is armed before the
@@ -752,7 +757,7 @@ class BoundedTransportEdgeTest {
                 .thenReturn(Mono.empty());
         installSequenceFactory(transport, listening);
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
-        verify(listening, timeout(10_000).atLeast(3))
+        verify(listening, timeout(Waits.STUCK.toMillis()).atLeast(3))
                 .sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
         verify(listening, never()).releaseListeningStream();
 

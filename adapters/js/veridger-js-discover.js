@@ -21,9 +21,9 @@ const SKIPPED_DIRS = new Set([
   '.git', 'node_modules', 'build', 'target', 'dist', 'out', 'coverage', '.venv', 'venv', '__pycache__', '.tox', '.pytest_cache', '.gradle',
   '.idea', '.next', '.nuxt', '.mypy_cache'
 ]);
-const MAX_WALK_DEPTH = 64;
 const MAX_NESTING_DEPTH = 64;
-const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+/** A source or a list of sources is the developer's own file and is read whole: this is no limit that a file can reach. */
+const WHOLE_FILE = Number.MAX_SAFE_INTEGER;
 
 /** An identifier or a private name (`#x`), with the letters of every script and Unicode escapes. */
 const IDENTIFIER_RE = /#?(?:[$_\p{ID_Start}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))(?:[$\u200C\u200D\p{ID_Continue}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))*/uy;
@@ -44,11 +44,6 @@ function matchAt(regex, text, index) {
   return found === null ? null : found[0];
 }
 
-/**
- * How many characters may be read in vain for the end of an element that has none; type parameters look like one until then.
- * Past it every '<' is an operator, so no file takes long.
- */
-const MAX_CHARS_READ_IN_VAIN = 4 * 1024 * 1024;
 /** What stands in a tag only in quotes, in braces, in a comment or in type arguments. */
 const NOT_IN_TAG_RE = /[;,()[\]}`!?+*&|%^~@#]/;
 /** A '<' and what may follow it in JSX: a name or, for a fragment, the '>'. */
@@ -117,7 +112,7 @@ function tokenize(source, filePath) {
   const text = withoutByteOrderMark(source || '');
   const hashbang = text.startsWith('#!') ? text.search(/[\r\n\u2028\u2029]|$/) : 0;
   // in a .ts file a '<' before an expression is a type assertion; TypeScript allows JSX in .tsx files only
-  const jsx = { allowed: !/\.[cm]?ts$/i.test(filePath), unclosed: new Set(), charsLeft: MAX_CHARS_READ_IN_VAIN };
+  const jsx = { allowed: !/\.[cm]?ts$/i.test(filePath), unclosed: new Set() };
   const nesting = { tokens: [], depth: 0, jsx };
   try {
     lex(text, hashbang, nesting, false);
@@ -679,7 +674,7 @@ function addElement(text, start, context, spacing, nesting) {
 /** The index after the element of JSX whose '<' is at text[start], or -1 when none starts there or it never ends. */
 function jsxElementEnd(text, start, nesting) {
   const { jsx } = nesting;
-  if (!jsx.allowed || jsx.unclosed.has(start) || jsx.charsLeft <= 0
+  if (!jsx.allowed || jsx.unclosed.has(start)
     || matchAt(JSX_START_RE, text, start) === null || matchAt(TYPE_PARAMETERS_RE, text, start) !== null) {
     return -1;
   }
@@ -694,33 +689,50 @@ function jsxElementEnd(text, start, nesting) {
   }
   if (end < 0) {
     jsx.unclosed.add(start);
-    jsx.charsLeft -= text.length - start;
   }
   return end;
 }
 
-/** Reads an element with its children. The text between tags is no code: only what stands in braces there is. */
+/**
+ * Reads an element with its children. The text between tags is no code: only what stands in braces there is.
+ *
+ * <p>When it never ends, no element that is still open in it ends either. Each of them is noted as unclosed, so none is read
+ * again: a file of elements without an end, such as one of type parameters, is read once and not once for each of them.
+ */
 function readJsxElement(text, start, nesting) {
-  let open = 0;
-  let i = start;
-  while (i < text.length) {
-    if (text[i] === '{') {
-      i = readExpression(text, i + 1, nesting);
-    } else if (text[i] === '<') {
-      const tag = readJsxTag(text, i, nesting);
-      if (tag === null) {
-        return -1;
+  /** Where the elements that are still open start. */
+  const open = [];
+  let ended = false;
+  try {
+    let i = start;
+    while (i < text.length) {
+      if (text[i] === '{') {
+        i = readExpression(text, i + 1, nesting);
+      } else if (text[i] === '<') {
+        const tag = readJsxTag(text, i, nesting);
+        if (tag === null) {
+          return -1;
+        }
+        if (tag.opens > 0) {
+          open.push(i);
+        } else if (tag.opens < 0) {
+          open.pop();
+        }
+        i = tag.next;
+        if (open.length === 0) {
+          ended = true;
+          return i;
+        }
+      } else {
+        i++;
       }
-      open += tag.opens;
-      i = tag.next;
-      if (open <= 0) {
-        return i;
-      }
-    } else {
-      i++;
+    }
+    return -1;
+  } finally {
+    if (!ended) {
+      open.forEach((place) => nesting.jsx.unclosed.add(place));
     }
   }
-  return -1;
 }
 
 /**
@@ -730,7 +742,8 @@ function readJsxElement(text, start, nesting) {
 function readJsxTag(text, start, nesting) {
   const closing = /^<\s*\//.test(text.slice(start, start + 64));
   let i = start + 1;
-  let typeArguments = 0;
+  // the '<' of the type arguments that no '>' has closed: when the tag never ends, no tag starts at any of them
+  const typeArguments = [];
   let previous = '<';
   while (i < text.length) {
     const c = text[i];
@@ -748,25 +761,26 @@ function readJsxTag(text, start, nesting) {
     } else if (c === '<' && previous === '=') {
       const end = jsxElementEnd(text, i, nesting);
       if (end < 0) {
-        return null;
+        break;
       }
       i = end;
       previous = '>';
     } else if (c === '<') {
-      typeArguments++;
+      typeArguments.push(i);
       i++;
-    } else if (c === '>' && typeArguments > 0) {
-      typeArguments--;
+    } else if (c === '>' && typeArguments.length > 0) {
+      typeArguments.pop();
       i++;
     } else if (c === '>') {
       return { opens: closing ? -1 : Number(previous !== '/'), next: i + 1 };
-    } else if (typeArguments === 0 && NOT_IN_TAG_RE.test(c)) {
+    } else if (typeArguments.length === 0 && NOT_IN_TAG_RE.test(c)) {
       return null;
     } else {
       previous = /\s/.test(c) ? previous : c;
       i++;
     }
   }
+  typeArguments.forEach((place) => nesting.jsx.unclosed.add(place));
   return null;
 }
 
@@ -2399,7 +2413,7 @@ function refuseEqualNames(source) {
 /** The text of a source file; the error of one that cannot be read names it. */
 function readSource(file) {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(manifest.readPlainFileSync(file, MAX_SOURCE_BYTES));
+    return new TextDecoder('utf-8', { fatal: true }).decode(manifest.readPlainFileSync(file, WHOLE_FILE));
   } catch (unreadable) {
     throw manifest.errorCausedBy(unreadable, `cannot read the tests of ${file}: ${unreadable && unreadable.message}`);
   }
@@ -2449,17 +2463,22 @@ function collectFiles(inputs, extensions) {
     if (stat.isFile()) {
       found.push(resolved);
     } else if (stat.isDirectory()) {
-      walkDirectory(resolved, extensions, found, 0);
+      walkDirectory(resolved, extensions, found);
     }
   }
   found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return found;
 }
 
-function walkDirectory(dir, extensions, out, depth) {
-  if (depth > MAX_WALK_DEPTH) {
-    throw new Error(`directory recursion depth exceeds limit ${MAX_WALK_DEPTH}: ${dir}`);
+/** The folders still to enter are in a list, so that no depth of folders ends the walk; the caller sorts what is found. */
+function walkDirectory(top, extensions, out) {
+  const folders = [top];
+  while (folders.length > 0) {
+    walkEntries(folders.pop(), extensions, out, folders);
   }
+}
+
+function walkEntries(dir, extensions, out, folders) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
@@ -2473,7 +2492,7 @@ function walkDirectory(dir, extensions, out, depth) {
     }
     if (stat.isDirectory()) {
       if (!SKIPPED_DIRS.has(entry.name)) {
-        walkDirectory(full, extensions, out, depth + 1);
+        folders.push(full);
       }
     } else if (stat.isFile() && matchesTestFileName(entry.name, extensions)) {
       out.push(full);
@@ -2594,7 +2613,7 @@ function runCli(argv, defaultFramework) {
     let content;
     try {
       content = new TextDecoder('utf-8', { fatal: true })
-        .decode(manifest.readPlainFileSync(safeFilesFrom, MAX_SOURCE_BYTES));
+        .decode(manifest.readPlainFileSync(safeFilesFrom, WHOLE_FILE));
     } catch (refused) {
       throw manifest.errorCausedBy(refused, `invalid --files-from path: ${filesFrom} (${refused.message})`);
     }
@@ -2633,7 +2652,7 @@ function readNulSeparatedList(listPath) {
   let content;
   try {
     content = new TextDecoder('utf-8', { fatal: true })
-      .decode(manifest.readPlainFileSync(safeList, MAX_SOURCE_BYTES));
+      .decode(manifest.readPlainFileSync(safeList, WHOLE_FILE));
   } catch (refused) {
     throw manifest.errorCausedBy(refused, `invalid --files0-from path: ${listPath} (${refused.message})`);
   }

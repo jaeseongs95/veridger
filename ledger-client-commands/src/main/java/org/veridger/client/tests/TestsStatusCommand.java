@@ -6,12 +6,12 @@ import java.util.List;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsStatusCommand implements Command {
+public class TestsStatusCommand implements LedgerCommand {
 
     private final TestUploadClient client;
     private final JsonMapper json;
@@ -39,12 +39,13 @@ public class TestsStatusCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(arguments, TestsUploadCommand.STAGING),
+        TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(context, TestsUploadCommand.STAGING),
                 json);
-        call.output().info(json.writeValueAsString(client.progress(staging, CliOptions.valueOrNull(arguments, TestsUploadCommand.URL))));
+        call.output().info(json.writeValueAsString(client.progress(staging, CliOptions.valueOrNull(context, TestsUploadCommand.URL))));
     }
 }

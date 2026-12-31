@@ -51,9 +51,11 @@ class PurposePackageTest {
     /**
      * The classes that may lead to the database: the shared installation, which needs the accounts to install and drops its schema at
      * the end, the test of the installation itself, which looks at what the commands of the owner left in the database, and what
-     * these two look with. A test that shows what the product does for people and agents is none of them.
+     * these two look with, and the test of the services on a real host, which installs a schema of its own and drops it. A test
+     * that shows what the product does for people and agents is none of them.
      */
-    private static final Set<String> AT_THE_DATABASE = Set.of("InstalledProduct", "PackagedProductSystemTest", "OwnerDatabase");
+    private static final Set<String> AT_THE_DATABASE = Set.of("InstalledProduct", "PackagedProductSystemTest", "OwnerDatabase",
+            "ServiceAccountSystemTest");
 
     /** What turns a test off, or lets it end without a result, as compiled code names it. */
     private static final Pattern TURNS_OFF = Pattern.compile("org/junit/jupiter/api/(?:Disabled|condition/|Assumptions)[\\w/$]*"
