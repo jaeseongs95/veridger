@@ -34,6 +34,7 @@ import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -89,10 +90,9 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final TestStandings standings = mock(TestStandings.class);
     private final HistoryWriter history = mock(HistoryWriter.class);
 
-    private final TestCaseSaveOperation op = new TestCaseSaveOperation(
-            new WriteTools(gate, mock(ReceiptService.class), rows, history, CLOCK), ids, codes,
-            new TestMilestones(attributes, milestoneRepo), cases, new TestTags(mock(TestTagRepository.class)),
-            new CaseMilestones(cases, runs, mock(TestMilestonePin.class), milestoneRepo, scopes, standings));
+    private final TestCaseSaveOperation op = TestBeans.assemble(TestCaseSaveOperation.class, List.of(gate,
+            mock(ReceiptService.class), rows, history, CLOCK, ids, codes, attributes, milestoneRepo, cases,
+            mock(TestTagRepository.class), runs, mock(TestMilestonePin.class), scopes, standings));
 
     @BeforeEach
     void aProjectWithTests() {

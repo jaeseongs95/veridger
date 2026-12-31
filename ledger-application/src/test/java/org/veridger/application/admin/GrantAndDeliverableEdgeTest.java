@@ -31,6 +31,7 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.DeliverableService;
 import org.veridger.application.read.DeliverableService.DeliverableDetail;
 import org.veridger.application.read.DetailService.DeliverableView;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
@@ -63,8 +64,9 @@ class GrantAndDeliverableEdgeTest {
         LedgerSessionRepository sessions = mock(LedgerSessionRepository.class);
         ProjectPinner pinner = mock(ProjectPinner.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        GrantService service = new GrantService(state, mock(SessionGrantRepository.class), sessions,
-                mock(ProjectRepository.class), pinner, mock(IdAllocator.class), audit, Clock.fixed(NOW, ZoneOffset.UTC));
+        GrantService service = TestBeans.assemble(GrantService.class, List.of(state, mock(SessionGrantRepository.class),
+                sessions, mock(ProjectRepository.class), pinner, mock(IdAllocator.class), audit,
+                Clock.fixed(NOW, ZoneOffset.UTC)));
         when(sessions.lockLatest(AUTHOR)).thenReturn(new LedgerSession(AUTHOR.value(), 3L, null, LedgerSession.Flag.NO,
                 LedgerSession.Flag.NO, 0L, NOW));
         when(state.revokeLive(AUTHOR, null, null, NOW)).thenReturn(2);

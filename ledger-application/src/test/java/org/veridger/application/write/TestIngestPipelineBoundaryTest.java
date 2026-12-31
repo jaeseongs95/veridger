@@ -40,6 +40,7 @@ import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.TestIngestSteps.ChunkRecorded;
@@ -114,9 +115,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
-                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
-                TestIngestProperties.defaults(), CLOCK);
+        TestIngestSteps steps = TestBeans.assemble(TestIngestSteps.class, List.of(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), cases, TestIngestProperties.defaults(), CLOCK));
 
         String sha = Sha256.ofText("chunk").hex();
         TestIngestRepository.Ingest staged = ingest("ing-1", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
@@ -166,9 +166,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
-                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
-                TestIngestProperties.defaults(), CLOCK);
+        TestIngestSteps steps = TestBeans.assemble(TestIngestSteps.class, List.of(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), cases, TestIngestProperties.defaults(), CLOCK));
 
         String sha = Sha256.ofText("chunk").hex();
         TestIngestRepository.Ingest staged = ingest("ing-1", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
@@ -215,9 +214,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
-                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
-                TestIngestProperties.defaults(), CLOCK);
+        TestIngestSteps steps = TestBeans.assemble(TestIngestSteps.class, List.of(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), cases, TestIngestProperties.defaults(), CLOCK));
         TestRunRepository.Run openRun = run(TestRunState.OPEN);
 
         // resolve: case exists in catalog but not linked to milestone -> NOT_IN_PLAN; a case of another project -> NOT_IN_PLAN.
@@ -251,9 +249,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
-                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
-                TestIngestProperties.defaults(), CLOCK);
+        TestIngestSteps steps = TestBeans.assemble(TestIngestSteps.class, List.of(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), cases, TestIngestProperties.defaults(), CLOCK));
 
         String sha = Sha256.ofText("chunk").hex();
         String otherSha = Sha256.ofText("other").hex();
@@ -334,7 +331,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
         TestSyncService publisher = mock(TestSyncService.class);
-        TestManifestService manifestSvc = new TestManifestService(steps, store, publisher);
+        TestManifestService manifestSvc = TestBeans.assemble(TestManifestService.class, List.of(steps, store, publisher));
 
         TestSyncCommand badNullId = fromFile(null);
         TestSyncCommand badWithTests = TestSyncCommand.of("op", "P1", "M1", null, null, null, "backend",
@@ -404,7 +401,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
         TestSyncService publisher = mock(TestSyncService.class);
-        TestIngestService ingestSvc = new TestIngestService(steps, store, TestIngestProperties.defaults(), publisher, XmlCaseMerger::new);
+        TestIngestService ingestSvc = TestBeans.assemble(TestIngestService.class, List.of(steps, store,
+                TestIngestProperties.defaults(), publisher));
 
         TestResultsCommand badResNull = new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, null, "r");
         TestResultsCommand badResBoth = new TestResultsCommand("op", "P1", "M1", null, null, null,
@@ -476,7 +474,7 @@ class TestIngestPipelineBoundaryTest {
     void testIngestFlowValidatesChunkBoundsHashAndCleansRejectedChunks() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
-        TestIngestFlow flow = new TestIngestFlow(steps, store);
+        TestIngestFlow flow = TestBeans.assemble(TestIngestFlow.class, List.of(steps, store));
         TestIngestFlow.Progress p0 = new TestIngestFlow.Progress("ing-1", "STAGED", 10, Sha256.ofText("x").hex(), 0, 0);
         when(steps.progress(AUTHOR, "ing-1", null)).thenReturn(p0);
         assertThat(flow.progress(AUTHOR, "ing-1")).isEqualTo(p0);
@@ -519,7 +517,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestStore store = mock(TestIngestStore.class);
         TestIngestRepository.Ingest due = ingest("ing-m", null, TestIngestFormat.MANIFEST_NDJSON, TestIngestState.STAGED, 10,
                 Sha256.ofText("m").hex(), CI_AUTHOR.value(), NOW.plusSeconds(60));
-        TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
+        TestIngestReaper reaper = TestBeans.assemble(TestIngestReaper.class, List.of(steps, store,
+                TestIngestProperties.defaults(), CLOCK));
         when(steps.due(NOW, TestIngestReaper.BATCH)).thenReturn(List.of(due));
         when(steps.fence("ing-m", NOW)).thenReturn(false);
         when(store.list()).thenReturn(List.of());
@@ -535,7 +534,8 @@ class TestIngestPipelineBoundaryTest {
     void theReaperGoesOnPastAFileThatCannotBeDeleted() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
-        TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
+        TestIngestReaper reaper = TestBeans.assemble(TestIngestReaper.class, List.of(steps, store,
+                TestIngestProperties.defaults(), CLOCK));
         String held = "a".repeat(32);
         String free = "b".repeat(32);
         String heldOrphan = "c".repeat(32);
@@ -566,7 +566,8 @@ class TestIngestPipelineBoundaryTest {
     void theReaperAsksOnceAboutAChunkFileThatHasARow() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
-        TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
+        TestIngestReaper reaper = TestBeans.assemble(TestIngestReaper.class, List.of(steps, store,
+                TestIngestProperties.defaults(), CLOCK));
         String kept = "a".repeat(32);
         String later = "b".repeat(32);
         Instant old = NOW.minus(TestIngestProperties.defaults().abandonAfter()).minusSeconds(1);
@@ -645,7 +646,8 @@ class TestIngestPipelineBoundaryTest {
             out.write(new byte[] { 'A', 'B' });
             return null;
         }).when(folder).stream(eq(StorageKey.of("b".repeat(32))), eq("k1"), any());
-        TestIngestStore store = new TestIngestStore(attachments, mock(AttachmentKeys.class), mock(StorageKeys.class));
+        TestIngestStore store = TestBeans.assemble(TestIngestStore.class, List.of(attachments, mock(AttachmentKeys.class),
+                mock(StorageKeys.class)));
 
         try (InputStream in = store.open(List.of(new TestIngestStore.Stored("b".repeat(32), "k1")))) {
             assertThat(in.read(new byte[4], 0, 0)).isZero();
@@ -677,7 +679,7 @@ class TestIngestPipelineBoundaryTest {
             when(steps.chunks("ing-mf")).thenReturn(List.of());
             when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             when(publisher.sync(eq("actor"), any())).thenThrow(ex);
-            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            TestManifestService svc = TestBeans.assemble(TestManifestService.class, List.of(steps, store, publisher));
             assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(ex);
             verify(steps).failManifest(start, IngestProblem.BAD_FIELD, 0);
         }
@@ -694,7 +696,7 @@ class TestIngestPipelineBoundaryTest {
             when(steps.chunks("ing-mf")).thenReturn(List.of());
             when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             when(publisher.sync(eq("actor"), any())).thenThrow(callerErr);
-            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            TestManifestService svc = TestBeans.assemble(TestManifestService.class, List.of(steps, store, publisher));
             assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(callerErr);
             verify(steps, never()).failManifest(any(), any(), anyLong());
         }
@@ -709,7 +711,7 @@ class TestIngestPipelineBoundaryTest {
             when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             ConflictException opConflict = new ConflictException(ConflictCode.OPERATION_CONFLICT, List.of("op"));
             when(publisher.sync(eq("actor"), any())).thenThrow(opConflict);
-            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            TestManifestService svc = TestBeans.assemble(TestManifestService.class, List.of(steps, store, publisher));
             assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(opConflict);
             verify(steps, never()).failManifest(any(), any(), anyLong());
         }
@@ -725,7 +727,7 @@ class TestIngestPipelineBoundaryTest {
             ValidationException kindMismatch = ValidationException.invalid("tests[0].case_kind",
                     ValidationReason.UNKNOWN_VALUE, "FOO");
             when(publisher.syncAsCi(eq(CI_CALLER), any())).thenThrow(kindMismatch);
-            TestManifestService svc = new TestManifestService(steps, store, publisher);
+            TestManifestService svc = TestBeans.assemble(TestManifestService.class, List.of(steps, store, publisher));
             assertThatThrownBy(() -> svc.syncAsCi(CI_CALLER, cmd)).isSameAs(kindMismatch);
             verify(steps).failManifest(ciStart, IngestProblem.BAD_FIELD, 0);
         }

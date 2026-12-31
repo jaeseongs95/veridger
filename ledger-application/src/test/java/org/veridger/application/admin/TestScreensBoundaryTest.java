@@ -2,6 +2,7 @@
 
 package org.veridger.application.admin;
 
+import org.veridger.application.support.TestBeans;
 import org.veridger.domain.value.FilterValues;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +33,6 @@ import org.veridger.application.admin.TestRunScreens.RunDetailRequest;
 import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.admin.TestRunScreens.RunListRequest;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
-import org.veridger.application.read.CaseRows;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
@@ -99,7 +99,7 @@ class TestScreensBoundaryTest {
         TestRunRepository runs = mock(TestRunRepository.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        Cursors cursors = new Cursors();
+        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
         ConsoleTestService consoleTests = mock(ConsoleTestService.class);
         when(choices.projectName(anyString())).thenReturn("Project Alpha");
         when(choices.codes(CodeGroup.TEST_CASE_KIND)).thenReturn(List.of());
@@ -114,14 +114,13 @@ class TestScreensBoundaryTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef, ciGateDef),
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         TestTagRepository tags = mock(TestTagRepository.class);
-        TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, specs, scopes);
-        TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, consoleTests);
-        CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
-                mock(EntityLookupRepository.class), mock(RecordEvidence.class));
-        TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews,
-                new CaseResultPages(runs, cursors), consoleTests, caseRows);
-        TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
-                mock(CoverageReads.class), cursors);
+        TestScreens screens = TestBeans.assemble(TestScreens.class, List.of(choices, milestones, cases, linkedTests, tags,
+                specs, scopes, consoleTests));
+        TestCaseScreens caseScreens = TestBeans.assemble(TestCaseScreens.class, List.of(choices, milestones, milestoneRepo,
+                cases, linkedTests, tags, specs, scopes, runs, consoleTests, mock(LinkRepository.class),
+                mock(EntityLookupRepository.class), mock(RecordEvidence.class)));
+        TestRunScreens runScreens = TestBeans.assemble(TestRunScreens.class, List.of(choices, milestoneRepo, attributes, cases,
+                runs, ingests, mock(CoverageReads.class)));
         return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, specs,
                 runs, scopes, ingests, cursors, consoleTests);
     }
