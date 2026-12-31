@@ -538,6 +538,11 @@ class AdminSessionServiceTest {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         AdminSessionPruner pruner = ctx.bean(AdminSessionPruner.class);
         TestClock clock = ctx.bean(TestClock.class);
+        // a run counts every family of the shared database: remove the records other tests left
+        ctx.jdbc().sql("DELETE FROM admin_session_token WHERE family_id IN (SELECT family_id FROM admin_session_family)")
+                .update();
+        ctx.jdbc().sql("DELETE FROM admin_session_family WHERE family_id NOT IN (SELECT family_id FROM admin_session_token)")
+                .update();
 
         // Old expired session (1d TTL -> expires at t+1d) and old compromised session (revoked at t0)
         IssuedSession staleExpired = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);

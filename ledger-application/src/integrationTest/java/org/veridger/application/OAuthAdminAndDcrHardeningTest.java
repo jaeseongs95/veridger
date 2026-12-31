@@ -156,7 +156,7 @@ class OAuthAdminAndDcrHardeningTest {
             resetSettings(settings);
             String remoteCallback = "https://remote-app.example.test/oauth/cb";
             DcrOutcome blockedRegister = admin.registerDynamicClient(
-                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
+                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), Integer.MAX_VALUE);
             assertThat(blockedRegister).isEqualTo(new DcrOutcome.Rejected(OAuthProtocolError.INVALID_REDIRECT_URI));
 
             // Manual client is NOT restricted by DCR redirect host allowlist
@@ -169,7 +169,7 @@ class OAuthAdminAndDcrHardeningTest {
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d",
                     List.of("remote-app.example.test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
             DcrOutcome allowedRegister = admin.registerDynamicClient(
-                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
+                    new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), Integer.MAX_VALUE);
             assertThat(allowedRegister).isInstanceOf(DcrOutcome.Registered.class);
             String dcrId = ((DcrOutcome.Registered) allowedRegister).client().client().clientId();
             assertThat(consent.validateAuthorizeRequest(OAuthFlows.query(dcrId, remoteCallback, null))
