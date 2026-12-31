@@ -18,7 +18,10 @@ import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.FirefoxBrowser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.write.BatchOpInput;
+import org.veridger.testing.TestOwners;
 
 /**
  * The console in Firefox. The tests of the pages run in Chromium, so what Firefox draws by its own rules is looked at here: the
@@ -60,6 +63,8 @@ class FirefoxLayoutTest {
 
     private final Seeds seeds;
 
+    private final GrantService grants;
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWA501")
     @Test
     @DisplayName("in Firefox a list with chosen column widths keeps its rows in one line each, a long text fades and opens, and "
@@ -69,6 +74,8 @@ class FirefoxLayoutTest {
         for (int number = 1; number <= 3; number++) {
             seeds.issue(project, "Issue number " + number);
         }
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_scope"), null, null),
+                TestOwners.OWNER);
         // a proposed purpose of many lines: its popup on the page of the purposes cuts it
         seeds.saveAll(List.of(new BatchOpInput.Purpose(project.project(), "propose", null, "A line of it.\n".repeat(60).strip(),
                 null, "a seed of the test")));
