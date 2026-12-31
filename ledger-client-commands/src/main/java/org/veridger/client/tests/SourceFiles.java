@@ -67,11 +67,18 @@ final class SourceFiles {
 
     private final DirectoryLister lister;
 
-    /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through, by path. */
-    List<SourceFile> find(CommandCall call, List<String> operands, Path projectRoot, CommandContext context) {
-        Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(context, LANG));
-        List<PathGlob> excludes = excludes(CliOptions.values(context, EXCLUDE));
-        List<SourceFile> named = collect(call, operands, projectRoot, languages, excludes);
+    /** What {@code --lang} and {@code --exclude} let through. */
+    record Selection(Set<SourceScanLanguage> languages, List<PathGlob> excludes) {
+    }
+
+    /** The selection that the options ask for; an option that is wrong is refused here, before a file is looked for. */
+    Selection selection(CommandContext context) {
+        return new Selection(languages(CliOptions.valueOrNull(context, LANG)), excludes(CliOptions.values(context, EXCLUDE)));
+    }
+
+    /** The files that {@code operands} name, as far as the selection lets them through, by path. */
+    List<SourceFile> find(CommandCall call, List<String> operands, Path projectRoot, Selection selection) {
+        List<SourceFile> named = collect(call, operands, projectRoot, selection.languages(), selection.excludes());
         if (named.isEmpty()) {
             throw new UsageException(ClientErrorCode.TESTS_NO_FILES, String.join(", ", operands));
         }
