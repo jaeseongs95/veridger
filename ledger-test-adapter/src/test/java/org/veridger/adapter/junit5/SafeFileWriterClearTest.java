@@ -4,14 +4,27 @@ package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -105,6 +118,59 @@ class SafeFileWriterClearTest {
         Path ours = Files.exists(aside) ? aside : folder;
         assertThat(theirs.resolve("results.ndjson")).hasContent("theirs");
         assertThat(ours.resolve("results.ndjson")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWX23")
+    @Test
+    @DisplayName("A stale output that cannot be read is removed only where the removal stays in its folder")
+    void anUnreadableFileIsRemovedOnlyWithinItsFolder() throws IOException {
+        Path folder = Files.createDirectory(tmp.resolve("out"));
+        Path stale = Files.writeString(folder.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
+        boolean removesWithin;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder)) {
+            removesWithin = stream instanceof SecureDirectoryStream<Path>;
+        }
+        Closeable readable = forbidReading(stale);
+        Throwable refusal;
+        try (readable) {
+            // an account that reads everything would make this test say nothing, so it is skipped for one
+            assumeFalse(Files.isReadable(stale), "this account reads the file whatever its permissions say");
+            refusal = catchThrowable(() -> SafeFileWriter.clearStaleOutput(stale.toString()));
+        }
+
+        if (removesWithin) {
+            assertThat(refusal).isNull();
+            assertThat(stale).doesNotExist();
+        } else {
+            assertThat(refusal).isInstanceOf(AccessDeniedException.class);
+            assertThat(stale).hasContent(STALE);
+        }
+    }
+
+    /** Takes the right to read {@code file}, by its access list or its mode; closing gives it back to a file still there. */
+    private static Closeable forbidReading(Path file) throws IOException {
+        AclFileAttributeView acl = Files.getFileAttributeView(file, AclFileAttributeView.class);
+        if (acl != null) {
+            List<AclEntry> before = acl.getAcl();
+            List<AclEntry> denied = new ArrayList<>(before);
+            denied.add(0, AclEntry.newBuilder().setType(AclEntryType.DENY)
+                    .setPrincipal(file.getFileSystem().getUserPrincipalLookupService()
+                            .lookupPrincipalByName(System.getProperty("user.name")))
+                    .setPermissions(AclEntryPermission.READ_DATA).build());
+            acl.setAcl(denied);
+            return () -> {
+                if (Files.exists(file)) {
+                    acl.setAcl(before);
+                }
+            };
+        }
+        Set<PosixFilePermission> before = Files.getPosixFilePermissions(file);
+        Files.setPosixFilePermissions(file, Set.of());
+        return () -> {
+            if (Files.exists(file)) {
+                Files.setPosixFilePermissions(file, before);
+            }
+        };
     }
 
     /** Puts {@code other} where {@code folder} stands, unless the system refuses to move a folder that is in use. */

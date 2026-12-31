@@ -172,12 +172,13 @@ final class SafeFileWriter {
      * (a folder that refuses the removal of its entries), empties it, so that what is left is a file without a header,
      * which the server refuses, never the content of an earlier run.
      *
-     * <p>Another process may put another folder where this one stood between the checks and the removal, so the file and
-     * its folder are held open from before the last check. Where the folder can remove a name within itself
-     * ({@link SecureDirectoryStream}), the removal stays in the folder that was checked. Elsewhere the open file keeps the
-     * folders above it from being renamed.
+     * <p>Another process may put another folder where this one stood between the checks and the removal, so the folder
+     * is held open from before the last check. Where it can remove a name within itself ({@link SecureDirectoryStream}),
+     * the removal stays in the folder that was checked. Elsewhere the file is held open too, which keeps the folders above
+     * it from being renamed; a file that cannot be opened there is left as it is, since its removal could reach another.
      *
-     * @throws IOException when the file can be neither deleted nor emptied; the failure to empty it is suppressed
+     * @throws IOException when the file cannot be held, or can be neither deleted nor emptied; the failure to empty it is
+     *         suppressed
      */
     static void clearStaleOutput(@Nullable String rawPath) throws IOException {
         clearStaleOutput(rawPath, (file, removal) -> removal.run());
@@ -196,8 +197,8 @@ final class SafeFileWriter {
             return;
         }
         Path parent = target.getParent();
-        try (FileChannel _ = FileChannel.open(target, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
-                DirectoryStream<Path> folder = Files.newDirectoryStream(parent)) {
+        try (DirectoryStream<Path> folder = Files.newDirectoryStream(parent);
+                FileChannel _ = heldFile(folder, target)) {
             requireOpened(folder, parent);
             try {
                 deleter.delete(target, () -> remove(folder, target));
@@ -212,6 +213,13 @@ final class SafeFileWriter {
         } catch (NoSuchFileException gone) {
             LOG.log(System.Logger.Level.DEBUG, "the stale output is gone already: " + gone.getFile());
         }
+    }
+
+    /** The open file that keeps its folders in place, where the folder cannot remove a name within itself. */
+    private static @Nullable FileChannel heldFile(DirectoryStream<Path> folder, Path target) throws IOException {
+        return folder instanceof SecureDirectoryStream<Path>
+                ? null
+                : FileChannel.open(target, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
     }
 
     /** Requires that {@code folder} is the one that stands at {@code path} now, with no link on the way to it. */
