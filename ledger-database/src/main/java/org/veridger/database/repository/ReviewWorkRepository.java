@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -93,19 +94,36 @@ public class ReviewWorkRepository {
     }
 
     /**
-     * The newest row that reported the item as finished, or took it out of the reported or the verified state, is the return of a
-     * reviewer. A return that was undone or answered with a new report is followed by such a report, so it is not the newest one.
-     * The row is found as the return that no such row follows: the rows of the history are then read by one join, not once
-     * more for the newest of each item.
+     * The items of {@code kinds} that a reviewer returned. The newest row that reported an item as finished, or took it out of
+     * the reported or the verified state, is the return of a reviewer: a return that was undone or answered with a new report
+     * is followed by such a row. The history has no index of the returns, so it is read once for all the kinds together: the
+     * items that are unfinished are one derived table, and the rows that can be returns are picked out before they are joined.
      */
-    private static String returned(Kind kind, String narrowing) {
-        return select(kind) + " JOIN history h ON h.entity = " + StateParameters.of(kind.entity()) + " AND h.entity_id = w.id"
-                + " WHERE w." + kind.state() + " IN (" + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new))
-                + ") AND h.from_state IN (" + StateParameters.of(kind.reported(), kind.verified()) + ") AND h.to_state = "
-                + StateParameters.of(kind.working()) + " AND h.login = :reviewer AND NOT EXISTS (SELECT 1 FROM history x "
-                + "WHERE x.entity = " + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.id > h.id "
-                + "AND (x.to_state = " + StateParameters.of(kind.reported()) + " OR x.from_state IN ("
-                + StateParameters.of(kind.reported(), kind.verified()) + ")))" + narrowing;
+    private static String returned(List<Kind> kinds, String narrowing) {
+        String items = kinds.stream().map(kind -> returnable(kind, narrowing)).collect(Collectors.joining(" UNION ALL "));
+        Enum<?>[] entities = kinds.stream().map(Kind::entity).toArray(Enum<?>[]::new);
+        Enum<?>[] left = kinds.stream().flatMap(kind -> Stream.of(kind.reported(), kind.verified())).toArray(Enum<?>[]::new);
+        Enum<?>[] working = kinds.stream().map(Kind::working).toArray(Enum<?>[]::new);
+        return "SELECT h.id AS history_id, h.entity, w.id, w.project_id, w.title, w.state, h.author_id, h.occurred_at, h.reason"
+                + " FROM history h JOIN (" + items + ") w ON w.entity = h.entity AND w.id = h.entity_id"
+                + " WHERE h.login = :reviewer AND h.entity IN (" + StateParameters.of(entities) + ") AND h.from_state IN ("
+                + StateParameters.of(left) + ") AND h.to_state IN (" + StateParameters.of(working) + ")"
+                + " AND h.from_state IN (w.reported, w.verified) AND h.to_state = w.working AND NOT EXISTS (SELECT 1 FROM history x"
+                + " WHERE x.entity = h.entity AND x.entity_id = h.entity_id AND x.id > h.id"
+                + " AND (x.to_state = w.reported OR x.from_state IN (w.reported, w.verified)))";
+    }
+
+    /** The unfinished items of one kind, with the states that tell a return of this kind. */
+    private static String returnable(Kind kind, String narrowing) {
+        return "SELECT " + column(kind.entity()) + " AS entity, w.id, w.project_id, w.title, w." + kind.state() + " AS state, "
+                + column(kind.reported()) + " AS reported, " + column(kind.verified()) + " AS verified, "
+                + column(kind.working()) + " AS working FROM " + kind.table() + " w WHERE w." + kind.state() + " IN ("
+                + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new)) + ")" + narrowing;
+    }
+
+    /** A state as a column: the type of a parameter that is selected is not inferred by every database. */
+    private static String column(Enum<?> constant) {
+        return "CAST(" + StateParameters.of(constant) + " AS VARCHAR(16))";
     }
 
     private static String select(Kind kind) {
@@ -139,11 +157,12 @@ public class ReviewWorkRepository {
 
     private Statements statements(Shape shape) {
         String narrowing = (shape.inProject() ? IN_PROJECT : "") + (shape.searched() ? WITH_TEXT : "");
-        String items = KINDS.stream().filter(kind -> shape.entities().isEmpty() || shape.entities().contains(kind.entity()))
-                .map(kind -> switch (shape.work()) {
-                    case WAITING -> waiting(kind, narrowing);
-                    case RETURNED -> returned(kind, narrowing);
-                }).collect(Collectors.joining(" UNION ALL "));
+        List<Kind> kinds = KINDS.stream()
+                .filter(kind -> shape.entities().isEmpty() || shape.entities().contains(kind.entity())).toList();
+        String items = switch (shape.work()) {
+            case WAITING -> kinds.stream().map(kind -> waiting(kind, narrowing)).collect(Collectors.joining(" UNION ALL "));
+            case RETURNED -> returned(kinds, narrowing);
+        };
         return new Statements("SELECT COUNT(*) FROM (" + items + ") i",
                 "SELECT i.* FROM (" + items + ") i WHERE i.history_id > :after ORDER BY i.history_id");
     }
