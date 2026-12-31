@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -16,10 +17,10 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpHeaders;
@@ -59,6 +60,28 @@ class McpSecurityBoundaryUnitTest {
 
     private static final String VALID_TOKEN = "0123456789abcdef";
 
+    private final List<AnnotationConfigApplicationContext> opened = new ArrayList<>();
+
+    @AfterEach
+    void close() {
+        opened.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /** The filter as a container puts it together; without a policy the attachments are not configured. */
+    private RequestSizeFilter filter(LedgerMcpProperties properties, HandlerExceptionResolver errors,
+            @Nullable AttachmentUploadPolicy policy) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        opened.add(context);
+        context.registerBean(LedgerMcpProperties.class, () -> properties);
+        context.registerBean("handlerExceptionResolver", HandlerExceptionResolver.class, () -> errors);
+        if (policy != null) {
+            context.registerBean(AttachmentUploadPolicy.class, () -> policy);
+        }
+        context.register(RequestSizeFilter.class);
+        context.refresh();
+        return context.getBean(RequestSizeFilter.class);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6755")
     @Test
     @DisplayName("RequestSizeFilter rejects malformed Content-Type and unsupported charsets with HttpMediaTypeNotSupportedException")
@@ -70,7 +93,7 @@ class McpSecurityBoundaryUnitTest {
             res.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
             return null;
         };
-        RequestSizeFilter filter = new RequestSizeFilter(props, resolver, noAttachments());
+        RequestSizeFilter filter = filter(props, resolver, null);
 
         for (String contentType : List.of("not-a-media-type", "application/json; charset=bad!name",
                 "application/json; charset=X-UNSUPPORTED-CHARSET-999")) {
@@ -99,7 +122,7 @@ class McpSecurityBoundaryUnitTest {
         };
 
         // Attachments not configured: no AttachmentUploadPolicy bean (getIfAvailable() == null)
-        RequestSizeFilter withEmptyProvider = new RequestSizeFilter(props, resolver, noAttachments());
+        RequestSizeFilter withEmptyProvider = filter(props, resolver, null);
         MockHttpServletRequest overOneMiB = new MockHttpServletRequest("POST", "/mcp");
         overOneMiB.setContent(new byte[1024 * 1024 + 10]);
         withEmptyProvider.doFilter(overOneMiB, new MockHttpServletResponse(), (_, _) -> {
@@ -111,10 +134,7 @@ class McpSecurityBoundaryUnitTest {
         resolved.set(null);
         AttachmentUploadPolicy smallPolicy = mock(AttachmentUploadPolicy.class);
         when(smallPolicy.manifestLimitKiB()).thenReturn(1024);
-        StaticListableBeanFactory factory = new StaticListableBeanFactory();
-        factory.addBean("policy", smallPolicy);
-        RequestSizeFilter withSmallPolicy = new RequestSizeFilter(props, resolver,
-                factory.getBeanProvider(AttachmentUploadPolicy.class));
+        RequestSizeFilter withSmallPolicy = filter(props, resolver, smallPolicy);
         withSmallPolicy.doFilter(overOneMiB, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("chain must not be called");
         });
@@ -277,9 +297,5 @@ class McpSecurityBoundaryUnitTest {
 
     private static LedgerMcpProperties properties(DataSize maxSize) {
         return TestMcpProperties.of(VALID_TOKEN, List.of("127.0.0.1"), List.of(), maxSize, Duration.ofSeconds(5));
-    }
-
-    private static ObjectProvider<AttachmentUploadPolicy> noAttachments() {
-        return new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
     }
 }
