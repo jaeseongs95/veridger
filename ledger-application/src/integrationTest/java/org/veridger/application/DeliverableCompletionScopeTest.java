@@ -61,7 +61,7 @@ class DeliverableCompletionScopeTest {
 
     private static RecordDeliverableCommand command(Scenario s, String actor, String key, HistoryEntity kind, String id,
             char ref, @Nullable Boolean markDone) {
-        return s.withEvidence(actor, new RecordDeliverableCommand(key, kind.token(), id, "code_change", Scenario.ref(ref),
+        return s.withEvidence(actor, RecordDeliverableCommand.of(key, kind.token(), id, "code_change", Scenario.ref(ref),
                 Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, markDone));
     }
 

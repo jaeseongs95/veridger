@@ -2,6 +2,8 @@
 
 package org.veridger.application.read;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -178,11 +180,11 @@ class DetailAndReadServicesBoundaryTest {
         VerificationReadService.ForTarget ftNull = new VerificationReadService.ForTarget(
                 true, true, "PASSED", null, List.of(), 0L, List.of(), null);
         assertThat(ftNull.ruleChecks()).isEmpty();
-        VerificationReadService.ForTarget ft7 = new VerificationReadService.ForTarget(
+        VerificationReadService.ForTarget ft7 = VerificationReadService.ForTarget.of(
                 false, false, "NONE", null, List.of(), 0L, List.of());
         assertThat(ft7.ruleChecks()).isEmpty();
 
-        VerificationReadService.ItemView item6 = new VerificationReadService.ItemView(
+        VerificationReadService.ItemView item6 = VerificationReadService.ItemView.of(
                 1, "what", "how", "exp", "act", "PASS");
         assertThat(item6.ruleId()).isNull();
         assertThat(item6.ruleVerNo()).isNull();
@@ -190,7 +192,7 @@ class DetailAndReadServicesBoundaryTest {
         VerificationReadService.Detail detNull = new VerificationReadService.Detail(
                 "V-1", "P1", "PASS", "m", "e", T0, T0, "claude:s1", List.of(), List.of(), List.of(), null, 1L, null);
         assertThat(detNull.ruleChecks()).isEmpty();
-        VerificationReadService.Detail det13 = new VerificationReadService.Detail(
+        VerificationReadService.Detail det13 = VerificationReadService.Detail.of(
                 "V-1", "P1", "PASS", "m", "e", T0, T0, "claude:s1", List.of(), List.of(), List.of(), null, 1L);
         assertThat(det13.ruleChecks()).isEmpty();
 
@@ -219,7 +221,7 @@ class DetailAndReadServicesBoundaryTest {
                 new VerificationRepository.Target(DeliverableTarget.ISSUE, "P2-I-9"))));
         when(lookup.targetSummaries(any(), any(), any())).thenReturn(List.of(
                 new EntityLookupRepository.TargetSummaryRow(HistoryEntity.ISSUE, "P1-I-1", "Ok", "OPEN", P1.value()),
-                new EntityLookupRepository.TargetSummaryRow(HistoryEntity.TASK, "NULLPROJ-T-1", "NullProj", "PLANNED"),
+                EntityLookupRepository.TargetSummaryRow.of(HistoryEntity.TASK, "NULLPROJ-T-1", "NullProj", "PLANNED"),
                 new EntityLookupRepository.TargetSummaryRow(HistoryEntity.ISSUE, "P2-I-9", "Other", "OPEN", P2.value())));
 
         VerificationReadService service = new VerificationReadService(
@@ -270,7 +272,7 @@ class DetailAndReadServicesBoundaryTest {
     @DisplayName("CatalogService, StatsService, AdrReadService, and VerifiedDetailService cover remaining overloads and scope filters")
     void catalogStatsAdrAndVerifiedDetailBoundaries() {
         // CatalogService
-        CatalogService.ProjectView pvNull = new CatalogService.ProjectView(
+        CatalogService.ProjectView pvNull = CatalogService.ProjectView.of(
                 "P1", "P1", "T", "D", true, 1L, true, null, false, false);
         assertThat(pvNull.attributes()).isEmpty();
         CatalogService.CodeView cvNull = new CatalogService.CodeView(
@@ -296,9 +298,9 @@ class DetailAndReadServicesBoundaryTest {
         CatalogService catalog = new CatalogService(projects, codes, cursors, milestones, verifications, attrs, workRules,
                 mock(DefaultProjectRepository.class), mock(MilestoneVerdicts.class));
         assertThat(catalog.attributeDefinitions()).containsExactly(def);
-        assertThat(catalog.projectCatalog(new CatalogService.ProjectsQuery(null, null), false, false, true).definitions())
+        assertThat(catalog.projectCatalog(CatalogService.ProjectsQuery.of(null, null), false, false, true).definitions())
                 .containsExactly(def);
-        assertThat(catalog.projectCatalog(new CatalogService.ProjectsQuery(null, null), false, false, false).definitions())
+        assertThat(catalog.projectCatalog(CatalogService.ProjectsQuery.of(null, null), false, false, false).definitions())
                 .isNull();
 
         // StatsService allowedProjects day-counts branch
@@ -317,7 +319,7 @@ class DetailAndReadServicesBoundaryTest {
         withoutKind.put(null, 1L); // the repository counts the projects without a main kind under the null key
         when(attrs.countByMainCode(ProjectAttrDef.KIND, Set.of(P1))).thenReturn(withoutKind);
         StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs, mock(MilestoneVerdicts.class));
-        StatsService.Stats stats = statsService.stats(new StatsService.StatsQuery(null, "day"), Set.of(P1));
+        StatsService.Stats stats = statsService.stats(StatsService.StatsQuery.of(null, "day"), Set.of(P1));
         assertThat(stats.projectsByKind()).containsExactly(Map.entry(StatsService.UNSPECIFIED_KIND, 1L));
         assertThat(stats.createdPerDay()).singleElement().satisfies(d -> assertThat(d.issues()).isEqualTo(2L));
 
@@ -361,13 +363,14 @@ class DetailAndReadServicesBoundaryTest {
         when(mockDetails.issue("P1-I-1", null)).thenReturn(stubIssue);
         when(mockDetails.spec("P1-S-1", null)).thenReturn(stubSpec);
         when(mockDetails.task("P1-T-1", null)).thenReturn(stubTask);
-        VerificationReadService.ForTarget stubVer = new VerificationReadService.ForTarget(
+        VerificationReadService.ForTarget stubVer = VerificationReadService.ForTarget.of(
                 false, false, "NONE", null, List.of(), 0L, List.of());
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
         VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
                 mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class),
-                        mock(RecordEvidence.class));
+                        mock(RecordEvidence.class),
+                        new RecordItems(new LedgerApplicationConfiguration().recordItemParser()));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

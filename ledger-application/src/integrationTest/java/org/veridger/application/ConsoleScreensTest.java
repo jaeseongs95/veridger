@@ -112,7 +112,7 @@ class ConsoleScreensTest {
     void choices(Scenario s) {
         ChoiceLists choices = s.bean(ChoiceLists.class);
         s.bean(MilestoneService.class).add(s.projectId(), "1.0.0", "first");
-        s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", "RETIRED_X", "폐기", "Retired", null, null,
+        s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", "RETIRED_X", "폐기", "Retired", null, null,
                 45, "INACTIVE"), TestOwners.OWNER);
 
         ProjectChoice first = choices.project(null);
@@ -147,12 +147,12 @@ class ConsoleScreensTest {
         PageModel page = screens.page();
 
         assertThat(page.attributes()).containsKeys("codes", "groups", "states", "directions").doesNotContainKey("codeForm");
-        screens.set(new CodeCommand("ISSUE_CATEGORY", "SCREEN_X", "화면", "Screen", null, null, 46, null), null, new Confirmations(false, false),
+        screens.set(CodeCommand.of("ISSUE_CATEGORY", "SCREEN_X", "화면", "Screen", null, null, 46, null), null, new Confirmations(false, false),
                 TestOwners.OWNER, form, saved);
         assertThat(saved.shown()).isEqualTo(1);
         assertThat(saved.read().attributes()).containsEntry("codeForm", form);
         assertThat(codesOf(saved.read())).contains("SCREEN_X");
-        assertThatThrownBy(() -> screens.set(new CodeCommand("NOT_A_GROUP", "SCREEN_Y", "화면", "Screen", null, null, 47,
+        assertThatThrownBy(() -> screens.set(CodeCommand.of("NOT_A_GROUP", "SCREEN_Y", "화면", "Screen", null, null, 47,
                 null), null, new Confirmations(false, false), TestOwners.OWNER, form, refused))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().path()).isEqualTo("group"));
@@ -176,9 +176,9 @@ class ConsoleScreensTest {
         Registered<PageModel> add = new Registered<>();
         Registered<PageModel> rename = new Registered<>();
         Registered<PageModel> edit = new Registered<>();
-        ProjectCommand addCommand = new ProjectCommand(null, "NEWP", "A new project");
+        ProjectCommand addCommand = ProjectCommand.of(null, "NEWP", "A new project");
         RenameCommand renameCommand = new RenameCommand(s.projectId(), "New name", null);
-        EditCommand editCommand = new EditCommand(s.projectId(), "Name", "Title", null);
+        EditCommand editCommand = EditCommand.of(s.projectId(), "Name", "Title", null);
 
         PageModel page = screens.page();
 
@@ -200,7 +200,7 @@ class ConsoleScreensTest {
                 "inactiveProjectCount");
         assertThat(add.read().attributes()).containsKeys("projects").containsEntry("projectForm", addCommand);
         assertThat(edit.read().attributes()).containsKeys("projects").containsEntry("editForm", editCommand);
-        assertThat(rename.read().attributes().get("editForm")).isEqualTo(new EditCommand(s.projectId(), "New name",
+        assertThat(rename.read().attributes().get("editForm")).isEqualTo(EditCommand.of(s.projectId(), "New name",
                 project.title(), null));
     }
 
@@ -216,10 +216,10 @@ class ConsoleScreensTest {
         String activeId = "zzz-active-" + unique;
         String codeSuffix = unique.substring(Math.max(0, unique.length() - 6));
         var inactiveProj = projectService.add(
-                new ProjectCommand(inactiveId, "AAAA" + codeSuffix, "Inactive"),
+                ProjectCommand.of(inactiveId, "AAAA" + codeSuffix, "Inactive"),
                 TestOwners.OWNER);
         projectService.add(
-                new ProjectCommand(activeId, "ZZZZ" + codeSuffix, "Active"),
+                ProjectCommand.of(activeId, "ZZZZ" + codeSuffix, "Active"),
                 TestOwners.OWNER);
         projectService.setActive(new org.veridger.application.admin.ProjectService.ActiveCommand(
                 inactiveId, false, inactiveProj.version()), TestOwners.OWNER);
@@ -247,13 +247,13 @@ class ConsoleScreensTest {
         assertThat(orderedIds.indexOf(activeId)).isLessThan(orderedIds.indexOf(inactiveId));
 
         ChoiceLists.ProjectChoice onlyInactive = ChoiceLists.activeOf(
-                List.of(new ProjectView(inactiveId, "AAAA", "Inactive", "Inactive", false, 1L)), null);
+                List.of(ProjectView.of(inactiveId, "AAAA", "Inactive", "Inactive", false, 1L)), null);
         assertThat(onlyInactive.projects()).isEmpty();
         assertThat(onlyInactive.selected()).isNull();
         assertThat(onlyInactive.hasInactiveProjects()).isTrue();
         assertThat(onlyInactive.selectedInactive()).isFalse();
 
-        ChoiceLists.ProjectChoice legacyEmpty = new ChoiceLists.ProjectChoice(List.of(), null);
+        ChoiceLists.ProjectChoice legacyEmpty = ChoiceLists.ProjectChoice.of(List.of(), null);
         assertThat(legacyEmpty.hasInactiveProjects()).isFalse();
         assertThat(legacyEmpty.selectedInactive()).isFalse();
 
@@ -391,7 +391,7 @@ class ConsoleScreensTest {
     @DisplayName("without a selected project (no project in the ledger) each list screen answers no page and no milestone list, and does not read the rows")
     void noProject() {
         ChoiceLists none = mock(ChoiceLists.class);
-        when(none.project(any())).thenReturn(new ProjectChoice(List.of(), null));
+        when(none.project(any())).thenReturn(ProjectChoice.of(List.of(), null));
         ListService lists = mock(ListService.class);
         HistoryService history = mock(HistoryService.class);
         ListScreens screens = new ListScreens(none, lists, history);

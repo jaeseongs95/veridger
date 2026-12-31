@@ -142,7 +142,7 @@ class PrinciplesTest {
     private static HistoryQuery query(LedgerAppContext ctx, String id) {
         // the history of one record is in the order of the ids, so its cursor holds an id alone
         String record = "PRJ-I-0001";
-        HistoryQueryRepository.Filter ofRecord = new HistoryQueryRepository.Filter(List.of(), null, null, List.of(), record, null,
+        HistoryQueryRepository.Filter ofRecord = HistoryQueryRepository.Filter.of(List.of(), null, null, List.of(), record, null,
                 List.of(), List.of(), null, null);
         String cursor = ctx.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, ofRecord, null, id);
         return new HistoryQuery(null, null, null, null, record, null, null, null, null, null, null, null, cursor, null, null);
@@ -195,18 +195,18 @@ class PrinciplesTest {
     static Stream<Arguments> batchOperationsWithoutAKey() {
         String reason = Scenario.REASON;
         return Stream.of(
-                Arguments.of(new BatchOpInput.Transition("task", "X-T-0001", 1L, null, reason, null, null, null, null),
+                Arguments.of(BatchOpInput.Transition.of("task", "X-T-0001", 1L, null, reason, null, null, null, null),
                         "ops[0].to", "transition"),
-                Arguments.of(new BatchOpInput.Transition("task", "X-T-0001", null, "COMPLETED", reason, null, null,
+                Arguments.of(BatchOpInput.Transition.of("task", "X-T-0001", null, "COMPLETED", reason, null, null,
                         null, null), "ops[0].expected_version", "transition"),
-                Arguments.of(new BatchOpInput.RecordDeliverable("issue", "X-I-0001", "code_change", null, reason, null,
+                Arguments.of(BatchOpInput.RecordDeliverable.of("issue", "X-I-0001", "code_change", null, reason, null,
                         "Deliverable summary", null, null, null, null, null), "ops[0].deliverable_ref",
                         "record_deliverable"),
                 Arguments.of(new BatchOpInput.RecordCase("X-I-0001", null, reason, null, null, null, null),
                         "ops[0].observation", "record_case"),
                 Arguments.of(new BatchOpInput.Link("issue_task", "X-I-0001", null, reason, null), "ops[0].b", "link"),
                 Arguments.of(new BatchOpInput.Correct(null, reason, null), "ops[0].history_id", "correct"),
-                Arguments.of(new BatchOpInput.Save("issue", null, reason, null, null), "ops[0].fields", "save"));
+                Arguments.of(BatchOpInput.Save.of("issue", null, reason, null, null), "ops[0].fields", "save"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8499")

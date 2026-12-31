@@ -52,7 +52,7 @@ class WriteAndReadOutputsBoundaryTest {
         assertThat(VerificationItem.inputs(null)).isNull();
         assertThat(VerificationItem.inputs(Arrays.asList(null, new VerificationItem("the layout", "printed", "fits",
                 "fits", "PASS", null)))).containsExactly(null,
-                        new RecordVerificationCommand.ItemInput("the layout", "printed", "fits", "fits", "PASS"));
+                        RecordVerificationCommand.ItemInput.of("the layout", "printed", "fits", "fits", "PASS"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6771")
@@ -142,9 +142,9 @@ class WriteAndReadOutputsBoundaryTest {
         ReadOutputs.ProjectItems emptyItems = new ReadOutputs.ProjectItems(null, false, null, null);
         assertThat(emptyItems.items()).isEmpty();
 
-        CatalogService.ProjectView view = new CatalogService.ProjectView(
+        CatalogService.ProjectView view = CatalogService.ProjectView.of(
                 "P1", "P1", "Project One", "Project One", true, 1L, true, Map.of(), false, false);
-        Page<CatalogService.ProjectListing> page = new Page<>(
+        Page<CatalogService.ProjectListing> page = Page.of(
                 List.of(new CatalogService.ProjectListing(view, null)), false, null);
 
         ReadOutputs.ProjectItems withoutDefs = ReadOutputs.projects(page, null);

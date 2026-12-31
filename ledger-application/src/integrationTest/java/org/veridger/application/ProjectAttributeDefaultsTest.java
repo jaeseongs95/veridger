@@ -66,7 +66,7 @@ class ProjectAttributeDefaultsTest {
         }
 
         TestResultsResult pass() {
-            return s.bean(TestSyncService.class).resultsAsCi(caller, new TestResultsCommand(Scenario.uuid(), s.projectId(),
+            return s.bean(TestSyncService.class).resultsAsCi(caller, TestResultsCommand.of(Scenario.uuid(), s.projectId(),
                     milestoneId, null, null, "ci-env", List.of(TestRuns.result(s, CASE, "PASS")), Scenario.REASON));
         }
 

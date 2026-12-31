@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -221,7 +223,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.application.write.TestGate.class),
                 mock(org.veridger.database.repository.MilestoneRepository.class),
                 new TestsCardItems(mock(TestItemRepository.class),
-                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
+                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class),
+                        new RecordItems(new LedgerApplicationConfiguration().recordItemParser()))),
                 mock(ConsoleRetractionService.class), mock(EntityLookupRepository.class),
                 mock(org.veridger.application.write.ConsoleTestService.class));
 
@@ -241,7 +244,7 @@ class ReviewReversalAndDetailScreensUnitTest {
         when(details.issue("PRJ-I-0001")).thenReturn(issueDetail);
         when(details.spec("PRJ-S-0001")).thenReturn(specDetail);
         when(details.task("PRJ-T-0001")).thenReturn(taskDetail);
-        ItemStatusService.Choices stubChoices = new ItemStatusService.Choices("issue", "PRJ-I-0001", "OPEN", 5L,
+        ItemStatusService.Choices stubChoices = ItemStatusService.Choices.of("issue", "PRJ-I-0001", "OPEN", 5L,
                 List.of("RESOLVED"), null);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(false))).thenReturn(stubChoices);

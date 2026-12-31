@@ -75,13 +75,13 @@ class TestScopeRuleChangeTest {
                 newCase(s, "INT", List.of("A", "B"), true), newCase(s, "UNIT", List.of("A"), false));
         List<ResultInput> passes = cases.stream().filter(Kase::linked)
                 .map(c -> new ResultInput(c.id(), "PASS", null, null, 1L, null, null)).toList();
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null,
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(Scenario.uuid(), s.projectId(), null,
                 MILESTONE, null, "linux", passes, Scenario.REASON));
         return cases;
     }
 
     private static String task(Scenario s) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 

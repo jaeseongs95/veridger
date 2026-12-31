@@ -216,8 +216,8 @@ class IdsTest {
     @Test
     @DisplayName("VRF-027: a batch with an explicit number that is ahead fails as a whole and names the operation")
     void vrf027_batch(Scenario s) {
-        BatchOpInput auto = new BatchOpInput.Save("issue", Fields.of(s.issueFields("auto")), Scenario.REASON, null, null);
-        BatchOpInput ahead = new BatchOpInput.Save("issue", Fields.of(s.issueFields("ahead")), Scenario.REASON,
+        BatchOpInput auto = BatchOpInput.Save.of("issue", Fields.of(s.issueFields("auto")), Scenario.REASON, null, null);
+        BatchOpInput ahead = BatchOpInput.Save.of("issue", Fields.of(s.issueFields("ahead")), Scenario.REASON,
                 s.issueId(100), null);
         LedgerException e = Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(auto, ahead)), ValidationCode.ID_NUMBER_AHEAD);
@@ -298,11 +298,11 @@ class IdsTest {
     @Test
     @DisplayName("SVC-IDS-05: failed requests consume no number")
     void ids05_failuresConsumeNothing(Scenario s) {
-        Expect.refused(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.refused(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields(" ")), Scenario.REASON)), "title", ValidationReason.REQUIRED);
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, issue(s, null, "x")),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("x")), "short")), ValidationCode.REASON_INVALID);
         assertThat(s.newIssue("good").id()).isEqualTo(s.issueId(1));
     }
@@ -386,8 +386,8 @@ class IdsTest {
     @Test
     @DisplayName("SVC-IDS-12: a batch of creates is consecutive, and a failing batch gives its numbers back")
     void ids12_batches(Scenario s) {
-        BatchOpInput create = new BatchOpInput.Save("issue", Fields.of(s.issueFields("b")), Scenario.REASON, null, null);
-        BatchOpInput failing = new BatchOpInput.Transition("issue", s.issueId(99), 1L, "DISPUTED", Scenario.REASON,
+        BatchOpInput create = BatchOpInput.Save.of("issue", Fields.of(s.issueFields("b")), Scenario.REASON, null, null);
+        BatchOpInput failing = BatchOpInput.Transition.of("issue", s.issueId(99), 1L, "DISPUTED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null, null);
         Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(create, create, failing)), LookupCode.NOT_FOUND);

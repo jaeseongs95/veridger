@@ -141,7 +141,7 @@ public class ProjectScreens {
 
     /** Renames a project as the owner; {@code failure} gets the list with the edit form, the title as the project has it. */
     public void rename(RenameCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> PageModel.of(model("editForm", new EditCommand(command.id(), command.displayName(),
+        failure.show(() -> PageModel.of(model("editForm", EditCommand.of(command.id(), command.displayName(),
                 titleOf(command.id()), command.version()))));
         projects.rename(command, actor);
     }

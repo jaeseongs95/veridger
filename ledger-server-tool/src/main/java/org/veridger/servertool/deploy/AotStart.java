@@ -11,16 +11,15 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -28,7 +27,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -64,10 +62,10 @@ public final class AotStart {
 
     private static final Duration TRAINING_LIMIT = Duration.ofMinutes(15);
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
-    private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}");
+    private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}(-earlier)?");
     private static final String CACHE = "app.aot";
-    /** The training runs of the three programs take about this much together. */
-    private static final long MEMORY_TO_BUILD_AT_ONCE = 4L * 1024 * 1024 * 1024;
+    /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
+    private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
     /** The programs of an installation that start through an argument file. */
     @Getter
@@ -225,10 +223,13 @@ public final class AotStart {
 
         boolean service = program != Program.SERVER_TOOL;
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
-        Optional<Path> earlier = earlierBuild(commands, program, folder, digest, java, options);
-        if (earlier.isPresent()) {
-            FolderRemoval.remove(folder);
-            return earlier;
+        Optional<Path> earlier = earlierBuild(programFolder, digest, folder);
+        if (earlier.isPresent() && putInPlaceOf(earlier.get(), folder)) {
+            folder = earlier.get();
+            if (accepts(commands, program, folder, java, options)) {
+                return Optional.of(folder);
+            }
+            Files.delete(folder.resolve(CACHE));
         }
 
         Path cache = folder.resolve(CACHE);
@@ -260,64 +261,50 @@ public final class AotStart {
         return Optional.of(folder);
     }
 
-    /**
-     * An earlier build of the same JAR whose cache this JVM still takes. A cache holds the paths, sizes and times of the files it
-     * was made with, so it serves only where it is: its files must be the ones of the fresh extraction, and no other account may
-     * be able to change them. The JVM itself says whether it takes the cache: with {@code -XX:AOTMode=on} it does not start without.
-     */
-    private static Optional<Path> earlierBuild(HostCommands commands, Program program, Path fresh, String digest, String java,
-            List<String> options) throws IOException, InterruptedException {
-        List<Path> builds = new ArrayList<>();
-        try (DirectoryStream<Path> folders = Files.newDirectoryStream(fresh.getParent())) {
+    /** An earlier build of the same JAR with a cache that no other account than this one or an administrator can change. */
+    private static Optional<Path> earlierBuild(Path programFolder, String digest, Path fresh) throws IOException {
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(programFolder)) {
             for (Path folder : folders) {
                 String name = String.valueOf(folder.getFileName());
-                if (!Objects.equals(folder, fresh) && name.startsWith(digest + "-") && BUILD_FOLDER.matcher(name).matches()) {
-                    builds.add(folder);
+                Path cache = folder.resolve(CACHE);
+                if (!Objects.equals(folder, fresh) && name.startsWith(digest + "-") && BUILD_FOLDER.matcher(name).matches()
+                        && Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS) && onlyOursToChange(folder)
+                        && onlyOursToChange(cache)) {
+                    return Optional.of(folder);
                 }
-            }
-        }
-        for (Path folder : builds) {
-            if (!sameProgram(folder, fresh)) {
-                continue;
-            }
-            List<String> accept = new ArrayList<>(List.of(java));
-            accept.addAll(options);
-            accept.addAll(List.of("-XX:AOTCache=" + slashed(folder.resolve(CACHE)), "-XX:AOTMode=on",
-                    "-cp", slashed(folder.resolve(program.jar())), "-version"));
-            if (run(commands, accept, folder).succeeded()) {
-                return Optional.of(folder);
             }
         }
         return Optional.empty();
     }
 
-    private static boolean sameProgram(Path build, Path fresh) throws IOException {
-        Path cache = build.resolve(CACHE);
-        if (!Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS)) {
+    /**
+     * Puts the fresh extraction where an earlier build is and gives it that build's cache. A cache holds the paths of the files
+     * it was made with, so it serves only there; everything but its bytes is new, with what the folder of the program gives
+     * today, such as the access of the accounts that the services have now.
+     *
+     * @return whether it did; not where the earlier build cannot be moved, as while a program runs from it
+     */
+    private static boolean putInPlaceOf(Path earlier, Path fresh) throws IOException {
+        Path aside = fresh.resolveSibling(fresh.getFileName() + "-earlier");
+        try {
+            Files.move(earlier, aside, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException inUse) {
             return false;
         }
-        Set<Path> expected = files(fresh);
-        Set<Path> found = files(build);
-        found.remove(Path.of(CACHE));
-        if (!found.equals(expected) || !onlyOursToChange(build) || !onlyOursToChange(cache)) {
-            return false;
-        }
-        for (Path file : expected) {
-            Path kept = build.resolve(file);
-            if (!onlyOursToChange(kept) || Files.mismatch(kept, fresh.resolve(file)) != -1) {
-                return false;
-            }
-        }
+        Files.move(fresh, earlier, StandardCopyOption.ATOMIC_MOVE);
+        Files.copy(aside.resolve(CACHE), earlier.resolve(CACHE));
+        FolderRemoval.remove(aside);
         return true;
     }
 
-    /** Everything but the folders, relative to {@code root}; links are not followed. */
-    private static Set<Path> files(Path root) throws IOException {
-        try (Stream<Path> paths = Files.walk(root)) {
-            return paths.filter(path -> !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
-                    .map(root::relativize)
-                    .collect(Collectors.toCollection(HashSet::new));
-        }
+    /** Whether the JVM takes the cache of the build: with {@code -XX:AOTMode=on} it does not start without it. */
+    private static boolean accepts(HostCommands commands, Program program, Path folder, String java, List<String> options)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of(java));
+        command.addAll(options);
+        command.addAll(List.of("-XX:AOTCache=" + slashed(folder.resolve(CACHE)), "-XX:AOTMode=on",
+                "-cp", slashed(folder.resolve(program.jar())), "-version"));
+        return run(commands, command, folder).succeeded();
     }
 
     /** Whether {@code path} is no link, is this account's or an administrator's, and no other account can change it. */

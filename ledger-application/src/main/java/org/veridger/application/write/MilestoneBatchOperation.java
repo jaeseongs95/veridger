@@ -46,7 +46,7 @@ class MilestoneBatchOperation {
         ProjectId project = ProjectId.of(change.projectId());
         MilestoneLinks links = MilestoneLinks.from(change);
         List<Target> targets = links.targets(project, change);
-        WriteContext context = new WriteContext(new GateSession(author, Channel.AUTHOR), Reason.of(change.reason()), key,
+        WriteContext context = WriteContext.of(GateSession.of(author, Channel.AUTHOR), Reason.of(change.reason()), key,
                 batch);
         if (batch == null) {
             targets.forEach(target -> gate.requireLive(author, target));

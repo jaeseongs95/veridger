@@ -2,6 +2,7 @@
 
 package org.veridger.admin.passkey;
 
+import org.springframework.security.web.DefaultRedirectStrategy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,7 +59,7 @@ class PasskeyEndpointGateTest {
     private final HandlerExceptionResolver resolver = mock(HandlerExceptionResolver.class);
     private final FilterChain chain = mock(FilterChain.class);
     private final PasskeyEndpointGate gate = new PasskeyEndpointGate(properties(),
-            new SecurityFailures(resolver, mock(LocaleResolver.class), mock(AdminProblems.class), AdminMode.CONSOLE),
+            new SecurityFailures(resolver, mock(LocaleResolver.class), mock(AdminProblems.class), AdminMode.CONSOLE, new DefaultRedirectStrategy()),
             passkeys);
 
     @BeforeEach

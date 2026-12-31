@@ -22,15 +22,16 @@ public class CodeRules {
      * issue holding a retired severity requires an active one on edit; {@code ISSUE_CATEGORY} allows keeping an
      * existing retired category on unrelated edits.
      */
-    public void checkIssue(@Nullable Issue current, @Nullable CodeValue category, @Nullable CodeValue severity) {
-        codes.catalog(CodeGroup.ISSUE_CATEGORY).check("issue.category", category,
+    public void checkIssue(WriteContext ctx, @Nullable Issue current, @Nullable CodeValue category,
+            @Nullable CodeValue severity) {
+        ctx.codeList(codes, CodeGroup.ISSUE_CATEGORY).check("issue.category", category,
                 current == null ? null : current.category());
-        codes.catalog(CodeGroup.ISSUE_SEVERITY).check("issue.severity", severity,
+        ctx.codeList(codes, CodeGroup.ISSUE_SEVERITY).check("issue.severity", severity,
                 current == null ? null : current.severity());
     }
 
     /** Checks that {@code kind} is an active {@code DELIVERABLE_KIND} code. */
-    public void checkDeliverableKind(CodeValue kind) {
-        codes.catalog(CodeGroup.DELIVERABLE_KIND).check("deliverable.kind", kind, null);
+    public void checkDeliverableKind(WriteContext ctx, CodeValue kind) {
+        ctx.codeList(codes, CodeGroup.DELIVERABLE_KIND).check("deliverable.kind", kind, null);
     }
 }

@@ -141,7 +141,7 @@ export function RuleList({
           {
             key: "phases",
             header: t("rules.field.phase"),
-            cell: (rule) => <span className="block max-w-40 whitespace-normal">{phases(rule)}</span>,
+            cell: (rule) => <span className="block w-max max-w-40 whitespace-normal break-keep break-words">{phases(rule)}</span>,
           },
           { key: "role", header: t("rules.field.role"), cell: (rule) => label("ruleRole", rule.role) },
           { key: "kind", header: t("rules.field.kind"), desktopOnly: true, cell: (rule) => names.code("WORK_RULE_KIND", rule.kindCode) },

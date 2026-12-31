@@ -3,7 +3,6 @@
 package org.veridger.application.read;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,8 +51,8 @@ public class CatalogService {
 
     public record ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor, @Nullable String project,
             @Nullable String displayName) {
-        public ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor) {
-            this(maxRows, cursor, null, null);
+        public static ProjectsQuery of(@Nullable Number maxRows, @Nullable String cursor) {
+            return new ProjectsQuery(maxRows, cursor, null, null);
         }
     }
 
@@ -93,32 +92,32 @@ public class CatalogService {
             this.defaultProject = defaultProject;
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate, long rulesRev, @Nullable String rulesSha256, String rulesEnforce) {
-            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, rulesRev, rulesSha256, rulesEnforce, false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate) {
-            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, 0L, null, "NONE", false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired) {
-            this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
                     "NONE", false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
-            this(id, code, title, displayName, active, version, true);
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version) {
+            return ProjectView.of(id, code, title, displayName, active, version, true);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, long version) {
-            this(id, code, title, displayName, true, version);
+        public static ProjectView of(String id, String code, String title, String displayName, long version) {
+            return ProjectView.of(id, code, title, displayName, true, version);
         }
     }
 
@@ -160,9 +159,9 @@ public class CatalogService {
             this.attributes = attributes == null ? Map.of() : attributes;
         }
 
-        public CodeView(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
+        public static CodeView of(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
                 @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
+            return new CodeView(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
         }
     }
 
@@ -247,6 +246,17 @@ public class CatalogService {
         return projects.findById(id).map(Project::displayName).orElse(id.value());
     }
 
+    /** The display name of every project by its ID, read without what else {@link #projects} tells of one. */
+    public Map<String, String> projectNames() {
+        return projects.findAllByOrderByCode().stream()
+                .collect(Collectors.toUnmodifiableMap(project -> project.id().value(), Project::displayName));
+    }
+
+    /** Whether there is a project of this ID; a text that no ID can be names none. */
+    public boolean projectExists(String id) {
+        return ProjectId.FORMAT.matcher(id).matches() && projects.existsById(ProjectId.of(id));
+    }
+
     public Page<ProjectView> projects(ProjectsQuery q) {
         return projects(q, null);
     }
@@ -292,12 +302,9 @@ public class CatalogService {
         boolean inactive = q.includeInactive() != null && q.includeInactive();
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         Object criteria = List.of(String.valueOf(group), inactive);
-        List<CommonCode> all = new ArrayList<>();
-        for (CodeGroup g : CodeGroup.values()) {
-            if (group == null || group == g) {
-                all.addAll(codes.catalog(g).entries());
-            }
-        }
+        List<CommonCode> all = group == null
+                ? codes.catalogs().values().stream().flatMap(catalog -> catalog.entries().stream()).toList()
+                : codes.catalog(group).entries();
         Predicate<CommonCode> shown = c -> inactive || c.state() == CodeState.ACTIVE;
         List<CommonCode> listed = all.stream().filter(shown).toList();
         Function<CommonCode, String> key = c -> c.group().name() + ":" + c.code().value();
@@ -337,6 +344,6 @@ public class CatalogService {
         List<R> items = ordered.subList(start, end).stream().map(view).toList();
         boolean more = end < ordered.size();
         String next = more ? cursors.encode(kind, criteria, null, key.apply(ordered.get(end - 1))) : null;
-        return new Page<>(items, more, next);
+        return Page.of(items, more, next);
     }
 }

@@ -186,7 +186,7 @@ public class DetailService {
 
     /** The newest {@value #RECENT_CHANGES} history summaries for one record, for console detail views without widening MCP DTOs. */
     public List<ChangeSummary> recentChanges(HistoryEntity entity, String rawId) {
-        return recentDigest(entity, rawId).recentChanges();
+        return recentDigests(entity, List.of(rawId)).get(rawId).recentChanges();
     }
 
     /** How many changes the record has in all, of which {@link #recentChanges} gives the newest. */
@@ -414,39 +414,33 @@ public class DetailService {
     }
 
     /**
-     * The digest of each id, read by id: the newest five rows of an id are five rows of the index on the entity and its id,
-     * while one read for all the ids has to read the whole history of every one of them.
+     * The digest of each id. The newest rows of all the ids are read by one statement that reads no more rows than it returns. An
+     * id whose newest rows are all of its import is read once more, with the others like it, for its last change.
      */
     private Map<String, HistoryDigest> recentDigests(HistoryEntity entity, List<String> rawIds) {
+        Map<String, List<HistoryQueryRepository.SummaryRow>> rows = historyQueries.newestSummariesOfEntities(entity, rawIds,
+                false, RECENT_CHANGES);
+        List<String> onlyImported = rows.entrySet().stream()
+                .filter(e -> e.getValue().size() == RECENT_CHANGES && firstChange(e.getValue()) == null)
+                .map(Map.Entry::getKey).toList();
+        Map<String, List<HistoryQueryRepository.SummaryRow>> earlier = historyQueries.newestSummariesOfEntities(entity,
+                onlyImported, true, 1);
         Map<String, HistoryDigest> out = new HashMap<>();
         for (String rawId : rawIds) {
-            out.put(rawId, recentDigest(entity, rawId));
+            List<HistoryQueryRepository.SummaryRow> own = rows.getOrDefault(rawId, List.of());
+            HistoryQueryRepository.SummaryRow changed = firstChange(own);
+            if (changed == null && earlier.containsKey(rawId)) {
+                changed = earlier.get(rawId).getFirst();
+            }
+            out.put(rawId, new HistoryDigest(changed == null ? null : lastChange(changed),
+                    own.stream().map(DetailService::summary).toList()));
         }
         return out;
     }
 
-    private HistoryDigest recentDigest(HistoryEntity entity, String rawId) {
-        List<HistoryQueryRepository.SummaryRow> rows = historyQueries.newestSummariesOfEntity(entity, rawId, false,
-                RECENT_CHANGES);
-        if (rows.isEmpty()) {
-            return new HistoryDigest(null, List.of());
-        }
-        List<ChangeSummary> recent = new ArrayList<>(rows.size());
-        LastChange last = null;
-        for (HistoryQueryRepository.SummaryRow row : rows) {
-            recent.add(summary(row));
-            if (last == null && row.op() != HistoryOp.IMPORT) {
-                last = lastChange(row);
-            }
-        }
-        if (last == null && rows.size() == RECENT_CHANGES) {
-            List<HistoryQueryRepository.SummaryRow> newestNonImport = historyQueries.newestSummariesOfEntity(entity,
-                    rawId, true, 1);
-            if (!newestNonImport.isEmpty()) {
-                last = lastChange(newestNonImport.getFirst());
-            }
-        }
-        return new HistoryDigest(last, recent);
+    /** The newest of {@code rows} that is not of an import, or null. */
+    private static HistoryQueryRepository.@Nullable SummaryRow firstChange(List<HistoryQueryRepository.SummaryRow> rows) {
+        return rows.stream().filter(row -> row.op() != HistoryOp.IMPORT).findFirst().orElse(null);
     }
 
     private static LastChange lastChange(HistoryQueryRepository.SummaryRow h) {

@@ -406,6 +406,12 @@ class ServiceAccountSystemTest {
             try (Stream<Path> builds = Files.list(lib.resolve("run/server-tool"))) {
                 program = builds.findFirst().orElseThrow();
             }
+            // as after an update, which brings other JARs: no earlier cache serves, so this account trains all three
+            try (Stream<Path> files = Files.walk(lib.resolve("run"))) {
+                for (Path cache : files.filter(file -> file.endsWith("app.aot")).toList()) {
+                    Files.delete(cache);
+                }
+            }
             Path source = Files.writeString(work.resolve("UpdaterCaches.java"), """
                     import java.nio.file.Path;
                     import org.veridger.servertool.deploy.AotStart;

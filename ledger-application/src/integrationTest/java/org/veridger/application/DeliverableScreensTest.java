@@ -98,7 +98,7 @@ class DeliverableScreensTest {
         String task = s.newTask("task with a deliverable").id();
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
         s.ctx().clock().set(Instant.parse("2026-11-06T10:00:00Z"));
-        long issueRow = service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
+        long issueRow = service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(
                 Scenario.uuid(), "issue", issue, "code_change", Scenario.ref('a'), Scenario.REASON, "repo/main",
                 "Fix of the issue", "https://ci.example/runs/1", "passed", "2026-11-06T09:00:00Z", null)))
                 .deliverableId();
@@ -112,7 +112,7 @@ class DeliverableScreensTest {
             return id;
         });
         s.ctx().clock().set(Instant.parse("2026-11-08T10:00:00Z"));
-        long taskRow = service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
+        long taskRow = service.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(
                 Scenario.uuid(), "task", task, "code_change", Scenario.ref('b'), Scenario.REASON, null, "Task change",
                 "https://ci.example/runs/2", "failed", "2026-11-08T09:00:00Z", null))).deliverableId();
         return new Recorded(issue, spec, task, issueRow, specRow, taskRow);
@@ -221,7 +221,7 @@ class DeliverableScreensTest {
         SaveResult spec = saves.save(Scenario.AUTHOR, s.create("spec", s.projectId() + "-moving-spec",
                 s.specFields("moving spec")));
         long row = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document", "doc-moving", Scenario.REASON,
+                RecordDeliverableCommand.of(Scenario.uuid(), "spec", spec.id(), "document", "doc-moving", Scenario.REASON,
                         null, "Moving document", null, null, null, false))).deliverableId();
         DeliverableScreens screens = s.bean(DeliverableScreens.class);
         assertThat(ids(screens.deliverables(movingSpec(s.projectId(), spec.id()), NO_DATES))).containsExactly(row);
@@ -324,7 +324,7 @@ class DeliverableScreensTest {
         DeliverableService service = s.bean(DeliverableService.class);
 
         assertRefused(() -> query(service, s, "not a code", null, null, null), ValidationReason.MUST_MATCH);
-        s.bean(CommonCodeService.class).set(new CodeCommand("DELIVERABLE_KIND", RETIRED_KIND, "옛 종류", "Old kind", null, null,
+        s.bean(CommonCodeService.class).set(CodeCommand.of("DELIVERABLE_KIND", RETIRED_KIND, "옛 종류", "Old kind", null, null,
                 90, "INACTIVE"), TestOwners.OWNER);
         ValidationIssue unknownKind = firstIssueOf(() -> query(service, s, "no_such_kind", null, null, null));
         assertThat(unknownKind.path()).isEqualTo("kind");

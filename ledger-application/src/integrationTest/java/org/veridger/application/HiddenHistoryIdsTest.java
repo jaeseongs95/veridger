@@ -122,7 +122,7 @@ class HiddenHistoryIdsTest {
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), link.kind(), near, far, Scenario.REASON, null));
         long unlinked = links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), link.kind(), near, far, "takes " + far + " away",
                 true)).historyId();
-        s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), unlinked, Scenario.REASON));
+        s.bean(CorrectService.class).correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), unlinked, Scenario.REASON));
         String key = near + "|" + far + link.suffix();
 
         List<HistoryView> open = w.rows(w.insider(), link.entity(), null);

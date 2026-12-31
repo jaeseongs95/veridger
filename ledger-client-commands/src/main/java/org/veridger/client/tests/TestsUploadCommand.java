@@ -2,6 +2,7 @@
 
 package org.veridger.client.tests;
 
+import java.util.function.Supplier;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -65,6 +66,7 @@ public class TestsUploadCommand implements LedgerCommand {
     private final TestUploadClient client;
     private final CiUploadClient ciClient;
     private final JsonMapper json;
+    private final Supplier<XmlCaseMerger> mergers;
 
     @Override
     public ClientCommand name() {
@@ -194,7 +196,7 @@ public class TestsUploadCommand implements LedgerCommand {
     }
 
     private Plan mergeTo(CommandCall call, List<Path> files, Path target) {
-        XmlCaseMerger merger = new XmlCaseMerger();
+        XmlCaseMerger merger = mergers.get();
         for (Path file : files) {
             TestsConvertCommand.read(file, merger, call.messages());
         }
@@ -213,7 +215,7 @@ public class TestsUploadCommand implements LedgerCommand {
             TestFileSet.readPlain(file, opened -> {
                 if (opened.syntax() == TestFileSyntax.JUNIT_XML) {
                     format[0] = TestIngestFormat.JUNIT_XML;
-                    XmlCaseMerger merger = new XmlCaseMerger();
+                    XmlCaseMerger merger = mergers.get();
                     merger.startFile();
                     JUnitXmlReader.read(opened.content(), merger::add);
                     results[0] = merger.size();

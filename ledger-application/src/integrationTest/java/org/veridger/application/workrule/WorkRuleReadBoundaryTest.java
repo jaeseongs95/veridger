@@ -306,7 +306,7 @@ class WorkRuleReadBoundaryTest {
         // Project at rev > 0 with 0 active rules is omitted from noticesFor and no unacknowledged author is counted
         String emptyAfterRetireProj = s.projectId() + "-empty";
         String emptyCode = s.code() + "EMP";
-        projects.add(new ProjectCommand(emptyAfterRetireProj, emptyCode, "Empty After Retire"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(emptyAfterRetireProj, emptyCode, "Empty After Retire"), TestOwners.OWNER);
         DraftItemView tempRule = s.stageDraft(emptyCode,
                 addRule("SHOULD", List.of("GENERAL"), "ALL", "Temp", "Temp body", null, 10));
         publish.publishAsOwner(emptyCode, PUBLISH_REASON, null, TestOwners.OWNER);
@@ -319,7 +319,7 @@ class WorkRuleReadBoundaryTest {
 
         // Violations: link an issue to projGeneral -> only projGeneral appears in violationsOfProject
         SaveResult issue = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Rule breach")),
+                SaveCommand.of(Scenario.uuid(), "issue", null, null, Fields.of(s.issueFields("Rule breach")),
                         Scenario.REASON));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_rule", issue.id(), projGeneral.ruleId(),
                 Scenario.REASON, false));
@@ -401,7 +401,7 @@ class WorkRuleReadBoundaryTest {
 
         // Create a task and record an initial PASS VER checking rPass(v1), rNa(v1), rStale(v1), plus an unrelated non-rule item
         SaveResult task1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Matrix task")),
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Matrix task")),
                         Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task1.id(), 1L,
                 "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
@@ -461,7 +461,7 @@ class WorkRuleReadBoundaryTest {
         // Create task2 at rev 4 with a FAILing verification -> checkGate sees non-passing VER and refuses RULES_UNCHECKED
         acknowledgedByBoth(s);
         SaveResult task2 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Failing VER task")),
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Failing VER task")),
                         Scenario.REASON));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task2.id(), 1L,
                 "ACTIVE", Scenario.REASON, null, null, null, null, null, null, null, null, null));
