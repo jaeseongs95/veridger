@@ -4,13 +4,16 @@ package org.veridger.hookclient;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** A loopback server that takes the request to stop in the place of a resident program and counts how often it was asked. */
 final class StopServer implements AutoCloseable {
+
+    private static final Socket NOBODY = bound();
 
     private final HttpServer server;
     private final AtomicInteger requests = new AtomicInteger();
@@ -31,11 +34,20 @@ final class StopServer implements AutoCloseable {
         server.start();
     }
 
-    /** A port of the loopback at which nobody listens. */
-    static int closedPort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            return socket.getLocalPort();
+    /** A port of the loopback at which nobody listens, and that no other program can take while this JVM runs. */
+    static int closedPort() {
+        return NOBODY.getLocalPort();
+    }
+
+    /** Bound and never listening. */
+    private static Socket bound() {
+        Socket socket = new Socket();
+        try {
+            socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
         }
+        return socket;
     }
 
     int port() {

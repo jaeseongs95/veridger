@@ -10,17 +10,17 @@ import java.time.Instant;
 import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
-/** A real process that does nothing for a time: the live process that an address file names in the place of a resident program. */
+/** A real process that does nothing until it is ended: the live process that an address file names in the place of a resident program. */
 final class SleepingProcess implements AutoCloseable {
 
     /** Longer than any test waits for its process: the test ends it, and one that nothing ends does not end by itself in time. */
-    static final Duration UNTIL_ENDED = Duration.ofMinutes(10);
+    private static final Duration UNTIL_ENDED = Duration.ofMinutes(10);
 
     private final Process process;
 
-    SleepingProcess(Duration life) throws IOException {
+    SleepingProcess() throws IOException {
         process = new ProcessBuilder(ClientSetup.currentJava().toString(), "-XX:+UseSerialGC", "-Xmx64m",
-                "-cp", System.getProperty("java.class.path"), Target.class.getName(), Long.toString(life.toMillis()))
+                "-cp", System.getProperty("java.class.path"), Target.class.getName(), Long.toString(UNTIL_ENDED.toMillis()))
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .start();
