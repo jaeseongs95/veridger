@@ -30,11 +30,12 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
   const readiness = (m: Readiness) =>
     m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
   const unchecked = (m: Readiness) => m.uncheckedRecords > 0 && t("milestones.left.records", m.uncheckedRecords);
-  // one column says how far it is, the same on a tablet and a desktop: the state and the records not checked, and below them the
-  // progress with its numbers
-  const progress = (m: Readiness) => (
-    <span className="block w-max max-w-96 py-1 whitespace-normal @max-3xl:max-w-64">
-      <span className="flex flex-wrap items-center gap-x-2">
+  // the state and the records not checked, and below them the progress with its numbers; all bars are of one length, so that the
+  // rows can be compared
+  const progress = (m: Readiness, before?: ReactNode) => (
+    <span className="block w-72 max-w-full py-1 whitespace-normal @max-3xl:w-60">
+      <span className="flex flex-wrap items-center gap-x-3">
+        {before}
         {readiness(m)}
         {unchecked(m)}
       </span>
@@ -70,13 +71,12 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
           },
         },
         ...(showStatus ? [{ key: "status", header: t("common.status"), essential: true, cell: status }] : []),
-        { key: "progress", header: t("milestones.col.progress"), essential: true, cell: progress },
+        { key: "progress", header: t("milestones.col.progress"), essential: true, cell: (m) => progress(m) },
       ]}
       item={(m) => ({
         // a long name in one word fills its line before it is cut
         title: <span className="wrap-anywhere">{m.name}</span>,
-        status: showStatus ? status(m) : readiness(m),
-        facts: [showStatus && readiness(m), unchecked(m), <MilestoneProgress key="progress" m={m} />],
+        status: progress(m, showStatus && status(m)),
       })}
       actions={actions}
       empty={empty}

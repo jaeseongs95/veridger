@@ -5,16 +5,25 @@ import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
 import type { Readiness } from "./model";
 
+interface Phrase {
+  text: string;
+  /** The color of the part of the bar that the text is about. */
+  dot?: string;
+}
+
 /** Phrases side by side, each of which stays on one line; they wrap between each other. */
-function Phrases({ texts, className }: { texts: (string | false)[]; className?: string }) {
-  const shown = texts.filter((text) => text !== false);
+function Phrases({ phrases, className }: { phrases: (Phrase | false)[]; className?: string }) {
+  const shown = phrases.filter((phrase) => phrase !== false);
   if (shown.length === 0) return null;
   return (
     <span className={cx("flex flex-wrap gap-x-1 tabular-nums", className)}>
-      {shown.map((text, index) => (
+      {shown.map(({ text, dot }, index) => (
         <Fragment key={text}>
           {index > 0 && <span aria-hidden="true">·</span>}
-          <span className="whitespace-nowrap">{text}</span>
+          <span className="whitespace-nowrap">
+            {dot && <span aria-hidden="true" className={cx("mr-1 inline-block size-2 rounded-full forced-color-adjust-none", dot)} />}
+            {text}
+          </span>
         </Fragment>
       ))}
     </span>
@@ -43,10 +52,13 @@ export function MilestoneProgress({ m, excluded = true, className }: { m: Readin
         </svg>
       )}
       <Phrases
-        texts={[
-          m.verifiedItems > 0 && t("milestones.items.verified", m.verifiedItems),
-          m.reportedItems > 0 && t("milestones.items.reported", m.reportedItems),
-          m.unworkedItems > 0 && t("milestones.items.unworked", m.unworkedItems),
+        phrases={[
+          m.verifiedItems > 0 && { text: t("milestones.items.verified", m.verifiedItems), dot: "bg-good forced-colors:bg-[CanvasText]" },
+          m.reportedItems > 0 && { text: t("milestones.items.reported", m.reportedItems), dot: "bg-info forced-colors:bg-[Highlight]" },
+          m.unworkedItems > 0 && {
+            text: t("milestones.items.unworked", m.unworkedItems),
+            dot: "border border-control bg-sunken forced-colors:border-[CanvasText] forced-colors:bg-[Canvas]",
+          },
         ]}
       />
       {/* the color of a warning is for the one that is about to be closed with them */}
@@ -57,9 +69,9 @@ export function MilestoneProgress({ m, excluded = true, className }: { m: Readin
       )}
       <Phrases
         className="text-muted"
-        texts={[
-          m.itemTestsTotal > 0 && t("milestones.tests.items", m.itemTestsTotal, m.itemTestsPassed),
-          m.testsTotal > 0 && t("milestones.tests.all", m.testsTotal, m.testsPassed),
+        phrases={[
+          m.itemTestsTotal > 0 && { text: t("milestones.tests.items", m.itemTestsTotal, m.itemTestsPassed) },
+          m.testsTotal > 0 && { text: t("milestones.tests.all", m.testsTotal, m.testsPassed) },
         ]}
       />
     </span>

@@ -46,8 +46,8 @@ test(
       for (const { page, props } of await screens(changed)) {
         await openPage(page, { props });
         const { name, drawn, text } = progress();
-        expect(name).toBe("Items: 12 verified, 88 waiting for verification, 6 with work left");
-        expect(text).toContain("Verified 12·Waiting for verification 88·Work left 6");
+        expect(name).toBe("Items: 12 verified, 88 waiting for verification, 6 not finished");
+        expect(text).toContain("Verified 12·Waiting for verification 88·Not finished 6");
         shown.push(drawn);
         if ("testsTotal" in changed) expect(text).not.toContain("tests");
         else expect(text).toContain("Item tests: 318 of 320 passed·All tests: 7,392 of 7,400 passed");
