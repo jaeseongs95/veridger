@@ -262,58 +262,61 @@ jobs:
     strategy:
       # every group runs to its end, so one run shows every failure
       fail-fast: false
+      # GitHub runs 20 jobs at once and picks a waiting one in no order, so a long group can start last. The two systems share
+      # the 20 (8 and 12), and the groups are listed from the longest to the shortest, so only short ones wait
+      max-parallel: 8
       # The modules are checked in several groups at once, each on a runner of its own with its own test database: the core
       # modules, the application services with the MCP server (the two longest integration suites), the command line with the
       # client hook, the admin web, the tests of its pages in jsdom, the packaged system test, and, for each device, the test of the admin web that opens every
       # part of every page in a browser (the longest test of all; the admin web group leaves it out).
       matrix:
         include:
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
-          - group: web-browser
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: none
-            browser-pages: rest
           - group: web-opened-desktop-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: desktop
             shard: "1/2"
-          - group: web-opened-desktop-2
+          - group: web-opened-tablet
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
-            opened: desktop
-            shard: "2/2"
+            opened: tablet
+          - group: core
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+          - group: web-browser
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: none
+            browser-pages: rest
           # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
           - group: web-pages
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
             vitest-workers: "4"
+          - group: web-opened-desktop-2
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
+            shard: "2/2"
           - group: web-browser-korean
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: none
             browser-pages: korean
-          - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+          - group: cli
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
+          - group: web-opened-phone
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: phone
+          - group: system
+            modules: "ledger-system-test"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
           - group: web
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
             opened: none
             browser-pages: none
-          - group: web-opened-phone
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: phone
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
-          - group: system
-            modules: "ledger-system-test"
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
     env:
       # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
       # without asking the registry again
@@ -561,8 +564,9 @@ jobs:
     strategy:
       # every group runs to its end, so one run shows every failure
       fail-fast: false
-      # Each group uses its own runner and test database. The longest come first in the list, because the plan gives no more
-      # than twenty runners at once.
+      # the share of this system of the 20 jobs at once, from the longest group to the shortest (see ubuntu-group)
+      max-parallel: 12
+      # Each group uses its own runner and test database.
       # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
       # (the two longest integration suites).
       # Separate groups run the command line unit checks, the command line process tests, the client hook, the admin web,
@@ -578,62 +582,62 @@ jobs:
       # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
-          - group: web
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
-            opened: none
-          # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
-          - group: web-pages
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
-            vitest-workers: "4"
           - group: web-opened-desktop-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: desktop
             shard: "1/2"
-          - group: web-opened-desktop-2
+          - group: web
             modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: desktop
-            shard: "2/2"
+            tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
+            opened: none
           - group: system-service-accounts-1
             modules: "ledger-system-test"
             service-accounts: "1/2"
           - group: system-service-accounts-2
             modules: "ledger-system-test"
             service-accounts: "2/2"
+          - group: web-opened-desktop-2
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
+            shard: "2/2"
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
           - group: system
             modules: "ledger-system-test"
             service-accounts: "none"
+          # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
+          - group: web-pages
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
+            vitest-workers: "4"
           - group: web-opened-tablet-1
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: tablet
             shard: "1/2"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
           - group: web-opened-tablet-2
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: tablet
             shard: "2/2"
+          - group: cli
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: phone
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
           - group: cli-process
             modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
             tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
-          - group: hook
-            modules: "ledger-client-resident"
           - group: core-database
             modules: "ledger-database"
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
-            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
+          - group: hook
+            modules: "ledger-client-resident"
     env:
       # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
       # without asking the registry again
