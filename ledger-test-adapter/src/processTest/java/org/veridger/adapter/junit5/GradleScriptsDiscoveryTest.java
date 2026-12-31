@@ -379,6 +379,8 @@ class GradleScriptsDiscoveryTest {
 
     @AfterAll
     static void stopTheDaemons() throws IOException, InterruptedException {
+        // the builds are in the folder of this run of the class: a later run builds them again
+        OneProjectBuiltAgain.BUILDS.clear();
         Result stopped = launch(List.of("--stop"));
         List<ProcessHandle> left = new ArrayList<>();
         // Not by onExit(): it waits for the number of the process, which Windows may have given to another one by now.
