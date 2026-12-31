@@ -174,6 +174,11 @@ public class WriteGate {
         return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
     }
 
+    /** As {@link #verifyAuthor(String, String)} for an operation of a batch, which shares what the proof reads. */
+    public AuthorId verifyAuthor(@Nullable String actor, String operationKey, HostKeyReads keys) {
+        return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey, keys);
+    }
+
     /**
      * The gate of a call that touches no project (attachment read status/file lookups): caller identity is checked like
      * for every call, and the author needs at least one live grant.

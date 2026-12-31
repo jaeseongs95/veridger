@@ -173,7 +173,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         switch (fields) {
             case IssueFields f -> {
                 IssueId issueId = newIds.issue(project, explicitId);
-                codeRules.checkIssue(null, f.category().orNull(), f.severity().orNull());
+                codeRules.checkIssue(ctx, null, f.category().orNull(), f.severity().orNull());
                 Issue saved = inserted(() -> issues.save(Issue.open(issueId, f, now)), HistoryEntity.ISSUE,
                         project, issueId.value(), issued);
                 ctx.markCreatedIssue(saved.id());
@@ -365,12 +365,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 row.requireNotVerified();
                 Issue after = row.edited(f, now);
                 if (after.category() == null || after.severity() == null) {
-                    codeRules.checkIssue(row, after.category(), after.severity());
+                    codeRules.checkIssue(ctx, row, after.category(), after.severity());
                 }
                 beforeColumns = editors.columns(row);
                 afterColumns = editors.columns(after);
                 requireChange(mentioned, beforeColumns, afterColumns);
-                codeRules.checkIssue(row, after.category(), after.severity());
+                codeRules.checkIssue(ctx, row, after.category(), after.severity());
                 before = Snapshot.IssueRow.of(row);
                 version = rows().saveIssue(after).version();
                 savedProject = row.projectId();
