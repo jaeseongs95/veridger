@@ -242,7 +242,7 @@ class TestScopeMoveTest {
         assertThat(linkedMilestones(s, task)).containsExactly(milestoneId(s, OLD));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRB02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10733")
     @Test
     @DisplayName("a case that a scope gets back by moving again leaves the taken-out list of the milestone that did not have it")
     void aCaseThatComesBackLeavesTheList(Scenario s) {

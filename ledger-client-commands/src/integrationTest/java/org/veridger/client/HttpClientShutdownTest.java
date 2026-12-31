@@ -25,7 +25,7 @@ import org.veridger.testing.Waits;
 @VeridgerKind("INT")
 class HttpClientShutdownTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRD05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10738")
     @ParameterizedTest
     @ValueSource(classes = { TransferClientConfiguration.class, ClientProcessConfiguration.class })
     @DisplayName("the program ends although a request of its HTTP client has no answer yet")

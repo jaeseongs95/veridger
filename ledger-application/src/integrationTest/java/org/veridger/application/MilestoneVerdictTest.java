@@ -123,7 +123,7 @@ class MilestoneVerdictTest {
         assertThat(statements(s, all)).isEqualTo(one);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRB01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10732")
     @Test
     @DisplayName("a milestone that has test cases only and not met is blocked everywhere and is not closed, and closes when the test "
             + "gate is off")
@@ -154,7 +154,7 @@ class MilestoneVerdictTest {
         assertThat(stored(s, "18.9.0").status()).isEqualTo(MilestoneStatus.CLOSED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRB04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10734")
     @Test
     @DisplayName("the page of one milestone and the list of the active ones read the records of no milestone that they do not show")
     void aPageReadsTheRecordsOfWhatItShows(Scenario s) {

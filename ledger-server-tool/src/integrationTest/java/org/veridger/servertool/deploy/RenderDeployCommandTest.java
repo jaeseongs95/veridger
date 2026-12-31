@@ -216,7 +216,7 @@ class RenderDeployCommandTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRC04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10737")
     @Test
     @DisplayName("a run by hand refuses the change to an account for each service and changes nothing; the run of the installer "
             + "makes it")

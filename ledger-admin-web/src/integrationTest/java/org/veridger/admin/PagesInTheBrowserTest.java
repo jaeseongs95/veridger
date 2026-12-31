@@ -1364,7 +1364,7 @@ class PagesInTheBrowserTest {
                 .update();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9802")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10731")
     @Test
     @DisplayName("a column that is made as narrow as it gets breaks what its cells hold into lines: nothing leaves a cell, "
             + "where the box of the cell would cut it unsaid")

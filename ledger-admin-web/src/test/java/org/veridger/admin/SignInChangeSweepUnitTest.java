@@ -47,7 +47,7 @@ class SignInChangeSweepUnitTest {
         assertThat(saltAsked).hasValue(0);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-9803")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8764")
     @Test
     @DisplayName("the start of the admin web revokes the session families of another sign-in than the configured one")
     void theStartRevokesTheFamiliesOfOtherSignIns() {

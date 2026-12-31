@@ -481,7 +481,7 @@ class HostUpdateApplyServiceTest {
         assertThat(startedJar(argumentFile)).isEqualTo(Path.of(fixture.lib.resolve(DeployLayout.MCP_JAR).toString()));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8770")
     @Test
     @DisplayName("an update that could not make a cache says why that can be and what to do about it")
     void anUpdateWithoutCachesSaysWhyAndWhatToDo(@TempDir Path root) throws Exception {

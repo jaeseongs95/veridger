@@ -50,7 +50,7 @@ class LedgerMilestoneScriptTest {
                 Map.of("MILESTONE_OVERRIDE", variable, "GITHUB_OUTPUT", "output", "GITHUB_STEP_SUMMARY", "summary.md"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRE03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8778")
     @Test
     @DisplayName("the version of a tag on another commit is released, whether it comes from gradle.properties or from the variable: the run stops and asks for the variable")
     void aReleasedMilestoneIsRefused() throws IOException, InterruptedException {
@@ -66,7 +66,7 @@ class LedgerMilestoneScriptTest {
         assertThat(work.resolve("summary.md")).content().contains("released already");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRE04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8779")
     @Test
     @DisplayName("the milestone is the variable, else the version, also on the commit of its own tag, and the summary of the run names it and where it comes from")
     void theMilestoneIsNamed() throws IOException, InterruptedException {

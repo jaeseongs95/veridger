@@ -455,7 +455,7 @@ class HeadlessBrowserTest {
         return hasDigit;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWRD06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1745")
     @Test
     @DisplayName("AWM-18: a process of the browser that is still running after it was killed fails the run")
     void awm18_aProcessThatDoesNotEndFailsTheRun() {

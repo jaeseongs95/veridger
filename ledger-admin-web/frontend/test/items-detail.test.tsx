@@ -315,7 +315,7 @@ test("the tests of a task move their scope to another active milestone of the ta
   expect(sent[0]!.url).toContain("/tasks/scope/move?id=STUDIO-T-0003");
 }));
 
-test("after a move of the test scope the form starts anew with a milestone that it offers", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRA01", async () => {
+test("after a move of the test scope the form starts anew with a milestone that it offers", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8763", async () => {
   const page = await sample("task");
   const milestone = (id: string, name: string) => ({ id, name, description: null, status: "ACTIVE" });
   const linkedMilestones = [milestone("studio-ms-4", "2.0.1"), milestone("studio-ms-5", "2.1.0")];

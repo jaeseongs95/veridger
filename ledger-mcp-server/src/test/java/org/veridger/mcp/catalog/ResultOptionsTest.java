@@ -315,7 +315,7 @@ class ResultOptionsTest {
         assertThat(allowedFor("test_case.id.more", schema)).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRB03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8765")
     @Test
     @DisplayName("an over-long path is searched for its known part only as far as the refusal repeats it")
     void anOverLongPathIsCutBeforeItIsSearched() {

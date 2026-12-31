@@ -2653,7 +2653,7 @@ _MARKS_THAT_MAY_BE_PYTEST = {
 }
 
 
-@veridger_case("PG_LEDGER_MCP-TC-UNIT-990401")
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8772")
 @pytest.mark.parametrize("head, mark", _MARKS_THAT_MAY_BE_PYTEST.values(), ids=list(_MARKS_THAT_MAY_BE_PYTEST))
 def test_static_discovery_reads_a_mark_unless_its_name_is_surely_not_pytest(tmp_path: Path, head: str, mark: str) -> None:
     suite = _write(tmp_path, "test_marked.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")

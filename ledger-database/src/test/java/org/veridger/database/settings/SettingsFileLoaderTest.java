@@ -73,7 +73,7 @@ class SettingsFileLoaderTest {
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRB05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8766")
     @ParameterizedTest
     @ValueSource(strings = {"en", "ko"})
     @DisplayName("the words for a syntax problem name no format: .properties and XML files have it too")

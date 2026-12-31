@@ -23,7 +23,7 @@ class DiscoveryProcessesTest {
     private final Listed discovery = new Listed(100, STARTED, null);
     private final DiscoveryProcesses own = new DiscoveryProcesses(100, STARTED, Set.of(1L, 2L));
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRD02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8773")
     @Test
     @DisplayName("a process below the discovery that started while its parent lived is one of the discovery")
     void aDescendantOfTheDiscoveryIsItsOwn() {
@@ -35,7 +35,7 @@ class DiscoveryProcessesTest {
         assertThat(own.holds(new Listed(103, BETWEEN, null), SEEN_ENDED)).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRD03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8774")
     @Test
     @DisplayName("a listed process that is not surely one of the discovery is left alone")
     void aProcessOfSomebodyElseIsLeftAlone() {

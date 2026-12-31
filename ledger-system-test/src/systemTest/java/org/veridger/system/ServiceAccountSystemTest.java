@@ -97,7 +97,7 @@ class ServiceAccountSystemTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWRC03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0137")
     @Test
     @DisplayName("an installation that runs as LocalService with OAuth on is changed to virtual accounts: the MCP server takes "
             + "the folder of its signing keys over and both services are healthy")

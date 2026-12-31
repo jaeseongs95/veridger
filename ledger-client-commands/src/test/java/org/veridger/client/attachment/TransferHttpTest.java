@@ -68,7 +68,7 @@ class TransferHttpTest {
         return response;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRD04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8775")
     @Test
     @DisplayName("the transfers of the product send a chunk that was not taken three more times, 1, 2 and 4 seconds apart")
     void theProductWiresTheWaitsOfABusyChunk() {

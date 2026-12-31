@@ -836,7 +836,7 @@ class CiWorkflowTest {
                         + " || github.event_name != 'pull_request' && secrets.SONAR_DEVELOP_TOKEN || '' }}");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRE01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8776")
     @Test
     @DisplayName("one failed group or license check stops the run: each matrix stops its other groups, and a job that checks out nothing cancels the run with the right to do that alone, which no job that runs the branch has")
     void aFailedJobStopsTheRun() {
@@ -855,7 +855,7 @@ class CiWorkflowTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRE02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8777")
     @Test
     @DisplayName("the job that may ask for the OIDC token of a run builds nothing and installs nothing: it takes the command line and the list of the Java tests from the build job, which may not ask for it")
     void theJobWithTheTokenBuildsNothing() {
