@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
@@ -59,8 +60,13 @@ class ResidentServerLoopbackTest {
     @Test
     @DisplayName("HKS-AUTH-01 SecretFilter admits only the exact user name with the exact secret")
     void secretFilterChecksUserAndSecret() {
-        SecretFilter filter = new SecretFilter(new ResidentSecret("top-secret-value"),
-                new SignInAccess());
+        SecretFilter filter;
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(ResidentSecret.class, () -> new ResidentSecret("top-secret-value"));
+            context.register(SignInAccess.class, SecretFilter.class);
+            context.refresh();
+            filter = context.getBean(SecretFilter.class);
+        }
         for (String wrong : List.of("", "top-secret-valuE", "top-secret-value1", "top-secret-valu", ResidentAddress.newSecret())) {
             assertThat(filter.admits(basic("hook", wrong))).as(wrong).isFalse();
         }
