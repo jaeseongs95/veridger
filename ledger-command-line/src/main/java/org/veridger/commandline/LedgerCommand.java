@@ -10,10 +10,8 @@ import org.springframework.shell.core.command.CommandOption;
 import org.springframework.shell.core.command.ExitStatus;
 
 /**
- * One command of the tool, a {@link Command} of Spring Shell; the runner finds every implementation as a bean, registers it and
- * dispatches by its name. Spring Shell's parser, executor and runners do not run it: {@link CliRunner} does, on the command line
- * as Spring Boot parsed it, so that a value keeps its blanks and quotes, a refusal is never an exit code of success and no log
- * holds the command line.
+ * One command of the tool, a {@link Command} of Spring Shell; the program finds every implementation as a bean. Spring Shell's
+ * parser ({@link LedgerCommandParser}), runner and executor run it, after {@link CliRunner} has refused what the tool refuses.
  */
 public interface LedgerCommand extends Command {
 
@@ -46,10 +44,10 @@ public interface LedgerCommand extends Command {
         return options().stream().sorted().map(option -> CommandOption.with().longName(option).build()).toList();
     }
 
-    /** The input reader of a context of this tool is the call of the command ({@link CliRunner}). */
+    /** The registry of a context of this tool holds the call of the command ({@link CallRegistry}). */
     @Override
     default ExitStatus execute(CommandContext context) {
-        run(context, (CommandCall) context.inputReader());
+        run(context, ((CallRegistry) context.commandRegistry()).call());
         return ExitStatus.OK;
     }
 }
