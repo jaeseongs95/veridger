@@ -56,6 +56,12 @@ floor of 80%, which the Quality Gate of the SonarQube server holds; to be above 
 The server knows only what is recorded. Work that no record names, and a second session that the same agent opens, look like
 independent work to it, and no test claims otherwise.
 
+Each run takes the tests in another order, so that the CI finds a test that depends on the order. Gradle runs test classes and
+the methods of each class in a random order and prints the seed of each test task at its start and after a failure;
+`-Pveridger.test.seed=N` runs that order again. Vitest shuffles files and tests and prints its seed, and the tests of the pytest
+adapter and of the workflow scripts are shuffled under pytest; `VERIDGER_TEST_SEED=N` runs that order again for both. The tests of
+the JavaScript adapter run with `node --test --test-randomize`, which prints a seed that `--test-random-seed=N` takes.
+
 The tests of `ledger-arch-checks` hold the test code of every module to these rules:
 
 - No test says in which order tests or test classes run (`@Order` and `@TestMethodOrder` of JUnit), and no static field of a

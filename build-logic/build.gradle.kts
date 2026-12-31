@@ -108,6 +108,15 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // classes and methods in a random order, as the tests of the modules; -Pveridger.test.seed=N runs an order again
+    systemProperty("junit.jupiter.testmethod.order.default", "org.junit.jupiter.api.MethodOrderer\$Random")
+    systemProperty("junit.jupiter.testclass.order.default", "org.junit.jupiter.api.ClassOrderer\$Random")
+    val givenSeed = providers.gradleProperty("veridger.test.seed")
+    doFirst {
+        val seed = givenSeed.map(String::toLong).orNull ?: kotlin.random.Random.nextLong(Long.MAX_VALUE)
+        systemProperty("junit.jupiter.execution.order.random.seed", seed)
+        logger.lifecycle("$path: test order seed $seed (run this order again with -Pveridger.test.seed=$seed)")
+    }
     // what failed and why, in the output of the build, as for the tests of the modules
     testLogging {
         events("passed", "failed", "skipped")
