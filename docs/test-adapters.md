@@ -457,7 +457,7 @@ The plugin sees the classes as Python does. `tests-scan` reads one file at a tim
 
 - It does not see a base class in another module. State the kind again on a class that has it from there.
 - It reads `pytestmark` only where it is set directly in a module or a class, with `=`, `+=`, or `del`, to marks that are written there. Lists and tuples may be joined with `+` and unpacked with `*`. An assignment under a condition or a value from a call is refused with the file and the line.
-- It refuses, with the file and the line, a mark that is read from a name such as `pytest` or `mark` to which the source gave a value of its own: a literal, a function, a class, or the result of a call other than `importorskip`, `import_module` and `__import__`.
+- It refuses, with the file and the line, a mark that is read from a name such as `pytest` or `mark` to which the source gave a value of its own: a written value (a constant, a list, a dictionary, a `lambda`, a comprehension), `SimpleNamespace(...)`, a function or a class.
 - It decides `skipif`, `skipIf` and `skipUnless` only by a condition that is a literal, also under `not`. A test with any other condition stays active in its manifest, while the plugin reports it as disabled when the condition holds.
 
 Sources must be UTF-8.

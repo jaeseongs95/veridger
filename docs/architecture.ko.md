@@ -34,6 +34,10 @@ PostgreSQL에는 장부와 추가 전용 이력이 저장되며, CLI가 스키�
 | `ledger-system-test` | 시험 코드만 있는 모듈: 빌드한 jar를 그 컴퓨터의 PostgreSQL에 대해 실행하는, 패키지된 제품의 시스템 시험 |
 | `ledger-arch-checks` | 시험 코드만 있는 모듈: 모듈 간 아키텍처, 빌드 스크립트, SQL·트랜잭션 경계 및 의존성 규칙 검증 |
 
+두 프로그램의 명령줄은 [Spring Shell](https://docs.spring.io/spring-shell/reference/)의 명령 모델(`spring-shell-core`: 명령, 명령 목록, 호출 문맥)을
+씁니다. 옵션은 Spring Boot의 `ApplicationArguments`가, 종료 코드는 Boot의 매퍼가 처리합니다. Spring Shell의 해석기, 실행기, 대화형 셸,
+내장 명령, 자동 구성은 쓰지 않습니다.
+
 ## 도메인 모델
 
 - 프로젝트는 마일스톤과 장부 항목을 관리합니다. 항목 하나는 같은 프로젝트의 여러 마일스톤에 연결할 수 있습니다.

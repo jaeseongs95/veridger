@@ -34,6 +34,10 @@ The build is a Gradle multi-module project.
 | `ledger-system-test` | test code only: the system test of the packaged product, which starts the built jars against the local PostgreSQL |
 | `ledger-arch-checks` | test code only: cross-module architecture, build-script, SQL/transaction boundary, and module dependency checks |
 
+The command line of both programs uses the command model of [Spring Shell](https://docs.spring.io/spring-shell/reference/) (`spring-shell-core`: the
+commands, their registry and the context of a call). The options are read by the `ApplicationArguments` of Spring Boot and the exit
+codes by its mappers. Its parsers, runners, interactive shell, built-in commands and auto-configuration are not used.
+
 ## Domain model
 
 - Projects own milestones and the records associated with them. A record can be linked to multiple milestones of its project.
