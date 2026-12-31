@@ -30,6 +30,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     // The bearer token filter of Spring Security (BearerTokenAuthenticationFilter and its token resolver); no JWT is used.
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
+    // The HTTP protocol of the OAuth token, revocation, registration, metadata and key set endpoints.
+    implementation(libs.spring.security.oauth2.authorization.server)
     // /healthz is the Actuator health endpoint.
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-jackson")

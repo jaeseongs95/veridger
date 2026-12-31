@@ -65,6 +65,9 @@ sonarqube-gradle-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-g
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 # Spring Security 7.1.4 WebAuthn support (sign-in, registration, the approval check): see the comment above the version of Spring Security.
 spring-security-webauthn = { module = "org.springframework.security:spring-security-webauthn", version.ref = "springSecurity" }
+# The authorization server of Spring Security as a library, without its Boot starter: the starter builds an RSA key and a
+# JwtDecoder at start-up, also on a server that has OAuth off. Its transitive dependencies are Spring Security and Spring.
+spring-security-oauth2-authorization-server = { module = "org.springframework.security:spring-security-oauth2-authorization-server", version.ref = "springSecurity" }
 # Patched Apache Tomcat embedded core (constraint applied to every module by the java-module convention of build-logic).
 tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", version.ref = "tomcat" }
 # Patched Apache Tomcat embedded EL (constraint applied to every module by the java-module convention of build-logic).
