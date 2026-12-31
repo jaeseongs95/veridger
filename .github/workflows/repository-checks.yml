@@ -455,7 +455,9 @@ jobs:
           if ($env:TASKS) {
             $tasks += ($env:TASKS -split ' ')
           } else {
-            $tasks += ':ledger-system-test:systemTest', '--tests', '*ServiceAccountSystemTest'
+            $tasks += ':ledger-system-test:systemTest', '--tests', '*ServiceAccountSystemTest',
+              ':ledger-server-tool:test', '--tests', '*WindowsServiceAccessTest',
+              ':ledger-server-tool:integrationTest', '--tests', '*PrepareHostCommandTest', '--tests', '*WindowsSecretsTest'
           }
           if ($env:OPENED_PARTS) { $tasks += "-Pledger.test.openedParts=$env:OPENED_PARTS" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
