@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { useLate } from "@/lib/late";
 import { href } from "@/lib/links";
+import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Choice, Field, Input } from "@/ui/field";
 import { Form, usePageForm } from "@/ui/form";
@@ -32,6 +34,9 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
   const form = usePageForm("/milestones/workspace/relationships", { itemId: "" }, { hidden: shownParameters, onSaved: onClose });
   const [text, setText] = useState("");
   const [found, setFound] = useState<Candidate[] | "failed" | "signedOut" | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const late = useLate(waiting);
+  const input = useRef<HTMLInputElement>(null);
   const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; request?: AbortController }>({});
   const stop = () => {
     clearTimeout(pending.current.timer);
@@ -44,6 +49,7 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
     form.set("itemId", "");
     stop();
     const q = typed.trim();
+    setWaiting(!!q);
     if (!q) {
       setFound(null);
       return;
@@ -53,16 +59,19 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
       pending.current.request = request;
       try {
         const answered = await candidatesAt(href("/milestones/workspace/candidates", { project, milestoneId: milestone.id, kind, q }), request.signal);
-        if (!request.signal.aborted) setFound(answered);
+        if (request.signal.aborted) return;
+        setFound(answered);
       } catch (failure) {
         if (request.signal.aborted) return;
         console.error("Failed to find records to link", failure);
         setFound("failed");
       }
+      setWaiting(false);
     }, 300);
   };
   const title = t("milestones.link.title", label("entity", kind));
-  const status = found === null ? t("milestones.link.start") : found === "signedOut" ? "" : found === "failed" ? t("milestones.link.failed") : found.length === 0 ? t("milestones.link.none") : t("milestones.link.found", found.length);
+  const answered = found === null ? t("milestones.link.start") : found === "signedOut" ? "" : found === "failed" ? t("milestones.link.failed") : found.length === 0 ? t("milestones.link.none") : t("milestones.link.found", found.length);
+  const status = late ? t("ui.find.busy") : answered;
   return (
     <Dialog open onClose={onClose} title={title}>
       <Form form={form} save={t("milestones.link.submit")} blocked={!form.data.itemId}>
@@ -70,6 +79,7 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
           {(control) => (
             <Input
               {...control}
+              ref={input}
               type="search"
               maxLength={200}
               value={text}
@@ -82,6 +92,17 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
         <output className="block text-sm text-muted">
           {status}
         </output>
+        {found === "failed" && !waiting && (
+          <Button
+            onClick={() => {
+              // the button goes with the failure, so the focus goes back to the words
+              input.current?.focus();
+              search(text);
+            }}
+          >
+            {t("error.page.retry")}
+          </Button>
+        )}
         {found === "signedOut" && (
           <Notice tone="bad" alert>
             {t("navigation.sessionExpired")}

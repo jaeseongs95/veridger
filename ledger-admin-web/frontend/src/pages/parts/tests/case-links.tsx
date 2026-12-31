@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a case is linked to: the milestones and the specifications, with the forms that link and unlink them, and the records it checks.
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { useLate } from "@/lib/late";
 import { href, recordHref } from "@/lib/links";
 import { postOnce } from "@/lib/requests";
 import type { Refusal } from "@/lib/types";
@@ -133,32 +134,48 @@ interface Found {
   title: string;
 }
 
+/** What the search of the console answered for a typed text. */
+interface Answer {
+  text: string;
+  specs: Found[];
+  /** More was found than was answered, so that specifications can be among the rest. */
+  more?: boolean;
+  failed?: boolean;
+}
+
+const UNASKED: Answer = { text: "", specs: [] };
+
 /** The specifications that the search of the console finds for what is typed. Without an answer the number can still be typed. */
-function useSpecSearch(text: string, project: string) {
-  const [found, setFound] = useState<Found[]>([]);
+function useSpecSearch(typed: string, project: string) {
+  const text = typed.trim();
+  const [answer, setAnswer] = useState(UNASKED);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    const q = text.trim();
-    setFound([]);
-    if (!q) return;
+    setAnswer(UNASKED);
+    if (!text) return;
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const answer = await fetch(href("/api/search", { q, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
-        if (!answer.ok) return;
-        const { items } = (await answer.json()) as { items: Found[] };
+        const response = await fetch(href("/api/search", { q: text, project }), { cache: "no-store", headers: { Accept: "application/json" }, signal: request.signal });
+        if (!response.ok) throw new Error(`the search answered ${response.status}`);
+        const { items, more } = (await response.json()) as { items: Found[]; more: boolean };
         // an answer that was read after a newer search began belongs to the old text
-        if (!request.signal.aborted) setFound(items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5));
+        if (!request.signal.aborted) setAnswer({ text, specs: items.filter((one) => one.entity.toLowerCase() === "spec").slice(0, 5), more });
       } catch (failure) {
-        // a search that a newer one replaced is no failure; otherwise the field still takes a typed number
-        if (!request.signal.aborted) console.error("the specifications could not be searched", failure);
+        // a search that a newer one replaced is no failure
+        if (request.signal.aborted) return;
+        console.error("the specifications could not be searched", failure);
+        setAnswer({ text, specs: [], failed: true });
       }
     }, 300);
     return () => {
       clearTimeout(timer);
       request.abort();
     };
-  }, [text, project]);
-  return found;
+  }, [text, project, attempt]);
+  const waiting = text !== answer.text;
+  // the answer of an older text is not shown, not even before the effect above has run
+  return { answer: waiting ? UNASKED : answer, waiting, retry: () => setAttempt((before) => before + 1) };
 }
 
 function LinkSpec() {
@@ -168,13 +185,30 @@ function LinkSpec() {
     { specId: typedSpecId ?? "" },
     { hidden: { operationKey: specLinkOperationKey }, quiet: true, onSaved: (): void => form.set("specId", "") },
   );
-  const found = useSpecSearch(form.data.specId, testsNavProject);
-  const choices = found.filter((one) => one.id !== form.data.specId);
+  const input = useRef<HTMLInputElement>(null);
+  const { answer, waiting, retry } = useSpecSearch(form.data.specId, testsNavProject);
+  const late = useLate(waiting);
+  const choices = answer.specs.filter((one) => one.id !== form.data.specId);
+  const none = !!answer.text && !answer.failed && answer.specs.length === 0;
   return (
     <Form form={form} save={t("tests.cases.linkSpec")} look="secondary" className={LINE}>
       <Field label={t("tests.cases.specId")} hint={t("tests.cases.specIdHelp")} error={fieldErrors?.specId} className="w-full sm:w-80">
-        {(control) => <Input {...control} {...form.bind("specId")} required spellCheck={false} />}
+        {(control) => <Input {...control} {...form.bind("specId")} ref={input} required spellCheck={false} />}
       </Field>
+      <output className="w-full text-sm text-muted empty:hidden">
+        {late ? t("ui.find.busy") : answer.failed ? t("ui.find.failed") : none ? t(answer.more ? "ui.find.more" : "ui.nothingFound") : null}
+      </output>
+      {answer.failed && (
+        <Button
+          onClick={() => {
+            // the button goes with the failure, so the focus goes back to the words
+            input.current?.focus();
+            retry();
+          }}
+        >
+          {t("error.page.retry")}
+        </Button>
+      )}
       {choices.length > 0 && (
         <ul aria-label={t("tests.cases.specFound")} className="w-full max-w-160 divide-y rounded-md border">
           {choices.map((one) => (

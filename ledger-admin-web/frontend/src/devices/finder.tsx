@@ -8,6 +8,7 @@ import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { stateLabel, label } from "@/lib/labels";
+import { useLate } from "@/lib/late";
 import { href, recordHref } from "@/lib/links";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
@@ -124,6 +125,7 @@ function Results({ onClose }: { onClose: () => void }) {
   });
   const items = [...records, ...pages];
   const waiting = text !== found.text;
+  const late = useLate(waiting);
   return (
     <Combobox.Root
       inline
@@ -147,7 +149,9 @@ function Results({ onClose }: { onClose: () => void }) {
         <Combobox.Input ref={input} onKeyDown={holdComposingEnter} aria-label={t("ui.find")} placeholder={t("ui.find.hint")} maxLength={200} className="h-14 w-full rounded-t-lg bg-transparent pr-14 pl-11 text-base -outline-offset-2" />
       </div>
       <output className="block px-4 pt-3 text-sm text-muted empty:hidden">
-        {found.failed && !waiting ? t("ui.find.failed") : items.length === 0 && !waiting ? t("ui.nothingFound") : found.more ? t("ui.find.more") : null}
+        {late
+          ? t("ui.find.busy")
+          : found.failed && !waiting ? t("ui.find.failed") : items.length === 0 && !waiting ? t("ui.nothingFound") : found.more ? t("ui.find.more") : null}
       </output>
       {found.failed && !waiting && (
         <div className="px-4 pt-2">

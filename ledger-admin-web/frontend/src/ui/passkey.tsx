@@ -27,6 +27,8 @@ export function PasskeyButton({ children, run, look = "secondary", className }: 
       <Button look={look} icon={<KeyRound />} disabled={busy || !passkeysSupported()} aria-busy={busy} onClick={press} className={className}>
         {busy ? t("passkey.busy") : children}
       </Button>
+      {/* the words of a button that cannot be pressed are not told when they change */}
+      <output className="sr-only">{busy && t("passkey.busy")}</output>
       {error && (
         <Notice tone="bad" alert>
           {t(error)}
