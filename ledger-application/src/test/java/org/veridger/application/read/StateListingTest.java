@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.TestBeans;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.MilestoneRepository;
