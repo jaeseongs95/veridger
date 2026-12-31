@@ -514,7 +514,7 @@ and the ports from it when an option is not given, and the installers ask for th
 
 Once the services of an installation run and are healthy, the installer extracts each server program (the MCP server, the admin
 web and `ledger-server-tool`) and makes an [AOT cache](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html) for it
-with a training start on the host, which uses the settings of the installation and stops before a server would serve. **The caches are
+with a training start on the host, which uses the settings of the installation and stops before a server would serve. On Linux the training starts of the services run as the service account. **The caches are
 used from the next start on**: the services are not restarted for them, and until then they run from the jars. Making them takes a
 minute or two, during which the services serve. In `<lib>` (Linux `/opt/<name>`, Windows `<home>\lib`):
 

@@ -114,7 +114,8 @@ class AotStartTest {
             assertThat(jar.resolveSibling("tmp")).doesNotExist();
         }
         assertThat(started).filteredOn(command -> command.contains("-Dspring.context.exit=onRefresh"))
-                .allSatisfy(command -> assertThat(command.getLast())
+                .allSatisfy(command -> assertThat(command).filteredOn(word -> word.startsWith("--spring.config.import="))
+                        .singleElement().asString()
                         .startsWith("--spring.config.import=file:" + slashed(etc) + "/application.yaml,")
                         .contains("optional:configtree:" + slashed(etc) + "/secrets/common/"))
                 .hasSize(2);
@@ -255,5 +256,35 @@ class AotStartTest {
 
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
         assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS213")
+    @Test
+    @DisplayName("where the services have an account, their JVMs start as it with the settings of the service, and no JVM of "
+            + "the caller takes their cache")
+    void theServicesAreTrainedByTheirOwnAccount() throws Exception {
+        List<String> account = List.of("runuser", "-u", System.getProperty("user.name"), "--");
+
+        AotStart.buildAs(jvm(), lib, etc, "java", account);
+
+        assertThat(started).filteredOn(command -> command.contains("-Dspring.context.exit=onRefresh")).hasSize(2)
+                .allSatisfy(command -> {
+                    assertThat(command).startsWith(account.toArray(String[]::new));
+                    assertThat(command).filteredOn(word -> word.startsWith("--spring.config.import=")).singleElement()
+                            .asString().contains("/driver-state/jdbc-driver.yaml");
+                });
+        // what starts as the caller and names a cache is the server tool's alone
+        assertThat(started).filteredOn(command -> !command.getFirst().equals("runuser"))
+                .allSatisfy(command -> assertThat(command).noneMatch(word -> word.contains("-XX:AOTCache")
+                        && (word.contains("/run/mcp/") || word.contains("/run/admin/"))));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWS214")
+    @Test
+    @DisplayName("where the account of the services cannot be used, no service is trained or tried")
+    void noServiceIsTrainedWithoutItsAccount() throws Exception {
+        assertThat(AotStart.buildAs(jvm(), lib, etc, "java", List.of())).containsExactly("mcp", "admin");
+
+        assertThat(started).noneMatch(command -> command.stream().anyMatch(word -> word.contains("/run/mcp/")));
     }
 }

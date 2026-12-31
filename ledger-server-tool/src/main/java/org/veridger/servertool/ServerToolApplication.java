@@ -5,6 +5,7 @@ package org.veridger.servertool;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -91,16 +92,31 @@ public class ServerToolApplication {
                     HostUpdateConfiguration.class, HostUpdateCommand.class), args, basenames, output);
             // Spring Boot would refuse an option without a name with the word, and so its value, in the message
             case null, default -> LedgerCommandParser.hasUnnamedOption(args) ? StandaloneCommand.refuse(program(), args, output)
-                    : SpringApplication.exit(application(basenames).run(args));
+                    : SpringApplication.exit(application(basenames, args).run(args));
         };
     }
 
     /** The application with these messages: application.properties names the ones of {@code ledger-cli}. */
-    private static SpringApplication application(List<String> basenames) {
+    private static SpringApplication application(List<String> basenames, String[] args) {
         SpringApplication application = new SpringApplication(ServerToolApplication.class);
+        application.setDefaultProperties(
+                defaultProperties(LedgerCommandParser.commandWord(args).flatMap(ServerCommand::parse).orElse(null)));
         application.addInitializers(context -> context.getEnvironment().getPropertySources().addFirst(
                 new MapPropertySource("program", Map.of("spring.messages.basename", String.join(",", basenames)))));
         return application;
+    }
+
+    /**
+     * The commands that run as an administrator without an operator typing a secret or a driver into them read nothing that
+     * another account writes: their driver registration folder is one that is not there.
+     */
+    static Map<String, Object> defaultProperties(@Nullable ServerCommand command) {
+        boolean administrators = command == ServerCommand.INSTALL || command == ServerCommand.PREPARE_HOST
+                || command == ServerCommand.RENDER_DEPLOY || command == ServerCommand.HOST_UPDATE;
+        return administrators
+                ? Map.of("ledger.secrets.driver-state", "${ledger.secrets.home:${ledger.host.settings-prefix}"
+                        + "${ledger.secrets.instance}${ledger.host.settings-suffix}}/.no-driver-state")
+                : Map.of();
     }
 
     /** The account of this process, and the account of the services that the settings of the installation name. */
