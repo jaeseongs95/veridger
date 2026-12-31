@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -32,7 +31,7 @@ public final class CliOptions {
 
     /** The names of the options that the line gives. */
     public static Set<String> names(CommandContext context) {
-        return context.parsedInput().options().stream().map(CommandOption::longName).collect(Collectors.toUnmodifiableSet());
+        return LedgerCommandParser.optionNames(context.parsedInput());
     }
 
     /** Whether the line gives the option {@code --name}, with a value or without. */
