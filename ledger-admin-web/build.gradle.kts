@@ -1,3 +1,4 @@
+import org.veridger.gradle.ConcurrentClasses
 import org.veridger.gradle.VerifyTestCases
 
 plugins {
@@ -127,6 +128,10 @@ tasks.named<Test>("integrationTest") {
         extensions.configure<JacocoTaskExtension> {
             val shardName = openedPartsShard?.let { "-" + it.replace("/", "of") }.orEmpty()
             destinationFile = layout.buildDirectory.file("jacoco/integrationTest-opened-$openedParts$shardName.exec").get().asFile
+        }
+        // the two walks of a desktop, in English and in Korean, run at the same time
+        if (openedParts == "desktop") {
+            ConcurrentClasses.fixed(this, 2)
         }
     }
 }

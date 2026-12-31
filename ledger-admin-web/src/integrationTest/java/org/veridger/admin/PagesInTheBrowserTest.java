@@ -16,7 +16,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +40,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -916,7 +917,7 @@ class PagesInTheBrowserTest {
     private @Nullable SeededData seeded;
 
     /** What the pages show, made once: the tests that open them find the records by their ids. */
-    private SeededData records() throws Exception {
+    private synchronized SeededData records() throws Exception {
         if (seeded == null) {
             seeded = seedAllScreens();
         }
@@ -1079,6 +1080,7 @@ class PagesInTheBrowserTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10665")
     @Test
     @Tag("opened-parts-desktop")
+    @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("every tab, popup window and menu of every page of the console, opened one by one on a desktop, fits the window, "
             + "stands out in both themes, covers none of its own texts and controls and, like the page as it opens, breaks no rule "
             + "of WCAG 2.2 AA that axe can tell")
@@ -1089,6 +1091,7 @@ class PagesInTheBrowserTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10689")
     @Test
     @Tag("opened-parts-desktop")
+    @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("every tab, popup window and menu of every page of the console fits the window of a desktop in Korean and covers "
             + "none of its own texts and controls")
     void everyOpenedPartFitsTheWindowOfADesktopInKorean() throws Exception {
@@ -1135,12 +1138,11 @@ class PagesInTheBrowserTest {
                 .containsExactlyInAnyOrderElementsOf(all);
 
         List<Map.Entry<String, String>> pages = shards.get(Integer.parseInt(shard[0]) - 1);
-        // each browser starts with a page of its own, which opens the navigation, and takes the next one when it is done
-        Queue<Map.Entry<String, String>> rest = new ConcurrentLinkedQueue<>(pages.stream().skip(PAGES_AT_ONCE)
-                .sorted(Comparator.comparingInt((Map.Entry<String, String> page) -> openings(page.getKey())).reversed()).toList());
-        List<String> problems = sideBySide(pages.stream().limit(PAGES_AT_ONCE)
-                .<Callable<List<String>>>map(page -> () -> openAll(windows, page, rest, browsers, look, opened, without))
-                .toList());
+        // the browsers take the pages from one queue, and what the navigation opens is opened by one of them alone
+        Queue<Map.Entry<String, String>> queue = new ConcurrentLinkedQueue<>(pages);
+        Set<String> navigation = ConcurrentHashMap.newKeySet();
+        List<String> problems = sideBySide(Stream.<Callable<List<String>>>generate(
+                () -> () -> openAll(windows, queue, navigation, browsers, look, opened, without)).limit(PAGES_AT_ONCE).toList());
 
         // a test that opens nothing would find nothing wrong
         assertThat(opened).as("what was opened; pages with nothing to open in their first window: %s", without)
@@ -1149,56 +1151,48 @@ class PagesInTheBrowserTest {
                 .as("opened %s; pages with nothing to open in their first window: %s", opened, without).isEmpty();
     }
 
-    /**
-     * The pages in {@code parts} lists of about the same number of parts to open: from the page with the most down, each goes to
-     * the list that has the least so far. The same pages give the same lists.
-     */
+    /** The pages in {@code parts} lists, each with every page that many places further on; the same pages give the same lists. */
     private static List<List<Map.Entry<String, String>>> spread(List<Map.Entry<String, String>> pages, int parts) {
-        List<List<Map.Entry<String, String>>> lists = Stream.<List<Map.Entry<String, String>>>generate(ArrayList::new)
-                .limit(parts).toList();
-        int[] load = new int[parts];
-        pages.stream().sorted(Comparator.comparingInt((Map.Entry<String, String> page) -> openings(page.getKey())).reversed())
-                .forEach(page -> {
-                    int least = IntStream.range(0, parts).reduce((a, b) -> load[b] < load[a] ? b : a).orElseThrow();
-                    lists.get(least).add(page);
-                    load[least] += openings(page.getKey());
-                });
-        return lists;
+        return IntStream.range(0, parts)
+                .mapToObj(part -> IntStream.iterate(part, i -> i < pages.size(), i -> i + parts).mapToObj(pages::get).toList())
+                .toList();
     }
-
-    /** About how many parts of the page open on a desktop; only the balance of the shards depends on it. */
-    private static int openings(String page) {
-        return OPENINGS.getOrDefault(page, 8);
-    }
-
-    private static final Map<String, Integer> OPENINGS = Map.of();
 
     /**
      * One page in one browser, the window in which its parts are pressed and the windows in which they are looked at, how they
      * are looked at, the parts of it that were already opened, and what is found.
      */
     private record Visit(DevToolsBrowser browser, Windows windows, int[] window, List<int[]> looked, String path,
-            BiConsumer<Visit, String> look, Set<String> seen, Map<String, Integer> opened, List<String> problems) {
+            BiConsumer<Visit, String> look, Set<String> seen, Set<String> navigation, Map<String, Integer> opened,
+            List<String> problems) {
+
+        /** Whether the part with the key is not opened yet; it counts as opened from now on. */
+        private boolean take(String key) {
+            return (key.startsWith("nav:") ? navigation : seen).add(key);
+        }
+
+        private boolean taken(String key) {
+            return (key.startsWith("nav:") ? navigation : seen).contains(key);
+        }
 
         private JsonNode evaluate(String script) {
             return browser.evaluate(script);
         }
     }
 
-    private List<String> openAll(Windows windows, Map.Entry<String, String> own, Queue<Map.Entry<String, String>> rest,
+    private List<String> openAll(Windows windows, Queue<Map.Entry<String, String>> queue, Set<String> navigation,
             Callable<DevToolsBrowser> browsers, BiConsumer<Visit, String> look, Map<String, Integer> opened, Queue<String> without)
             throws Exception {
         List<String> problems = new ArrayList<>();
-        Set<String> navigation = new HashSet<>();
         try (DevToolsBrowser browser = browsers.call()) {
             signIn(browser, windows.device());
             // the copy buttons are pressed like the others: the browser of a person copies when they are pressed
             browser.allowClipboard();
             int[] first = windows.sizes().getFirst();
             int[] last = windows.sizes().getLast();
-            for (Map.Entry<String, String> page = own; page != null; page = rest.poll()) {
-                Set<String> seen = new HashSet<>(navigation);
-                Visit visit = new Visit(browser, windows, first, windows.sizes(), page.getValue(), look, seen, opened, problems);
+            for (Map.Entry<String, String> page = queue.poll(); page != null; page = queue.poll()) {
+                Set<String> seen = new HashSet<>();
+                Visit visit = new Visit(browser, windows, first, windows.sizes(), page.getValue(), look, seen, navigation, opened, problems);
                 load(visit);
                 List<String> marks = new ArrayList<>(List.of(mark(visit)));
                 look.accept(visit, page.getValue() + " on a " + windows.device() + ", as it opens");
@@ -1206,10 +1200,9 @@ class PagesInTheBrowserTest {
                     without.add(page.getKey() + " on a " + windows.device());
                 }
                 // and what only the last window shows, such as the button of a menu that a wide one has beside the page
-                Visit narrow = new Visit(browser, windows, last, List.of(last), page.getValue(), look, seen, opened, problems);
+                Visit narrow = new Visit(browser, windows, last, List.of(last), page.getValue(), look, seen, navigation, opened, problems);
                 load(narrow);
                 search(narrow, List.of(), new ArrayList<>(List.of("")));
-                seen.stream().filter(key -> key.startsWith("nav:")).forEach(navigation::add);
                 watched(browser, page.getKey() + " with its parts open on a " + windows.device(), problems);
             }
         }
@@ -1227,7 +1220,7 @@ class PagesInTheBrowserTest {
         marks.set(pressed.size(), mark(visit));
         for (JsonNode opener : openers) {
             String key = opener.path("key").asString();
-            if (!visit.seen().add(key) || !returnTo(visit, pressed, marks)) {
+            if (!visit.take(key) || !returnTo(visit, pressed, marks)) {
                 continue;
             }
             List<String> next = Stream.concat(pressed.stream(), Stream.of(key)).toList();
@@ -1248,7 +1241,7 @@ class PagesInTheBrowserTest {
             JsonNode inside = visit.evaluate(STATE_SCRIPT);
             boolean more = false;
             for (JsonNode one : inside.path("keys")) {
-                more |= !visit.seen().contains(one.asString());
+                more |= !visit.taken(one.asString());
             }
             visit.look().accept(visit, where);
             if (more) {
@@ -1625,7 +1618,7 @@ class PagesInTheBrowserTest {
             signIn(browser, Device.DESKTOP);
             Windows windows = DEVICES.getLast();
             Visit visit = new Visit(browser, windows, windows.sizes().getFirst(), List.of(), "/projects", (one, where) -> {
-            }, new HashSet<>(), new ConcurrentHashMap<>(), new ArrayList<>());
+            }, new HashSet<>(), new HashSet<>(), new ConcurrentHashMap<>(), new ArrayList<>());
             load(visit);
             String dialog = null;
             for (JsonNode opener : visit.evaluate(OPENERS_SCRIPT)) {
