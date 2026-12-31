@@ -140,3 +140,21 @@ test(
     expect(within(tests).getByRole("link", { name: "2.0.1" }).classList.contains("underline")).toBe(true);
   }),
 );
+
+test(
+  "the word of a copy in a cell of a list is not cut by its cell",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1752", async () => {
+    const passkey = { credentialId: "a", label: "laptop", fingerprint: "1323 FD7C 68ED B367", registeredAt: "2026-12-01T00:00:00Z" };
+    const { user } = await openPage("passkeys", { props: { passkeys: [passkey] } });
+    const [copy] = within(screen.getByRole("table")).getAllByRole("button", { name: new RegExp(`^${t("common.copy")}: `) });
+    const cell = copy!.closest("td")!;
+    // the cell cuts what is too long for it, except while the word stands
+    expect(cell.classList.contains("overflow-hidden")).toBe(true);
+    expect(cell.matches(":has(output:not(:empty))")).toBe(false);
+
+    await user.click(copy!);
+
+    await waitFor(() => expect(cell.matches(":has(output:not(:empty))")).toBe(true));
+    expect(cell.classList.contains("has-[output:not(:empty)]:overflow-visible")).toBe(true);
+  }),
+);

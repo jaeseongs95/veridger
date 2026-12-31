@@ -232,6 +232,8 @@ function Table<T>(props: TableProps<T>) {
     !pinned && "last:pr-4",
     tall ? "h-12" : "h-10",
     "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2",
+    // the word that floats above a copied value stands outside of its cell for a moment
+    "has-[output:not(:empty)]:overflow-visible",
     // a chosen width holds: what cuts itself or keeps a width of its own follows the cell instead, and nothing is cut unsaid
     fixed && "[&_.truncate]:max-w-full [&_.w-max]:w-auto [&_.w-max]:max-w-full");
   return (
