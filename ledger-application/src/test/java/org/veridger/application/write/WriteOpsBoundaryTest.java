@@ -154,7 +154,7 @@ class WriteOpsBoundaryTest {
         };
         when(store.open(any())).thenReturn(failingStream);
         TestIngestRepository.Chunk chunk = new TestIngestRepository.Chunk(0, "key-1", "kid-1", 10L, "a".repeat(64));
-        TestIngestRepository.Ingest ingest = new TestIngestRepository.Ingest(
+        TestIngestRepository.Ingest ingest = TestIngestRepository.Ingest.of(
                 "ing-1", "P1", "m-1", "run-1", "a".repeat(64), 10L, TestIngestFormat.JUNIT_XML, "1",
                 TestIngestState.STAGED, null, null, AUTHOR.value(), T0, T0.plusSeconds(60));
 
@@ -227,7 +227,7 @@ class WriteOpsBoundaryTest {
                 mock(HistoryWriter.class), FIXED_CLOCK, historyRows, mock(AttachmentLinks.class), mock(LedgerJson.class),
                 mock(VerificationRepository.class), mock(AdrRepository.class), mock(CaseDemands.class),
                 mock(WorkParticipants.class)));
-        var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason"));
+        var resolution = correctOp.resolve(CorrectCommand.of("op-c", 99L, "attempted correction reason"));
         assertThat(resolution.failure()).satisfies(refusal("history_id", ValidationReason.CANNOT_BE_SAVED, HistoryEntity.RULE.token()));
         assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));
 
@@ -239,7 +239,7 @@ class WriteOpsBoundaryTest {
         LinkOperation linkOp = TestBeans.assemble(LinkOperation.class, List.of(gate, mock(ReceiptService.class), rows,
                 mock(HistoryWriter.class), FIXED_CLOCK, codes, workRules, ackGate, mock(TestCaseRepository.class),
                 mock(ItemLinks.class), mock(TestCaseLinks.class)));
-        WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
+        WriteContext ctx = WriteContext.of(GateSession.of(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
                 new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(),
                         Set.of(new Target(P1, Scope.ISSUE_UPDATE)), Map.of()));
@@ -287,7 +287,7 @@ class WriteOpsBoundaryTest {
 
         // 2. Mixed items (blank ruleId + active ruleId) when project head rev == 0 -> WORK_RULE_NOT_APPLICABLE
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
-        WriteContext ctxRev0 = new WriteContext(new GateSession(AUTHOR, Channel.REVIEWER),
+        WriteContext ctxRev0 = WriteContext.of(GateSession.of(AUTHOR, Channel.REVIEWER),
                 new Reason("verified boundary check"), new OperationKey("op-v2"));
         RecordVerificationCommand mixedInapplicable = new RecordVerificationCommand(
                 "op-v2", "P1", List.of(new RecordVerificationCommand.TargetInput("issue", issueId.value())),
@@ -308,7 +308,7 @@ class WriteOpsBoundaryTest {
                         org.veridger.domain.workrule.WorkRuleRole.ALL, "SECURITY", null, null, null, 1,
                         List.of(org.veridger.domain.workrule.WorkRulePhase.BEFORE_COMPLETE), "Rule", "Body",
                         AUTHOR.value(), T0)));
-        WriteContext ctxRev2 = new WriteContext(new GateSession(AUTHOR, Channel.REVIEWER),
+        WriteContext ctxRev2 = WriteContext.of(GateSession.of(AUTHOR, Channel.REVIEWER),
                 new Reason("verified with active rule"), new OperationKey("op-v3"));
         WriteResult.RecordVerificationResult recorded = op.prepare(mixedInapplicable).execute().apply(ctxRev2);
         assertThat(recorded.result()).isEqualTo("PASS");

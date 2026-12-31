@@ -364,8 +364,8 @@ class ProjectAttributesBoundaryTest {
         when(cases.milestoneLinksAmong("P1", "M1", List.of(c1.id(), c2.id()))).thenReturn(Map.of(
                 c1.id(), new TestCaseRepository.MilestoneLink("P1", c1.id(), "M1", true, 0L, "author", NOW),
                 c2.id(), new TestCaseRepository.MilestoneLink("P1", c2.id(), "M1", false, 0L, "author", NOW)));
-        when(cases.cases(Set.of(c1.id(), c2.id())))
-                .thenReturn(TestCases.byId(c1, TestCases.of(c2.id(), "P1", TestCaseState.RETIRED)));
+        when(cases.states("P1", Set.of(c1.id(), c2.id())))
+                .thenReturn(Map.of(c1.id(), TestCaseState.ACTIVE, c2.id(), TestCaseState.RETIRED));
         assertThat(standings.ofScope("P1", "M1", List.of(c1.id(), c2.id()), null)).isEmpty();
 
         // refreshSummary updates eager test_ms_summary even when there are no enabled cases

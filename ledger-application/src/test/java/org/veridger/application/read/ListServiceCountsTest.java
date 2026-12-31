@@ -70,13 +70,13 @@ class ListServiceCountsTest {
                 .thenReturn(new KeysetPage<>(List.of(row), false));
         when(specs.count(eq(P1), any(), eq(DateQuery.NONE), isNull())).thenReturn(7L);
 
-        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, 1, null), DateRange.NONE, true)
+        assertThat(service.specs(SpecsQuery.of("p1", null, null, null, null, null, 1, null), DateRange.NONE, true)
                 .matchingCount()).isEqualTo(1L);
         verify(specs, never()).count(any(), any(), any(), any());
-        Page<ListService.SpecItem> first = service.specs(new SpecsQuery("p1", null, null, null, null, null, 1, null),
+        Page<ListService.SpecItem> first = service.specs(SpecsQuery.of("p1", null, null, null, null, null, 1, null),
                 DateRange.NONE, true);
         assertThat(first.matchingCount()).isEqualTo(7L);
-        assertThat(service.specs(new SpecsQuery("p1", null, null, null, null, null, 1, first.nextCursor()), DateRange.NONE,
+        assertThat(service.specs(SpecsQuery.of("p1", null, null, null, null, null, 1, first.nextCursor()), DateRange.NONE,
                 true).matchingCount()).isEqualTo(7L);
         verify(specs, times(2)).count(eq(P1), any(), eq(DateQuery.NONE), isNull());
     }
@@ -94,10 +94,10 @@ class ListServiceCountsTest {
                 .thenReturn(new KeysetPage<>(List.of(row), false));
         when(tasks.count(eq(P1), any(), eq(DateQuery.NONE), isNull())).thenReturn(4L);
 
-        Page<ListService.TaskItem> first = service.tasks(new TasksQuery("p1", null, null, null, 1, null), DateRange.NONE,
+        Page<ListService.TaskItem> first = service.tasks(TasksQuery.of("p1", null, null, null, 1, null), DateRange.NONE,
                 true);
         assertThat(first.matchingCount()).isEqualTo(4L);
-        assertThat(service.tasks(new TasksQuery("p1", null, null, null, 1, first.nextCursor()), DateRange.NONE, true)
+        assertThat(service.tasks(TasksQuery.of("p1", null, null, null, 1, first.nextCursor()), DateRange.NONE, true)
                 .matchingCount()).isEqualTo(4L);
         verify(tasks, times(2)).count(eq(P1), any(), eq(DateQuery.NONE), isNull());
     }
@@ -106,13 +106,13 @@ class ListServiceCountsTest {
     @Test
     @DisplayName("FUP-25: a blank project is refused as required; the issue query without a task is the one with no task")
     void fup25_blankProjectAndShortIssueQuery() {
-        assertThatThrownBy(() -> service.tasks(new TasksQuery(" ", null, null, null, 1, null)))
+        assertThatThrownBy(() -> service.tasks(TasksQuery.of(" ", null, null, null, 1, null)))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo("project");
                     assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
                 });
-        assertThat(new IssuesQuery("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, "NEWEST_FIRST", 5, "c"))
-                .isEqualTo(new IssuesQuery("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, null, "NEWEST_FIRST", 5,
+        assertThat(IssuesQuery.of("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, "NEWEST_FIRST", 5, "c"))
+                .isEqualTo(IssuesQuery.of("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, null, "NEWEST_FIRST", 5,
                         "c"));
     }
 
@@ -127,17 +127,17 @@ class ListServiceCountsTest {
         when(specs.page(eq(P1), any(), any(), any(), isNull(), isNull())).thenReturn(noSpecs);
         when(tasks.page(eq(P1), any(), any(), any(), isNull(), isNull())).thenReturn(noTasks);
 
-        service.issues(new IssuesQuery("p1", " ", " ", " ", " ", " ", " ", " ", " ", " ", 1, null));
-        service.specs(new SpecsQuery("p1", " ", " ", " ", " ", " ", 1, null));
-        service.tasks(new TasksQuery("p1", " ", " ", " ", 1, null));
+        service.issues(IssuesQuery.of("p1", " ", " ", " ", " ", " ", " ", " ", " ", " ", 1, null));
+        service.specs(SpecsQuery.of("p1", " ", " ", " ", " ", " ", 1, null));
+        service.tasks(TasksQuery.of("p1", " ", " ", " ", 1, null));
 
-        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(),
+        verify(issues).page(eq(P1), eq(IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null, List.of(),
                 List.of(), null)), any(),
                 eq(IssueQueryRepository.Order.NEWEST_FIRST), eq(DateQuery.NONE), isNull(), isNull());
-        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of())), any(),
+        verify(specs).page(eq(P1), eq(SpecQueryRepository.Filter.of(List.of(), null, List.of(), List.of(), List.of())), any(),
                 eq(DateQuery.NONE),
                 isNull(), isNull());
-        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(List.of(), List.of(), List.of())), any(),
+        verify(tasks).page(eq(P1), eq(TaskQueryRepository.Filter.of(List.of(), List.of(), List.of())), any(),
                 eq(DateQuery.NONE), isNull(),
                 isNull());
     }

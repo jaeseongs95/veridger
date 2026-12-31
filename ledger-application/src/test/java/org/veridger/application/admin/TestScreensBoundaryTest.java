@@ -126,11 +126,11 @@ class TestScreensBoundaryTest {
     }
 
     private static ProjectView enabledProject() {
-        return new ProjectView("P1", "ACME", "Acme", "Acme", true, 1L, true, Map.of(), true, true);
+        return ProjectView.of("P1", "ACME", "Acme", "Acme", true, 1L, true, Map.of(), true, true);
     }
 
     private static ProjectView disabledProject() {
-        return new ProjectView("P_DIS", "DIS", "Dis", "Dis", true, 1L, true, Map.of(), false, false);
+        return ProjectView.of("P_DIS", "DIS", "Dis", "Dis", true, 1L, true, Map.of(), false, false);
     }
 
     /** The catalog of the project that the screen chooses with the filters that are given, ten cases a page. */
@@ -333,7 +333,7 @@ class TestScreensBoundaryTest {
                 "author", NOW, NOW, 1L);
         when(h.runs.runPage("P1", "M_X", List.of(TestRunState.FAILED_IMPORT), List.of(TestRunSource.CI), Long.MAX_VALUE, 2))
                 .thenReturn(List.of(failRun, okRun));
-        TestIngestRepository.Ingest errIngest = new TestIngestRepository.Ingest("ing-1", "P1", "M_X", "ACME-TR-0001",
+        TestIngestRepository.Ingest errIngest = TestIngestRepository.Ingest.of("ing-1", "P1", "M_X", "ACME-TR-0001",
                 "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 3L, "BAD_XML", "ci:1", NOW, NOW);
         when(h.ingests.latestOfRuns("P1", List.of("ACME-TR-0001"))).thenReturn(Map.of("ACME-TR-0001", errIngest));
         var runsView = h.runScreens.milestoneRuns(new RunListRequest("P1", "M_X", List.of("FAILED_IMPORT"), List.of("CI"), 1, null));
@@ -414,7 +414,7 @@ class TestScreensBoundaryTest {
         // runDetail() with blank outcome/q, present ingest (no errorText and with errorText), empty results & populated catalog case.
         when(h.runs.run("ACME-TR-0010")).thenReturn(Optional.of(ciOkRun));
         when(h.milestoneRepo.names(List.of("M1"))).thenReturn(Map.of("M1", "1.0"));
-        when(h.ingests.ofRun("P1", "ACME-TR-0010")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-ok", "P1", "M1",
+        when(h.ingests.ofRun("P1", "ACME-TR-0010")).thenReturn(Optional.of(TestIngestRepository.Ingest.of("ing-ok", "P1", "M1",
                 "ACME-TR-0010", "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.PARSED, null, null,
                 "ci:1", NOW, NOW)));
         when(h.runs.shardsOf("ACME-TR-0010")).thenReturn(List.of());
@@ -422,7 +422,7 @@ class TestScreensBoundaryTest {
         PageModel emptyRd = h.runScreens.runDetail(new RunDetailRequest("ACME-TR-0010", false, List.of("   "), "   ", 10, null));
         assertThat(((RunItemView) Objects.requireNonNull(emptyRd.attributes().get("run"))).ingestError()).isNull();
 
-        when(h.ingests.ofRun("P1", "ACME-TR-0010")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-warn", "P1", "M1",
+        when(h.ingests.ofRun("P1", "ACME-TR-0010")).thenReturn(Optional.of(TestIngestRepository.Ingest.of("ing-warn", "P1", "M1",
                 "ACME-TR-0010", "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 1L, "warn",
                 "ci:1", NOW, NOW)));
         when(h.runs.resultPage("ACME-TR-0010", "", false, null, null, 11)).thenReturn(List.of(

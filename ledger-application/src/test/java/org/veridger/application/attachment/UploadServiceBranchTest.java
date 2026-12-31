@@ -114,10 +114,10 @@ class UploadServiceBranchTest {
         service = TestBeans.assemble(UploadService.class, List.of(gate, uploads, attachments, files, storages, history,
                 JsonMapper.builder().build(), properties, new SecureRandom(), clock));
 
-        when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
-        when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
-        when(gate.openWithAnyWriteGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
-        when(gate.openWithAnyWriteGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
+        when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OWNER, Channel.AUTHOR));
+        when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OTHER, Channel.AUTHOR));
+        when(gate.openWithAnyWriteGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OWNER, Channel.AUTHOR));
+        when(gate.openWithAnyWriteGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OTHER, Channel.AUTHOR));
         when(uploads.manifestLimitKiB()).thenReturn(64);
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(0L, 0L));
     }

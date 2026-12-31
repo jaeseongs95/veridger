@@ -44,8 +44,4 @@ public final class HostKeyException extends RuntimeException {
         super(reason.name(), cause);
         this.reason = reason;
     }
-
-    public HostKeyException(Reason reason) {
-        this(reason, null);
-    }
 }

@@ -496,7 +496,7 @@ class TimeZoneTest {
                     VerificationVerdict.PASS,
                     "read it", null, I.plusSeconds(25), I.plusSeconds(26), Seed.ALICE.value()),
                     List.of(new VerificationRepository.Target(DeliverableTarget.ISSUE, issue.id().value())),
-                    List.of(new VerificationRepository.Item(1, "what", null, null, null, CheckOutcome.PASS)), List.of());
+                    List.of(VerificationRepository.Item.of(1, "what", null, null, null, CheckOutcome.PASS)), List.of());
             verifications.insertRetraction(new VerificationRepository.Retraction(verification, historyId,
                     "a reason of enough length", Seed.ALICE.value(), I.plusSeconds(27)));
             verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(),

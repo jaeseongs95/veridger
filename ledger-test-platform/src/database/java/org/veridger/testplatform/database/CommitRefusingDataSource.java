@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.servertool.support;
+package org.veridger.testplatform.database;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;

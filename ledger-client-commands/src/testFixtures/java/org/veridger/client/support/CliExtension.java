@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -25,6 +26,9 @@ import org.veridger.commandline.testing.ProgramStart;
  * more than most commands.
  */
 public final class CliExtension implements ParameterResolver {
+
+    private static final Pattern OF_THE_PRODUCT = Pattern.compile("(LEDGER|VERIDGER|SPRING|LOGGING|ACTIONS|GITHUB)_.*|DEBUG|TRACE",
+            Pattern.CASE_INSENSITIVE);
 
     /** The variables of a caller are those of the test JVM and the ones that the test adds. */
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -69,6 +73,8 @@ public final class CliExtension implements ParameterResolver {
 
         public ClientProgram open(Path secretsDirectory) {
             Map<String, String> all = new HashMap<>(System.getenv());
+            // the variables the program reads come from the test alone, not from the machine that runs it
+            all.keySet().removeIf(name -> OF_THE_PRODUCT.matcher(name).matches());
             all.putAll(variables);
             return new ClientProgram(new ClientProgram.Caller(folder, all,
                     Map.of("ledger.secrets.directory", secretsDirectory.toString()), input), setup);

@@ -37,7 +37,7 @@ import org.veridger.testing.TestOwners;
 class CommonCodeSeedAndRaceTest {
 
     private static CodeCommand command(String code, String ko, String en, int order) {
-        return new CodeCommand("RELATION_KIND", code, ko, en, null, null, order, null);
+        return CodeCommand.of("RELATION_KIND", code, ko, en, null, null, order, null);
     }
 
     private static long codeRows(Scenario s, String code) {

@@ -170,9 +170,7 @@ export function Keys() {
                   facts: [
                     <Time key="at" at={request.requestedAt} full />,
                     request.note && (
-                      <span key="note" className="break-all">
-                        {request.note}
-                      </span>
+                      <span key="note">{request.note}</span>
                     ),
                   ],
                 })}

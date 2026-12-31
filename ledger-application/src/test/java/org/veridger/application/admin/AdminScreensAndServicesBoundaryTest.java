@@ -2,6 +2,8 @@
 
 package org.veridger.application.admin;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -127,9 +129,9 @@ class AdminScreensAndServicesBoundaryTest {
         when(milestones.list("P1", true)).thenReturn(List.of());
         when(attachmentPanels.downloadableFilesByAttachment(any())).thenReturn(Map.of());
         when(verifications.forTarget(eq(HistoryEntity.TASK), eq("P1-T-1"), eq("P1"), anyInt()))
-                .thenReturn(new VerificationReadService.ForTarget(false, true, "NONE", null, List.of(), 0L, List.of()));
+                .thenReturn(VerificationReadService.ForTarget.of(false, true, "NONE", null, List.of(), 0L, List.of()));
         when(transitions.choices(eq("task"), eq("P1-T-1"), eq("ACTIVE"), eq(1L), eq(false)))
-                .thenReturn(new ItemStatusService.Choices("task", "P1-T-1", "ACTIVE", 1L, List.of("COMPLETED"), null));
+                .thenReturn(ItemStatusService.Choices.of("task", "P1-T-1", "ACTIVE", 1L, List.of("COMPLETED"), null));
         when(transitions.rulesCheckStatus("task", "P1-T-1"))
                 .thenReturn(new RuleCheckStatus(true, 1L, List.of(new MissingRule("R-1", 1L, "Check"))));
         when(testCompletionWaivers.ofTarget(any(), any())).thenReturn(List.of());
@@ -304,8 +306,8 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(choiceFor(screens, "   ").selected()).isNull();
 
         when(choices.projects()).thenReturn(List.of(
-                new ProjectView("P1", "P1", "One", "One", true, 1L, false, Map.of(), true, true),
-                new ProjectView("P2", "P2", "Two", "Two", true, 1L, false, Map.of(), false, false)));
+                ProjectView.of("P1", "P1", "One", "One", true, 1L, false, Map.of(), true, true),
+                ProjectView.of("P2", "P2", "Two", "Two", true, 1L, false, Map.of(), false, false)));
         assertThat(choiceFor(screens, null).selected()).isEqualTo("P1");
         assertThat(Objects.requireNonNull(choiceFor(screens, "P2").selectedProject()).id()).isEqualTo("P2");
         assertThat(choiceFor(screens, "MISSING").selectedProject()).isNull();
@@ -331,7 +333,7 @@ class AdminScreensAndServicesBoundaryTest {
         when(choices.projectName("P1")).thenReturn("Project 1");
         when(milestones.listing(eq("P1"), any())).thenReturn(new MilestoneService.Listing(
                 List.of(new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L)),
-                List.of(new MilestoneService.Readiness("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
+                List.of(MilestoneService.Readiness.of("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
                         MilestoneReadinessState.BLOCKED, 1L))));
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
@@ -374,7 +376,7 @@ class AdminScreensAndServicesBoundaryTest {
     @DisplayName("ItemStatusService, ProjectService, and CommonCodeService cover remaining convenience and branch paths")
     void itemStatusProjectAndCommonCodeServiceBoundaries() {
         // ItemStatusService
-        ItemStatusService.Choices c8 = new ItemStatusService.Choices(
+        ItemStatusService.Choices c8 = ItemStatusService.Choices.of(
                 "issue", "P1-I-1", "OPEN", 1L, List.of("RESOLVED"), null, "RESOLVED", "NONE");
         assertThat(c8.testsBlocked()).isFalse();
         assertThat(c8.withTests(null, true, 1, 2, "m-1")).isSameAs(c8);
@@ -390,7 +392,7 @@ class AdminScreensAndServicesBoundaryTest {
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
         verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
         MissingRule passed = new MissingRule("P1-R-0001", 1L, "Check tests");
-        TransitionResult moved = new TransitionResult(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
+        TransitionResult moved = TransitionResult.of(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
                 "user:owner", "owner", null);
         when(consoleTransitions.change(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
                 .thenReturn(new ConsoleTransitionService.Moved(moved, List.of(passed)));

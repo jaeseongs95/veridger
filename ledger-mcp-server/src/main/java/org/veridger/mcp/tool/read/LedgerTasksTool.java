@@ -37,7 +37,7 @@ public class LedgerTasksTool implements ToolAdapter {
             @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return ReadOutputs.page(reads.tasks(_hostAttestation, new ListService.TasksQuery(project, state, owner,
+        return ReadOutputs.page(reads.tasks(_hostAttestation, ListService.TasksQuery.of(project, state, owner,
                 attention, max_rows, cursor, milestone, milestone_id)), ReadOutputs::taskRow);
     }
 }

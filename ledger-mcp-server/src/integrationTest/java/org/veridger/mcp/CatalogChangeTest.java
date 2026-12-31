@@ -153,10 +153,16 @@ class CatalogChangeTest {
         List<String> active = issueSaveField(session, "category").allowed();
         atOnce.executeWithoutResult(_ -> active.forEach(
                 code -> codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
-        List<Tool> announced = session.awaitListChange();
-        SchemaView category = issueSaveField(session, "category");
-        atOnce.executeWithoutResult(_ -> active.forEach(
-                code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        List<Tool> announced;
+        SchemaView category;
+        try {
+            announced = session.awaitListChange();
+            category = issueSaveField(session, "category");
+        } finally {
+            // the server is shared: the other tests need the categories whatever happened here
+            atOnce.executeWithoutResult(_ -> active.forEach(
+                    code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        }
         session.awaitListChange();
 
         assertThat(active).contains("ARC");

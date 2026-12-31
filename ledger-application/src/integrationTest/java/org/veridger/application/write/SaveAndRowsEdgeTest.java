@@ -143,7 +143,7 @@ class SaveAndRowsEdgeTest {
 
         // Negative expected_version -> MUST_NOT_BE_NEGATIVE
         LedgerException negVersion = Expect.failure(() -> saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, -1L, Fields.of(s.issueFields("neg")), Scenario.REASON)),
+                SaveCommand.of(Scenario.uuid(), "issue", null, -1L, Fields.of(s.issueFields("neg")), Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(negVersion).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_NEGATIVE);
 
@@ -158,29 +158,29 @@ class SaveAndRowsEdgeTest {
                 ValidationReason.REQUIRED);
 
         // Create with nonexistent milestone -> NOT_FOUND
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("missing-ver")), Scenario.REASON, "v9.9.9")), LookupCode.NOT_FOUND);
 
         // Add real milestone and test both Channel.AUTHOR and Channel.ADMIN (via createForMilestone)
         milestoneService.add(s.projectId(), "v1.0.0", "Initial release");
 
-        SaveResult authorCreated = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        SaveResult authorCreated = saves.save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("author-versioned")), Scenario.REASON, "v1.0.0"));
         assertThat(s.changes(authorCreated.historyId()).entries())
                 .containsEntry("milestone", new Change(null, "v1.0.0"));
 
-        SaveResult adminCreated = saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "spec",
+        SaveResult adminCreated = saves.createForMilestone(TestOwners.OWNER, SaveCommand.of(Scenario.uuid(), "spec",
                 null, 0L, Fields.of(s.specFields("admin-versioned")), Scenario.REASON, "v1.0.0"), "v1.0.0");
         assertThat(s.changes(adminCreated.historyId()).entries())
                 .containsEntry("milestone", new Change(null, "v1.0.0"));
 
         // milestone on edit is refused on both SaveService.save and SaveService.createForMilestone
         LedgerException editWithVer = Expect.failure(() -> saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", authorCreated.id(), 1L, Fields.of("title", "new"),
+                SaveCommand.of(Scenario.uuid(), "issue", authorCreated.id(), 1L, Fields.of("title", "new"),
                         Scenario.REASON, "v1.0.0")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(editWithVer).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        Expect.refused(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
+        Expect.refused(() -> saves.createForMilestone(TestOwners.OWNER, SaveCommand.of(Scenario.uuid(), "issue",
                 authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"), "milestone",
                 ValidationReason.EXISTS_ONLY_FOR, "create");
     }

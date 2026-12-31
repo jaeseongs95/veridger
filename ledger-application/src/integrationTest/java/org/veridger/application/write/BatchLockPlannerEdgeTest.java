@@ -76,7 +76,7 @@ class BatchLockPlannerEdgeTest {
         doReturn(false).when(rows).pinSpecInProject(any(), any());
         doAnswer(_ -> realRows.spec(readAs)).when(rows).spec(movedId);
         BatchBuffer buffer = s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(author, List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L))));
+                BatchOpInput.Save.of("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L))));
         assertThat(buffer.hasPinnedSpec(movedId)).isFalse();
         assertThat(buffer.hasPinnedProject(ProjectId.of(targetProject))).isTrue();
     }
@@ -92,8 +92,8 @@ class BatchLockPlannerEdgeTest {
         doReturn(Optional.empty()).when(rows).tryPinTask(any());
 
         BatchBuffer buffer = s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
-                new BatchOpInput.Transition("spec", spec.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Transition("task", task.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null, null))));
+                BatchOpInput.Transition.of("spec", spec.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                BatchOpInput.Transition.of("task", task.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null, null))));
 
         assertThat(buffer.hasPinnedSpec(SpecId.of(spec.id()))).isFalse();
         assertThat(buffer.hasPinnedTask(TaskId.of(task.id()))).isFalse();
@@ -112,37 +112,37 @@ class BatchLockPlannerEdgeTest {
 
         List<BatchOpInput> ops = List.of(
                 // Save creates with null/blank fields, unknown/invalid project, explicit issue ID, blank ID
-                new BatchOpInput.Save("unknown", null, Scenario.REASON, null, 0L),
-                new BatchOpInput.Save("issue", null, Scenario.REASON, null, null),
-                new BatchOpInput.Save("issue", Fields.of("project_id", ""), Scenario.REASON, "", 0L),
-                new BatchOpInput.Save("issue", Fields.of("project_id", "bad project!"), Scenario.REASON, null, 0L),
-                new BatchOpInput.Save("issue", Fields.of("project_id", "nonexistent"), Scenario.REASON, null, 0L),
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("explicit-issue")), Scenario.REASON,
+                BatchOpInput.Save.of("unknown", null, Scenario.REASON, null, 0L),
+                BatchOpInput.Save.of("issue", null, Scenario.REASON, null, null),
+                BatchOpInput.Save.of("issue", Fields.of("project_id", ""), Scenario.REASON, "", 0L),
+                BatchOpInput.Save.of("issue", Fields.of("project_id", "bad project!"), Scenario.REASON, null, 0L),
+                BatchOpInput.Save.of("issue", Fields.of("project_id", "nonexistent"), Scenario.REASON, null, 0L),
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("explicit-issue")), Scenario.REASON,
                         s.issueId(77), 0L),
-                new BatchOpInput.Save("spec", Fields.of(s.specFields("no-id-spec")), Scenario.REASON, "  ", 0L),
+                BatchOpInput.Save.of("spec", Fields.of(s.specFields("no-id-spec")), Scenario.REASON, "  ", 0L),
                 // Save edits with null/blank id, null fields, plain spec edit (not hierarchy), issue project mention
-                new BatchOpInput.Save("issue", Fields.of("title", "x"), Scenario.REASON, null, 1L),
-                new BatchOpInput.Save("issue", Fields.of("title", "x"), Scenario.REASON, "  ", 1L),
-                new BatchOpInput.Save("spec", null, Scenario.REASON, spec.id(), 1L),
-                new BatchOpInput.Save("spec", Fields.of("title", "plain"), Scenario.REASON, spec.id(), 1L),
-                new BatchOpInput.Save("issue", Fields.of("project_id", s.projectId()), Scenario.REASON, issue.id(), 1L),
+                BatchOpInput.Save.of("issue", Fields.of("title", "x"), Scenario.REASON, null, 1L),
+                BatchOpInput.Save.of("issue", Fields.of("title", "x"), Scenario.REASON, "  ", 1L),
+                BatchOpInput.Save.of("spec", null, Scenario.REASON, spec.id(), 1L),
+                BatchOpInput.Save.of("spec", Fields.of("title", "plain"), Scenario.REASON, spec.id(), 1L),
+                BatchOpInput.Save.of("issue", Fields.of("project_id", s.projectId()), Scenario.REASON, issue.id(), 1L),
                 // Transition defensive cases: unknown entity, blank ids, non-MERGED, invalid to, blank mergedInto
-                new BatchOpInput.Transition("unknown", "x", 1L, "OPEN", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Transition("issue", "  ", 1L, "MERGED", Scenario.REASON, null, null, "  ", null),
-                new BatchOpInput.Transition("issue", s.issueId(88), 1L, "MERGED", Scenario.REASON, null, null,
+                BatchOpInput.Transition.of("unknown", "x", 1L, "OPEN", Scenario.REASON, null, null, null, null),
+                BatchOpInput.Transition.of("issue", "  ", 1L, "MERGED", Scenario.REASON, null, null, "  ", null),
+                BatchOpInput.Transition.of("issue", s.issueId(88), 1L, "MERGED", Scenario.REASON, null, null,
                         s.issueId(89), null),
-                new BatchOpInput.Transition("issue", issue.id(), 1L, "NOT_A_STATE", Scenario.REASON, null, null,
+                BatchOpInput.Transition.of("issue", issue.id(), 1L, "NOT_A_STATE", Scenario.REASON, null, null,
                         null, null),
-                new BatchOpInput.Transition("spec", s.specId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Transition("task", s.taskId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                BatchOpInput.Transition.of("spec", s.specId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                BatchOpInput.Transition.of("task", s.taskId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
                 // Deliverable defensive cases
-                new BatchOpInput.RecordDeliverable("unknown", "x", "code_change", Scenario.ref('a'), Scenario.REASON,
+                BatchOpInput.RecordDeliverable.of("unknown", "x", "code_change", Scenario.ref('a'), Scenario.REASON,
                         null, "s", null, null, null, null, null),
-                new BatchOpInput.RecordDeliverable("issue", " ", "code_change", Scenario.ref('a'), Scenario.REASON,
+                BatchOpInput.RecordDeliverable.of("issue", " ", "code_change", Scenario.ref('a'), Scenario.REASON,
                         null, "s", null, null, null, null, null),
-                new BatchOpInput.RecordDeliverable("spec", s.specId(91), "code_change", Scenario.ref('a'),
+                BatchOpInput.RecordDeliverable.of("spec", s.specId(91), "code_change", Scenario.ref('a'),
                         Scenario.REASON, null, "s", null, null, null, null, null),
-                new BatchOpInput.RecordDeliverable("task", s.taskId(91), "code_change", Scenario.ref('a'),
+                BatchOpInput.RecordDeliverable.of("task", s.taskId(91), "code_change", Scenario.ref('a'),
                         Scenario.REASON, null, "s", null, null, null, null, null),
                 // RecordCase with blank/unknown issue
                 new BatchOpInput.RecordCase("   ", "obs", Scenario.REASON, null, null, null, null),
@@ -162,7 +162,7 @@ class BatchLockPlannerEdgeTest {
                 // Correct with an unknown history id
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
                 // Milestone with an invalid projectId
-                new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null),
+                BatchOpInput.Milestone.of("bad project!", "1.0", Scenario.REASON, true, null, null, null),
                 // v17 test_case_milestone link, TestCaseSave, and TestScope defensive cases
                 new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
                 new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
@@ -337,7 +337,7 @@ class BatchLockPlannerEdgeTest {
         String m3 = msList.stream().filter(m -> "3.0".equals(m.name())).findFirst().orElseThrow().id();
 
         // Create a task assigned only to milestone "3.0" (so milestone-omitted test_scope must resolve m3!)
-        SaveResult scopedTask = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(),
+        SaveResult scopedTask = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(),
                 "task", null, 0L, Fields.of(s.taskFields("omitted-ms-task")), Scenario.REASON, "3.0"));
         // Create a case linked to m2
         var createdCase = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
@@ -391,7 +391,7 @@ class BatchLockPlannerEdgeTest {
 
         BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
-        BatchOpInput.Milestone milestoneOp = new BatchOpInput.Milestone(s.projectId(), "2.0.0",
+        BatchOpInput.Milestone milestoneOp = BatchOpInput.Milestone.of(s.projectId(), "2.0.0",
                 Scenario.REASON, true, "Release 2.0",
                 new BatchOpInput.MilestoneItems(List.of(issue.id(), p2Issue.id()), List.of(spec.id()),
                         List.of(task.id(), sharedIdTask.id())),
@@ -409,7 +409,7 @@ class BatchLockPlannerEdgeTest {
 
         // Execute end-to-end batch with Milestone linking all 3 linkable entity kinds
         BatchResult batchResult = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "2.0.0", Scenario.REASON, true, "Release 2.0",
+                BatchOpInput.Milestone.of(s.projectId(), "2.0.0", Scenario.REASON, true, "Release 2.0",
                         new BatchOpInput.MilestoneItems(List.of(issue.id()), List.of(spec.id()), List.of(task.id())),
                         null)));
         assertThat(batchResult.results().getFirst()).isInstanceOfSatisfying(MilestoneResult.class, r -> {
@@ -434,8 +434,8 @@ class BatchLockPlannerEdgeTest {
                 s.create("task", s.code() + ":FREE-BM-TASK", s.taskFields("movable-task")));
 
         BatchResult moved = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, freeSpec.id(), 1L),
-                new BatchOpInput.Save("task", Fields.of("project_id", p2), Scenario.REASON, freeTask.id(), 1L),
+                BatchOpInput.Save.of("spec", Fields.of("project_id", p2), Scenario.REASON, freeSpec.id(), 1L),
+                BatchOpInput.Save.of("task", Fields.of("project_id", p2), Scenario.REASON, freeTask.id(), 1L),
                 new BatchOpInput.Link("spec_task", freeSpec.id(), freeTask.id(), Scenario.REASON, false)));
 
         assertThat(moved.count()).isEqualTo(3);
@@ -449,7 +449,7 @@ class BatchLockPlannerEdgeTest {
     void renameWithUnicodeWhiteSpaceRenamesTheMilestone(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
         s.ensureMilestone("M-WS");
-        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("of the milestone")), Scenario.REASON, "M-WS")).id();
         var repository = s.bean(org.veridger.database.repository.MilestoneRepository.class);
         String milestoneId = repository.find(s.projectId(), "M-WS").orElseThrow().id();
@@ -507,7 +507,7 @@ class BatchLockPlannerEdgeTest {
         doReturn(false, true).when(movedToLockedProjectRows).pinSpecInProject(any(), any());
         doAnswer(_ -> realRows.spec(specP2Id)).when(movedToLockedProjectRows).spec(specP1Id);
         BatchBuffer retryOk = s.ctx().tx(() -> plannerWith(s, movedToLockedProjectRows).acquireLocks(author, List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L))));
+                BatchOpInput.Save.of("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L))));
         assertThat(retryOk.hasPinnedSpec(specP1Id)).isTrue();
         assertThat(retryOk.isAuthorized(new Target(ProjectId.of(p2), Scope.SPEC_UPDATE))).isTrue();
 

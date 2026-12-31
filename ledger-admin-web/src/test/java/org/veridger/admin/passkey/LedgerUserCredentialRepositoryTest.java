@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -33,6 +34,7 @@ import org.springframework.security.web.webauthn.api.ImmutablePublicKeyCose;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialType;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.OwnerPasskey;
@@ -46,6 +48,9 @@ import org.veridger.domain.value.OwnerIdentity;
 class LedgerUserCredentialRepositoryTest {
 
     private static final Instant REGISTERED_AT = Instant.parse("2026-11-30T08:00:00Z");
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @AfterEach
     void clearSecurityContext() {
@@ -76,7 +81,7 @@ class LedgerUserCredentialRepositoryTest {
     @DisplayName("Credential repository refuses delete and requires attestation object on save")
     void deleteIsRefusedAndNullAttestationIsRejected() {
         PasskeyService unused = mock(PasskeyService.class);
-        LedgerUserCredentialRepository repository = new LedgerUserCredentialRepository(unused, new OwnerActorResolver());
+        LedgerUserCredentialRepository repository = repository(unused);
 
         assertThatThrownBy(() -> repository.delete(Bytes.fromBase64("AQID")))
                 .isInstanceOf(UnsupportedOperationException.class)
@@ -182,7 +187,7 @@ class LedgerUserCredentialRepositoryTest {
     }
 
     /** A repository over a passkey service that records what it saves, or throws {@code failure} once it is set. */
-    private static LedgerUserCredentialRepository savingInto(AtomicReference<PasskeyService.@Nullable NewPasskey> capturedPasskey,
+    private LedgerUserCredentialRepository savingInto(AtomicReference<PasskeyService.@Nullable NewPasskey> capturedPasskey,
             AtomicReference<@Nullable OwnerIdentity> capturedActor, AtomicReference<@Nullable RuntimeException> failure) {
         PasskeyService stub = mock(PasskeyService.class);
         doAnswer(saved -> {
@@ -194,15 +199,21 @@ class LedgerUserCredentialRepositoryTest {
             capturedActor.set(saved.getArgument(1));
             return null;
         }).when(stub).save(any(), any());
-        return new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
+        return repository(stub);
     }
 
     /** A repository over a passkey service whose live passkeys are {@link #STORED}. */
-    private static LedgerUserCredentialRepository storedRepository() {
+    private LedgerUserCredentialRepository storedRepository() {
         PasskeyService stub = mock(PasskeyService.class);
         when(stub.findLive(anyString())).thenAnswer(asked -> Optional.ofNullable(STORED.get(asked.<String>getArgument(0))));
         when(stub.live()).thenReturn(
                 List.of(WITH_FLAGS_AND_TRANSPORTS, WITHOUT_FLAGS_OR_TRANSPORTS, BLANK_TRANSPORTS_OTHER_USER));
-        return new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
+        return repository(stub);
+    }
+
+    private LedgerUserCredentialRepository repository(PasskeyService passkeys) {
+        return beans.open(givens -> givens.registerBean(PasskeyService.class, () -> passkeys),
+                OwnerActorResolver.class, LedgerUserCredentialRepository.class)
+                .getBean(LedgerUserCredentialRepository.class);
     }
 }

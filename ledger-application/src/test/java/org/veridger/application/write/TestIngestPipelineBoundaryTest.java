@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.veridger.testformat.XmlCaseMerger;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -88,7 +89,7 @@ class TestIngestPipelineBoundaryTest {
 
     private static TestIngestRepository.Ingest ingest(String id, @Nullable String runId, TestIngestFormat fmt,
             TestIngestState state, long size, String sha, String createdBy, Instant purgeAfter) {
-        return new TestIngestRepository.Ingest(id, "P1", "M1", runId, sha, size, fmt, "2", state, null, null,
+        return TestIngestRepository.Ingest.of(id, "P1", "M1", runId, sha, size, fmt, "2", state, null, null,
                 createdBy, NOW, purgeAfter);
     }
 
@@ -321,7 +322,7 @@ class TestIngestPipelineBoundaryTest {
 
     /** The sync of the staged file {@code ingestId}. */
     private static TestSyncCommand fromFile(@Nullable String ingestId) {
-        return new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, ingestId, null, "r");
+        return TestSyncCommand.of("op", "P1", "M1", null, null, null, null, null, null, ingestId, null, "r");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5833")
@@ -333,9 +334,9 @@ class TestIngestPipelineBoundaryTest {
         TestManifestService manifestSvc = TestBeans.assemble(TestManifestService.class, List.of(steps, store, publisher));
 
         TestSyncCommand badNullId = fromFile(null);
-        TestSyncCommand badWithTests = new TestSyncCommand("op", "P1", "M1", null, null, null, "backend",
+        TestSyncCommand badWithTests = TestSyncCommand.of("op", "P1", "M1", null, null, null, "backend",
                 List.of(new TestSyncCommand.TestInput("a", "UNIT", null, null, null, false)), null, "ing-1", null, "r");
-        TestSyncCommand badWithUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
+        TestSyncCommand badWithUpload = TestSyncCommand.of("op", "P1", "M1", null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
         for (TestSyncCommand bad : List.of(badNullId, badWithTests, badWithUpload)) {
             assertThatThrownBy(() -> manifestSvc.sync("actor", bad))
@@ -605,7 +606,7 @@ class TestIngestPipelineBoundaryTest {
                 new StaticListableBeanFactory().getBeanProvider(TestManifestService.class),
                 new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
         TestSyncResult expected = mock(TestSyncResult.class);
-        TestSyncCommand withUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
+        TestSyncCommand withUpload = TestSyncCommand.of("op", "P1", "M1", null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
         when(publisher.sync("a", withUpload)).thenReturn(expected);
 

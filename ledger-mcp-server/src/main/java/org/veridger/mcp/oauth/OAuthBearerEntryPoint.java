@@ -34,10 +34,11 @@ import org.veridger.domain.rule.OAuthOperationalState;
 @Slf4j
 public final class OAuthBearerEntryPoint implements AuthenticationEntryPoint {
 
-    private final BearerTokenAuthenticationEntryPoint delegate = new BearerTokenAuthenticationEntryPoint();
+    private final BearerTokenAuthenticationEntryPoint delegate;
     private final BooleanSupplier turnedOff;
 
-    public OAuthBearerEntryPoint(OAuthEndpointPolicy policy) {
+    public OAuthBearerEntryPoint(OAuthEndpointPolicy policy, BearerTokenAuthenticationEntryPoint delegate) {
+        this.delegate = delegate;
         if (policy.enabled()) {
             String metadataUrl = policy.protectedResourceMetadataUrl();
             delegate.setResourceMetadataParameterResolver(ignored -> metadataUrl);

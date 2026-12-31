@@ -8,14 +8,17 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.commonmark.parser.Parser;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.AbstractBeanDefinition;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.veridger.application.LedgerApplicationConfiguration;
 import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.admin.CaseResultPages;
 import org.veridger.application.admin.DetailScreens;
@@ -70,15 +73,19 @@ import org.veridger.application.read.TestCheckReads;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.TestRunReads;
 import org.veridger.application.read.TestStandingReads;
+import org.veridger.application.read.VerifiedDetailService;
+import org.veridger.application.tests.RecordItems;
 import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.write.CorrectOperation;
 import org.veridger.application.write.LinkOperation;
 import org.veridger.application.write.RecordCaseOperation;
 import org.veridger.application.write.RecordVerificationOperation;
+import org.veridger.application.write.TestIngestService;
 import org.veridger.application.write.TransitionOperation;
 import org.veridger.application.write.WriteTestBeans;
 import org.veridger.application.write.WriteTools;
+import org.veridger.testformat.XmlCaseMerger;
 
 /**
  * A container of its own for one use in a test. The test gives what stands in (mocks, fakes, values) for one part of the
@@ -131,9 +138,10 @@ public final class TestBeans {
                 TestStandingReads.class, TestCheckReads.class)),
             Map.entry(TestRunScreens.class, List.of(Cursors.class)),
             Map.entry(TestScreens.class, List.of(Cursors.class, TestCaseViews.class)),
-            Map.entry(TestsCardItems.class, List.of(RecordTexts.class)),
+            Map.entry(TestsCardItems.class, List.of(RecordTexts.class, RecordItems.class)),
             Map.entry(TestsCards.class, List.of(TestsCardItems.class)),
             Map.entry(TransitionOperation.class, List.of(WriteTools.class)),
+            Map.entry(VerifiedDetailService.class, List.of(RecordItems.class)),
             Map.entry(UploadService.class, List.of(LedgerJson.class, StorageKeys.class, KeptAttachments.class,
                 AttachmentReaders.class))), CiTestBeans.PARTS, OAuthTestBeans.PARTS, ReadTestBeans.PARTS, WriteTestBeans.PARTS)
             .flatMap(entries -> entries.entrySet().stream())
@@ -156,6 +164,14 @@ public final class TestBeans {
             context.getBeanFactory().registerSingleton(name, each);
         }
         context.register(parts.toArray(Class<?>[]::new));
+        // the two objects of a library that the configuration of the product makes, for the parts that ask for them
+        if (parts.contains(RecordItems.class)) {
+            context.registerBean(Parser.class, () -> new LedgerApplicationConfiguration().recordItemParser());
+        }
+        if (parts.contains(TestIngestService.class)) {
+            Supplier<XmlCaseMerger> mergers = XmlCaseMerger::new;
+            context.getBeanFactory().registerSingleton("xmlCaseMergers", mergers);
+        }
         // Spring makes a provider of its own, so one that a test gives goes to the constructor that asks for a provider
         for (ObjectProvider<?> provider : providers) {
             for (String name : context.getBeanDefinitionNames()) {

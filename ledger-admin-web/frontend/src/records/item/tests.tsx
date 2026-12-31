@@ -6,6 +6,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
+import { FooterPlace } from "@/ui/dialog-footer";
 import { Button, ButtonLink } from "@/ui/button";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { Field, Select, Textarea } from "@/ui/field";
@@ -65,16 +66,19 @@ function MoveScope({ card }: { card: TestsCard }) {
     targets.length > 0 && (
       <Disclosure plain title={t("testsCard.move.title")}>
         <p className="text-sm text-muted">{t("testsCard.move.hint")}</p>
-        <Form form={form} save={t("testsCard.move.save")}>
-          <Field label={t("testsCard.move.target")} error={form.error("milestoneId")}>
-            {(control) => (
-              <Select {...control} {...form.bind("milestoneId")} options={targets.map((one) => ({ value: one.id, label: one.name }))} />
-            )}
-          </Field>
-          <Field label={t("testsCard.move.reason")} error={form.error("reason")} optional>
-            {(control) => <Textarea {...control} {...form.bind("reason")} maxLength={1000} />}
-          </Field>
-        </Form>
+        {/* the buttons stay with the fields: at the foot of the dialog they would stand there while the part is folded */}
+        <FooterPlace value={false}>
+          <Form form={form} save={t("testsCard.move.save")}>
+            <Field label={t("testsCard.move.target")} error={form.error("milestoneId")}>
+              {(control) => (
+                <Select {...control} {...form.bind("milestoneId")} options={targets.map((one) => ({ value: one.id, label: one.name }))} />
+              )}
+            </Field>
+            <Field label={t("testsCard.move.reason")} error={form.error("reason")} optional>
+              {(control) => <Textarea {...control} {...form.bind("reason")} maxLength={1000} />}
+            </Field>
+          </Form>
+        </FooterPlace>
       </Disclosure>
     )
   );

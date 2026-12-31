@@ -6,41 +6,24 @@ import java.time.Clock;
 import javax.sql.DataSource;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.springframework.aop.framework.ProxyFactory;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.transaction.TransactionManager;
-import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
-import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
-import org.veridger.database.repository.HistoryMilestoneRepository;
-import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.GrantTemplate;
-import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.schema.UtcSessionCheck;
-import tools.jackson.databind.json.JsonMapper;
+import org.veridger.testplatform.database.SchemaServices;
 
 /**
  * The schema services of the product over a data source a test hands in, for the tests that run the migration by hand and do not
- * start a Spring context. In the product the container makes these (the {@code JdbcClient} and the transaction manager of
- * Boot, the repositories and services as components, {@code LedgerSchemaConfiguration}); here the same objects are put together
- * the same way, with one difference that matters: the service {@link SchemaFileApplier} is called through the transaction
- * interceptor of Spring over the {@code @Transactional} of its method, exactly as the proxy of the container does, so a file and
- * its history row are one transaction here too. The data source decides the schema ({@link TestDatabase#scoped}); nothing here
- * picks one.
+ * start the context of an application. {@link SchemaServices} assembles them by a small container, so a file and its history row
+ * are one transaction here too. The data source decides the schema ({@link TestDatabase#scoped}); nothing here picks one.
  *
  * <p>A test of the wiring itself uses a context ({@code SchemaWiringTest}); this class is for the tests of what the services do.
  */
@@ -48,81 +31,58 @@ import tools.jackson.databind.json.JsonMapper;
 public final class TestSchemaServices {
 
     public static SchemaHistoryRepository history(DataSource dataSource) {
-        return new SchemaHistoryRepository(JdbcClient.create(dataSource), dataSource);
+        return SchemaServices.service(SchemaHistoryRepository.class, dataSource);
     }
 
     /** The encoding probes of the dialect that the {@code sqlBuilder} reports, over the data source. */
     public static DatabaseEncodingRepository encodings(DataSource dataSource, SqlBuilder sqlBuilder) {
-        return new DatabaseEncodingRepository(JdbcClient.create(dataSource), sqlBuilder);
+        return SchemaServices.service(DatabaseEncodingRepository.class, dataSource, sqlBuilder);
     }
 
     public static SessionClockRepository sessionClock(DataSource dataSource) {
-        return new SessionClockRepository(JdbcClient.create(dataSource));
+        return SchemaServices.service(SessionClockRepository.class, dataSource);
     }
 
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock) {
-        return migrator(dataSource, properties, clock, new SqlBuilder(dataSource));
+        return SchemaServices.migrator(dataSource, properties, clock);
     }
 
     /** The same with the {@link SqlBuilder} a test hands in (one that reports another product than the database it runs on). */
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock,
             SqlBuilder sqlBuilder) {
-        return migrator(dataSource, properties, clock, sqlBuilder, history(dataSource));
+        return SchemaServices.service(SchemaMigrator.class, dataSource, properties, clock, sqlBuilder);
     }
 
     /** The same with the history a test hands in (one that decides when two runners go on). */
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock, SqlBuilder sqlBuilder,
             SchemaHistoryRepository history) {
-        ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(dataSource, history,
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder), historyMilestoneFill(dataSource),
-                testTagFill(dataSource)));
-        proxy.setProxyTargetClass(true);
-        // typed as TransactionManager on purpose: the overload for a PlatformTransactionManager is the deprecated one
-        TransactionManager transactions = new DataSourceTransactionManager(dataSource);
-        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
-        SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
-        return new SchemaMigrator(history, applier, placement(dataSource), new PathMatchingResourcePatternResolver(), properties,
-                clock, sqlBuilder, encodings(dataSource, sqlBuilder),
-                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder));
+        return SchemaServices.service(SchemaMigrator.class, dataSource, properties, clock, sqlBuilder, history);
     }
 
-    /** The schema placement service over the data source, called through Spring's transaction interceptor. */
+    /** The schema placement service over the data source, called through Spring's transaction proxy. */
     public static SchemaPlacement placement(DataSource dataSource) {
-        ProxyFactory proxy = new ProxyFactory(new SchemaPlacement(new SchemaPlacementRepository(JdbcClient.create(dataSource))));
-        proxy.setProxyTargetClass(true);
-        TransactionManager transactions = new DataSourceTransactionManager(dataSource);
-        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
-        return (SchemaPlacement) proxy.getProxy(TestSchemaServices.class.getClassLoader());
+        return SchemaServices.service(SchemaPlacement.class, dataSource);
     }
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
-        return new SchemaVerifier(history(dataSource), new PathMatchingResourcePatternResolver(), properties,
-                GrantTemplate.packaged());
+        return SchemaServices.service(SchemaVerifier.class, dataSource, properties);
     }
 
     /** The step after the schema file that made the table of the milestones of the history rows. */
     public static HistoryMilestoneFillRepository historyMilestoneFill(DataSource dataSource) {
-        JdbcClient jdbc = JdbcClient.create(dataSource);
-        return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)),
-                JsonMapper.builder().build());
+        return SchemaServices.service(HistoryMilestoneFillRepository.class, dataSource);
     }
 
     /** The step of the schema file that made the tables of the tags of the test cases. */
     public static TestTagFillRepository testTagFill(DataSource dataSource) {
-        return new TestTagFillRepository(JdbcClient.create(dataSource), new JdbcTemplate(dataSource));
+        return SchemaServices.service(TestTagFillRepository.class, dataSource);
     }
 
     public static UtcSessionCheck utcCheck(DataSource dataSource, Clock clock) {
-        return new UtcSessionCheck(sessionClock(dataSource), clock);
+        return SchemaServices.service(UtcSessionCheck.class, dataSource, clock);
     }
 
     public static GrantApplier grants(DataSource dataSource) {
-        ProxyFactory proxy = new ProxyFactory(
-                new GrantApplier(dataSource, new SchemaPlacementRepository(JdbcClient.create(dataSource)),
-                        GrantTemplate.packaged()));
-        proxy.setProxyTargetClass(true);
-        TransactionManager transactions = new DataSourceTransactionManager(dataSource);
-        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
-        return (GrantApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
+        return SchemaServices.service(GrantApplier.class, dataSource);
     }
 }

@@ -108,11 +108,11 @@ class BatchLockPlannerBoundaryUnitTest {
                 lookup, testCases, testScopes, milestoneRows, milestonePin));
 
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.RecordDeliverable("issue", "DEMO-I-0001", "code_change", "ref1", "r",
+                BatchOpInput.RecordDeliverable.of("issue", "DEMO-I-0001", "code_change", "ref1", "r",
                         null, "sum", null, null, null, Boolean.TRUE, null),
-                new BatchOpInput.RecordDeliverable("issue", "   ", "code_change", "ref2", "r",
+                BatchOpInput.RecordDeliverable.of("issue", "   ", "code_change", "ref2", "r",
                         null, "sum", null, null, null, Boolean.TRUE, null),
-                new BatchOpInput.RecordDeliverable("issue", "UNKNOWN-I-0001", "code_change", "ref3", "r",
+                BatchOpInput.RecordDeliverable.of("issue", "UNKNOWN-I-0001", "code_change", "ref3", "r",
                         null, "sum", null, null, null, Boolean.TRUE, null),
                 new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "ms-4", "r", Boolean.FALSE),
                 new BatchOpInput.Link("test_case_milestone", "   ", "ms-4", "r", Boolean.FALSE),
@@ -219,11 +219,11 @@ class BatchLockPlannerBoundaryUnitTest {
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
                 new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null, null),
-                new BatchOpInput.Milestone("p1", "2.0", "r", null, null, oneTask, null),
+                BatchOpInput.Milestone.of("p1", "2.0", "r", null, null, oneTask, null),
                 // the same name in its decomposed form
-                new BatchOpInput.Milestone("p1", Normalizer.normalize("가", Normalizer.Form.NFD), "r", null, null, oneTask, null),
-                new BatchOpInput.Milestone("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
-                new BatchOpInput.Milestone("p1", "4.0", "r", null, "renamed", none, null)));
+                BatchOpInput.Milestone.of("p1", Normalizer.normalize("가", Normalizer.Form.NFD), "r", null, null, oneTask, null),
+                BatchOpInput.Milestone.of("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
+                BatchOpInput.Milestone.of("p1", "4.0", "r", null, "renamed", none, null)));
 
         InOrder order = inOrder(milestonePin);
         order.verify(milestonePin).pin("p1", "ms-b");
@@ -269,15 +269,15 @@ class BatchLockPlannerBoundaryUnitTest {
             + "creates an issue, a specification or a task; a batch that reads no milestone of a record pins none")
     void pinsTheMilestoneOfACreatedRecordThatALaterOperationReads() {
         List<BatchOpInput> readers = List.of(
-                new BatchOpInput.Transition("spec", "DEMO-S-0001", 1L, "completed", "r", null, null, null, null),
-                new BatchOpInput.Transition("issue", "DEMO-I-0001", 1L, "RESOLVED", "r", null, null, null, null),
-                new BatchOpInput.RecordDeliverable("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
+                BatchOpInput.Transition.of("spec", "DEMO-S-0001", 1L, "completed", "r", null, null, null, null),
+                BatchOpInput.Transition.of("issue", "DEMO-I-0001", 1L, "RESOLVED", "r", null, null, null, null),
+                BatchOpInput.RecordDeliverable.of("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
                         null, Boolean.TRUE, null),
                 new BatchOpInput.TestLink("p1", "task", "DEMO-T-0001", "add", null, null, "include", "tag", "a", null, null,
                         "r"));
         List<BatchOpInput> others = List.of(
-                new BatchOpInput.Transition("spec", "DEMO-S-0001", 1L, "ACTIVE", "r", null, null, null, null),
-                new BatchOpInput.RecordDeliverable("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
+                BatchOpInput.Transition.of("spec", "DEMO-S-0001", 1L, "ACTIVE", "r", null, null, null, null),
+                BatchOpInput.RecordDeliverable.of("task", "DEMO-T-0001", "code_change", "ref", "r", null, "sum", null, null,
                         null, null, null));
 
         for (String entity : List.of("issue", "spec", "task")) {

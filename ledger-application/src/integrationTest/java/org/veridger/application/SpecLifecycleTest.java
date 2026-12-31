@@ -55,7 +55,7 @@ class SpecLifecycleTest {
         transition.transition(Scenario.AUTHOR, s.move("spec", child.id(), 1, "ACTIVE", null));
 
         RecordDeliverableResult recorded = deliverables.recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(), "document", "docs/scene-1a-v1.pdf",
+                s.withEvidence(Scenario.AUTHOR, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), "spec", child.id(), "document", "docs/scene-1a-v1.pdf",
                         Scenario.REASON, "drive://films/scene1a", "Final shot list PDF", "review-check-1", "passed",
                         null, true))));
         assertThat(recorded.targetState()).isEqualTo("COMPLETED");
@@ -66,7 +66,7 @@ class SpecLifecycleTest {
 
         // Amend deliverable by a third actor -> that amender is also blocked from self-verifying (VRF-052)
         String amender = s.actorWith("deliverable", "verify");
-        deliverables.recordDeliverable(amender, s.withEvidence(amender, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(),
+        deliverables.recordDeliverable(amender, s.withEvidence(amender, s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), "spec", child.id(),
                 "document", "docs/scene-1a-v1.pdf", Scenario.REASON, null, "Updated shot list PDF", "review-check-2",
                 "passed", null, false))));
         Expect.fails(() -> review.review(amender, s.withEvidence(amender, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE))),

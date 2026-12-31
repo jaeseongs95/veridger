@@ -257,11 +257,11 @@ class FreeTextIdsTest {
         String issue = s.newIssue("i").id();
         String check2000 = "r".repeat(2000);
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", Scenario.ref('a'),
+                s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", issue, "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", check2000, "passed", null, null)));
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ? AND check_ref = ?").param(issue).param(check2000).query(Long.class).single()).isEqualTo(1);
         LedgerException checkTooLong = Expect.failure(() -> s.bean(RecordDeliverableService.class)
-                .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", issue,
+                .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", issue,
                         "code_change", Scenario.ref('b'), Scenario.REASON, "repo/e2e", "Deliverable summary",
                         "r".repeat(2001), "passed", null, null))), ValidationCode.VALIDATION_FAILED);
         assertThat(((ValidationException) checkTooLong).issues().getFirst().reasonArgs()).containsExactly("2000");

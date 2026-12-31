@@ -127,7 +127,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         if (!VisibleText.isBlank("state", c.state())) {
             throw ValidationException.invalid("state", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_EDIT.text());
         }
-        String kind = requireActiveKind(c.kind());
+        String kind = requireActiveKind(ctx, c.kind());
         String title = TestCaseText.requiredTitle(c.title(), "title");
         String summary = TestCaseText.optionalSingleLine(c.summary(), "summary", TestCaseText.MAX_SUMMARY);
         String purpose = TestCaseText.requiredPurpose(c.purpose(), "purpose");
@@ -299,9 +299,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         return given == null ? existing : TestCaseText.optionalMultiLine(given, field, max);
     }
 
-    private String requireActiveKind(@Nullable String raw) {
+    private String requireActiveKind(WriteContext ctx, @Nullable String raw) {
         String code = TestCaseText.requiredKindCode(raw, "kind");
-        CodeCatalog catalog = codes.catalog(CodeGroup.TEST_CASE_KIND);
+        CodeCatalog catalog = ctx.codeList(codes, CodeGroup.TEST_CASE_KIND);
         catalog.check("kind", CodeValue.of(code), null);
         return code;
     }

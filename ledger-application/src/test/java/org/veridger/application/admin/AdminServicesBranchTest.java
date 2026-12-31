@@ -263,8 +263,8 @@ class AdminServicesBranchTest {
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         ListedSession l1 = new ListedSession(s1, null, null, "a");
         List<ProjectView> mixedProjects = List.of(
-                new ProjectView("p1", "P1", "Active", "Active", true, 1L),
-                new ProjectView("p2", "P2", "Inactive", "Inactive", false, 1L));
+                ProjectView.of("p1", "P1", "Active", "Active", true, 1L),
+                ProjectView.of("p2", "P2", "Inactive", "Inactive", false, 1L));
         when(choices.orderedProjects()).thenReturn(mixedProjects);
         when(grants.liveOf(any())).thenReturn(List.of());
         when(grants.sessionCountsByHost()).thenReturn(Map.of("claude", 1));
@@ -442,10 +442,8 @@ class AdminServicesBranchTest {
 
         // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
         ChoiceLists choiceLists = mock(ChoiceLists.class);
-        when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
-        MilestoneScreens msScreens = TestBeans.assemble(MilestoneScreens.class, List.of(choiceLists, projectPinner, milestones,
-                lookup, saves, audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
-                uncoveredVerdicts()));
+        when(choiceLists.project("p1")).thenReturn(ChoiceLists.ProjectChoice.of(List.of(), "p1"));
+        MilestoneScreens msScreens = TestBeans.assemble(MilestoneScreens.class, List.of(choiceLists, service));
         java.util.List<@Nullable String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", read("mid-1"), "ACTIVE", null, OWNER, captureTab).unchangedCount())
@@ -570,7 +568,7 @@ class AdminServicesBranchTest {
         when(projects.existsById(PROJECT)).thenReturn(false);
         when(projects.findByCode(ProjectCode.of("PRJ"))).thenReturn(Optional.empty());
         doThrow(new DuplicateKeyException("race")).when(projects).insert(any(Project.class));
-        assertThatThrownBy(() -> service.add(new ProjectCommand("p1", "PRJ", "Title", "Display"), OWNER))
+        assertThatThrownBy(() -> service.add(ProjectCommand.of("p1", "PRJ", "Title", "Display"), OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
@@ -603,16 +601,16 @@ class AdminServicesBranchTest {
         // edit & rename: identical fields -> no-op; null active keeps current; active-only change updates; failed edit ->
         // CONCURRENT_MODIFICATION
         when(projects.findById(PROJECT)).thenReturn(Optional.of(defaultActive));
-        service.edit(new EditCommand("p1", "Display", "Title", 1L), OWNER);
+        service.edit(EditCommand.of("p1", "Display", "Title", 1L), OWNER);
         verify(projects, never()).edit(eq(PROJECT), eq("Display"), eq("Title"), eq(1), eq(1L));
 
         when(projects.edit(PROJECT, "Display", "Title", 0, 1L)).thenReturn(false);
-        assertThatThrownBy(() -> service.edit(new EditCommand("p1", "Display", "Title", false, 1L), OWNER))
+        assertThatThrownBy(() -> service.edit(EditCommand.of("p1", "Display", "Title", false, 1L), OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 
         when(projects.edit(PROJECT, "Display", "Title", 0, 1L)).thenReturn(true);
-        service.edit(new EditCommand("p1", "Display", "Title", false, 1L), OWNER);
+        service.edit(EditCommand.of("p1", "Display", "Title", false, 1L), OWNER);
         verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "name=\"Display\", description=\"Title\", active=false");
 
         when(projects.edit(PROJECT, "Renamed", "Title", 1, 1L)).thenReturn(true);

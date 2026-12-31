@@ -157,7 +157,7 @@ export function Ci() {
                     { key: "used", header: t("ci.tokens.lastUsed"), desktopOnly: true, cell: (token) => <Time at={token.lastUsedAt} /> },
                   ]}
                   item={(token) => ({
-                    title: <span className="line-clamp-2 break-all">{token.label}</span>,
+                    title: <span className="line-clamp-2">{token.label}</span>,
                     status: tokenState(token),
                     facts: [
                       <span key="project" className="block max-w-40 break-words">{projectName(token.projectId)}</span>,
@@ -214,7 +214,7 @@ export function Ci() {
                     },
                   ]}
                   item={(policy) => ({
-                    title: <span className="line-clamp-2 break-all">{policy.label}</span>,
+                    title: <span className="line-clamp-2">{policy.label}</span>,
                     status: policyState(policy),
                     facts: [
                       <span key="project" className="block max-w-40 break-words">

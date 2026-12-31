@@ -120,7 +120,7 @@ class MilestoneNameRepairServiceTest {
         // every carried milestone is now reached by its name: filtered, renamed, given work
         assertThat(s.bean(DetailService.class).issue(carried).milestones()).extracting(MilestoneRef::name)
                 .containsExactly("1.0 (3)");
-        assertThat(s.bean(ListService.class).issues(new IssuesQuery(project, null, null, null, null, null, null, null, null,
+        assertThat(s.bean(ListService.class).issues(IssuesQuery.of(project, null, null, null, null, null, null, null, null,
                 null, 50, null, "1.0 (3)"), DateRange.NONE).items()).extracting(ListService.IssueItem::id).containsExactly(carried);
         service.update(project, s.readMilestone(project, "ms-ws-lead"), "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");

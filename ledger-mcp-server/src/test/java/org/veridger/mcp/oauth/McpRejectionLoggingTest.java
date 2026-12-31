@@ -66,7 +66,7 @@ class McpRejectionLoggingTest {
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         OAuthTokenService oauthTokens = mock(OAuthTokenService.class);
         when(policy.enabled()).thenReturn(true);
-        when(policy.tokenPolicy()).thenReturn(new TokenPolicy("https://issuer.example", "https://issuer.example/mcp",
+        when(policy.tokenPolicy()).thenReturn(TokenPolicy.of("https://issuer.example", "https://issuer.example/mcp",
                 Duration.ofMinutes(15), Duration.ofDays(30)));
 
         McpBearerAuthenticationProvider provider = new McpBearerAuthenticationProvider(agentTokens, policy, oauthTokens);

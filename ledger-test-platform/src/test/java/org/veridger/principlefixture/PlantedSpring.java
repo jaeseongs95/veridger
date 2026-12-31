@@ -55,6 +55,27 @@ public final class PlantedSpring {
         }
     }
 
+    /** A test that fetches the part and makes the bean that takes it by hand. */
+    public static class AssemblesFetchedParts {
+        public Whole get(BeanFactory factory) {
+            return new Whole(factory.getBean(SampleBean.class));
+        }
+    }
+
+    /** A helper that hands out a part from a container. */
+    public static class PartsHelper {
+        public static SampleBean part(BeanFactory factory) {
+            return factory.getBean(SampleBean.class);
+        }
+    }
+
+    /** A test that makes the bean by hand with the part of the helper. */
+    public static class AssemblesHelpedParts {
+        public Whole get(BeanFactory factory) {
+            return new Whole(PartsHelper.part(factory));
+        }
+    }
+
     /** A static method that puts beans together where there is no container. */
     public static class StaticAssembly {
         public static SampleBean assemble() {

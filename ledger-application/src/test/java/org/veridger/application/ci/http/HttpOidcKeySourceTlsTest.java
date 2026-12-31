@@ -2,6 +2,7 @@
 
 package org.veridger.application.ci.http;
 
+import org.apache.hc.core5.ssl.SSLContexts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -103,8 +104,8 @@ class HttpOidcKeySourceTlsTest {
     private static OidcHttpTransport transportTrusting(SelfSignedIdentity identity)
             throws IOException, GeneralSecurityException {
         var tls = identity.trustingClient();
-        return HttpOidcKeySource.defaultTransport(FROZEN_NANOS,
-                (uri, addresses, _) -> HttpOidcKeySource.client(uri, addresses, BUSY_MACHINE, tls));
+        return new PinnedOidcTransport(FROZEN_NANOS,
+                (uri, addresses, _) -> new PinnedHttpClients(() -> tls).client(uri, addresses, BUSY_MACHINE));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7641")
@@ -164,7 +165,7 @@ class HttpOidcKeySourceTlsTest {
             + "handshake, although it names the host")
     void aSelfSignedCertificateIsRefusedByDefault() throws Exception {
         try (Issuer issuer = new Issuer(SelfSignedIdentity.forHost(HOST), "{}")) {
-            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport(FROZEN_NANOS);
+            OidcHttpTransport transport = new PinnedOidcTransport(FROZEN_NANOS, new PinnedHttpClients(SSLContexts::createDefault));
 
             assertThatThrownBy(() -> transport.get(URI.create(issuer.uri() + "/jwks"), LOOPBACK, LIMIT, 1024))
                     .isInstanceOf(SSLHandshakeException.class)

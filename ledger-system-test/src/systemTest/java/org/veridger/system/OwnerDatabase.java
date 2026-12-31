@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Properties;
 import lombok.RequiredArgsConstructor;
 import org.veridger.testing.database.TestDatabaseSettings;
+import org.veridger.testplatform.database.HeldTransaction;
 
 /**
  * The owner account of the test database for the checks of the system test: <b>one connection at a time</b>, opened for one
@@ -53,16 +54,18 @@ final class OwnerDatabase {
             "SELECT title, status, severity, category, version FROM issue WHERE id = ?";
     private static final String SELECT_TASK_SNAPSHOT = "SELECT title, state, version FROM task WHERE id = ?";
     private static final String SELECT_SPEC_SNAPSHOT = "SELECT title, status, version FROM spec WHERE id = ?";
-    private static final String SELECT_ISSUES_SUMMARY = "SELECT title, version FROM issue";
-    private static final String SELECT_TASKS_SUMMARY = "SELECT state, version FROM task";
-    private static final String SELECT_SPECS_SUMMARY = "SELECT status, version FROM spec";
-    private static final String SELECT_DELIVERABLES_SUMMARY = "SELECT target_entity, kind, deliverable_ref FROM deliverable";
+    private static final String SELECT_ISSUES_SUMMARY = "SELECT title, version FROM issue WHERE project_id = ?";
+    private static final String SELECT_TASKS_SUMMARY = "SELECT state, version FROM task WHERE project_id = ?";
+    private static final String SELECT_SPECS_SUMMARY = "SELECT status, version FROM spec WHERE project_id = ?";
+    private static final String SELECT_DELIVERABLES_SUMMARY = "SELECT target_entity, kind, deliverable_ref FROM deliverable WHERE target_id IN "
+                    + "(SELECT id FROM spec WHERE project_id = ? UNION ALL SELECT id FROM task WHERE project_id = ? "
+                    + "UNION ALL SELECT id FROM issue WHERE project_id = ?)";
     private static final String SELECT_HISTORY_ENTRIES =
-            "SELECT op, entity, operation_key, before_data FROM history ORDER BY id";
+            "SELECT op, entity, operation_key, before_data FROM history WHERE author_id IN (?, ?) ORDER BY id";
     private static final String SELECT_HISTORY_IDS = "SELECT id FROM history";
     private static final String SELECT_HISTORY_IDS_AND_OPERATION_KEYS = "SELECT id, operation_key FROM history ORDER BY id";
     private static final String SELECT_REQUEST_RECEIPTS_SUMMARY =
-            "SELECT operation_key, operation FROM request_receipt ORDER BY created_at, operation_key";
+            "SELECT operation_key, operation FROM request_receipt WHERE author_id IN (?, ?) ORDER BY created_at, operation_key";
     private static final String SELECT_REQUEST_RECEIPT_KEYS = "SELECT operation_key FROM request_receipt";
     private static final String SELECT_REQUEST_RECEIPT_KEYS_ORDERED =
             "SELECT operation_key FROM request_receipt ORDER BY operation_key";
@@ -167,46 +170,54 @@ final class OwnerDatabase {
         });
     }
 
-    /** {@code title, version} rows from {@code issue}. */
-    List<Map<String, String>> issuesSummary(String schema) {
+    /** {@code title, version} rows from {@code issue} of a project. */
+    List<Map<String, String>> issuesSummary(String schema, String projectId) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_ISSUES_SUMMARY)) {
+                statement.setString(1, projectId);
                 return readRows(statement);
             }
         });
     }
 
-    /** {@code state, version} rows from {@code task}. */
-    List<Map<String, String>> tasksSummary(String schema) {
+    /** {@code state, version} rows from {@code task} of a project. */
+    List<Map<String, String>> tasksSummary(String schema, String projectId) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_TASKS_SUMMARY)) {
+                statement.setString(1, projectId);
                 return readRows(statement);
             }
         });
     }
 
-    /** {@code status, version} rows from {@code spec}. */
-    List<Map<String, String>> specsSummary(String schema) {
+    /** {@code status, version} rows from {@code spec} of a project. */
+    List<Map<String, String>> specsSummary(String schema, String projectId) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_SPECS_SUMMARY)) {
+                statement.setString(1, projectId);
                 return readRows(statement);
             }
         });
     }
 
-    /** {@code target_entity, kind, deliverable_ref} rows from {@code deliverable}. */
-    List<Map<String, String>> deliverablesSummary(String schema) {
+    /** {@code target_entity, kind, deliverable_ref} rows of the deliverables of a project. */
+    List<Map<String, String>> deliverablesSummary(String schema, String projectId) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_DELIVERABLES_SUMMARY)) {
+                for (int parameter = 1; parameter <= 3; parameter++) {
+                    statement.setString(parameter, projectId);
+                }
                 return readRows(statement);
             }
         });
     }
 
-    /** Ordered {@code op, entity, operation_key, before_data} rows from {@code history}. */
-    List<Map<String, String>> historyEntries(String schema) {
+    /** Ordered {@code op, entity, operation_key, before_data} rows that two authors wrote into {@code history}. */
+    List<Map<String, String>> historyEntries(String schema, String author, String secondAuthor) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_HISTORY_ENTRIES)) {
+                statement.setString(1, author);
+                statement.setString(2, secondAuthor);
                 return readRows(statement);
             }
         });
@@ -230,10 +241,12 @@ final class OwnerDatabase {
         });
     }
 
-    /** Ordered {@code operation_key, operation} rows from {@code request_receipt}. */
-    List<Map<String, String>> requestReceiptsSummary(String schema) {
+    /** Ordered {@code operation_key, operation} rows of the receipts of two authors. */
+    List<Map<String, String>> requestReceiptsSummary(String schema, String author, String secondAuthor) {
         return withSchema(schema, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(SELECT_REQUEST_RECEIPTS_SUMMARY)) {
+                statement.setString(1, author);
+                statement.setString(2, secondAuthor);
                 return readRows(statement);
             }
         });
@@ -336,18 +349,18 @@ final class OwnerDatabase {
 
     private <T> T inTransaction(Work<T> work) {
         return withConnection(connection -> {
-            connection.setAutoCommit(false);
-            T result = work.run(connection);
-            connection.commit();
-            return result;
+            try (HeldTransaction held = HeldTransaction.on(connection)) {
+                T result = work.run(connection);
+                held.commit();
+                return result;
+            }
         });
     }
 
     private void runInTransaction(VoidWork work) {
-        try (Connection connection = openConnection()) {
-            connection.setAutoCommit(false);
-            work.run(connection);
-            connection.commit();
+        try (HeldTransaction held = HeldTransaction.on(openConnection())) {
+            work.run(held.connection());
+            held.commit();
         } catch (SQLException failure) {
             throw databaseFailure(failure);
         }

@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.oauth;
 
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -172,7 +173,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
     void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
         OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.ON));
-        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy);
+        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy, new BearerTokenAuthenticationEntryPoint());
 
         Logger logger = (Logger) LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
         Level previousLevel = logger.getLevel();
@@ -231,7 +232,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         // Disabled OAuth leaves Spring Security's default entry point untouched
         OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), mock(OAuthSettingService.class));
-        OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy);
+        OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy, new BearerTokenAuthenticationEntryPoint());
         MockHttpServletResponse disabledResp = new MockHttpServletResponse();
         disabledEntryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), disabledResp,
                 new BadCredentialsException("missing"));
@@ -246,7 +247,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
     void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {
         OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), noStreamableSettings(),
                 mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.OFF));
-        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(offPolicy);
+        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(offPolicy, new BearerTokenAuthenticationEntryPoint());
 
         MockHttpServletResponse missing = new MockHttpServletResponse();
         entryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), missing, new BadCredentialsException("missing"));

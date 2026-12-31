@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
+import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -84,8 +85,9 @@ public class ListScreens {
 
     public ListScreen<IssueItem> issues(IssueRequest request, DateRange dates) {
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
-        data.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
-        data.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
+        List<CodeView> codes = choices.activeCodes();
+        data.put("severities", ChoiceLists.ofGroup(codes, CodeGroup.ISSUE_SEVERITY));
+        data.put("categories", ChoiceLists.ofGroup(codes, CodeGroup.ISSUE_CATEGORY));
         return itemScreen(request.project(), request.milestone(), data,
                 project -> newestMilestoneFirst(project, lists.issues(new IssuesQuery(project, null, null, null, null,
                         null, null, null, request.taskId(), null, request.limit(), request.cursor(), request.milestone(),

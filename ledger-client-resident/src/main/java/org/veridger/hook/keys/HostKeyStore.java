@@ -35,14 +35,15 @@ public final class HostKeyStore {
 
     private final KeyFolder folder;
     private final @Nullable String userName;
-    private final KeyFileReader reader = new KeyFileReader();
+    private final KeyFileReader reader;
 
     /**
      * A store in this folder, for the key files of the operating system account {@code userName}; nothing is created
      * before the first {@link #load}. A folder that is not usable does not fail here: every {@link #load} of that store
      * refuses with {@link Reason#FOLDER_UNAVAILABLE}, so the hook can answer the host.
      */
-    public HostKeyStore(KeyFolder folder, @Nullable String userName) {
+    public HostKeyStore(KeyFolder folder, @Nullable String userName, KeyFileReader reader) {
+        this.reader = Objects.requireNonNull(reader, "reader");
         this.folder = Objects.requireNonNull(folder, "folder");
         this.userName = userName;
     }
@@ -122,7 +123,7 @@ public final class HostKeyStore {
     private Path directory() {
         return switch (folder) {
             case KeyFolder.Usable usable -> usable.directory();
-            case KeyFolder.Unconfigured _ -> throw new HostKeyException(Reason.FOLDER_UNAVAILABLE);
+            case KeyFolder.Unconfigured _ -> throw new HostKeyException(Reason.FOLDER_UNAVAILABLE, null);
             case KeyFolder.Rejected rejected -> throw new HostKeyException(Reason.FOLDER_UNAVAILABLE, rejected.cause());
         };
     }
@@ -135,7 +136,7 @@ public final class HostKeyStore {
         }
         // an existing folder is used as it is (a link is followed): who may reach it and who owns it is not looked at
         if (!Files.isDirectory(directory)) {
-            throw new HostKeyException(Reason.FOLDER_UNAVAILABLE);
+            throw new HostKeyException(Reason.FOLDER_UNAVAILABLE, null);
         }
     }
 

@@ -16,6 +16,7 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.keys.HostKeyStore;
@@ -35,7 +36,17 @@ class HookCliFailureTest {
         JsonCodec codec = HookContext.bean(JsonCodec.class);
         HostDialects dialects = HookContext.bean(HostDialects.class);
         HostKeyStore store = TestStores.open(keys);
-        return new HookCli(codec, new LedgerHook(dialects, codec, Clock.fixed(NOW, ZoneOffset.UTC), store), store);
+        HookCli cli;
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(JsonCodec.class, () -> codec);
+            context.registerBean(HostDialects.class, () -> dialects);
+            context.registerBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC));
+            context.registerBean(HostKeyStore.class, () -> store);
+            context.register(LedgerHook.class, HookCli.class);
+            context.refresh();
+            cli = context.getBean(HookCli.class);
+        }
+        return cli;
     }
 
     private static final class BrokenOutput extends OutputStream {

@@ -49,7 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CaseTest {
 
     private static RecordCaseCommand observeSeen(String issue) {
-        return new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null);
+        return RecordCaseCommand.of(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null);
     }
 
     private RecordCaseResult record(Scenario s, RecordCaseCommand command) {
@@ -65,7 +65,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-01: a case keeps every field and the result carries contract keys")
     void cas01_fullCase(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordCaseResult result = record(s, new RecordCaseCommand(Scenario.uuid(), i.id(),
+        RecordCaseResult result = record(s, RecordCaseCommand.of(Scenario.uuid(), i.id(),
                 "observed failure", Scenario.REASON, "log line", "reported quote", "2026-11-05T09:30:00+01:00"));
         assertThat(result.entity()).isEqualTo("issue_case");
         assertThat(result.id()).isEqualTo(i.id() + "|" + result.caseId());
@@ -101,9 +101,9 @@ class CaseTest {
     void cas07_anotherObservationIsAConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         String key = Scenario.uuid();
-        record(s, new RecordCaseCommand(key, i.id(), "seen", Scenario.REASON, null, null, null));
+        record(s, RecordCaseCommand.of(key, i.id(), "seen", Scenario.REASON, null, null, null));
 
-        Expect.fails(() -> record(s, new RecordCaseCommand(key, i.id(), "seen differently",
+        Expect.fails(() -> record(s, RecordCaseCommand.of(key, i.id(), "seen differently",
                 Scenario.REASON, null, null, null)), ConflictCode.OPERATION_CONFLICT);
         assertThat(cases(s, i.id())).hasSize(1);
     }
@@ -137,7 +137,7 @@ class CaseTest {
         assertThat(cases(s, live.id())).isEmpty();
 
         RecordCaseResult added = record(s, observeSeen(live.id()));
-        var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
+        var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(),
                 added.historyId(), Scenario.REASON));
         assertThat(corrected.corrects()).isEqualTo(added.historyId());
         assertThat(s.historyRow(corrected.historyId()).entityId()).isEqualTo(added.id());
@@ -174,7 +174,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-16: field limits of a case")
     void cas16_limits(Limit limit, Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.ends(() -> record(s, new RecordCaseCommand(Scenario.uuid(), i.id(), limit.observation(),
+        Expect.ends(() -> record(s, RecordCaseCommand.of(Scenario.uuid(), i.id(), limit.observation(),
                 Scenario.REASON, limit.evidence(), limit.quote(), limit.observedAt())), limit.expected());
     }
 }
