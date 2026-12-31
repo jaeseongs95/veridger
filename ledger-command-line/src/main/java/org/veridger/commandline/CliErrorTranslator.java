@@ -25,11 +25,6 @@ public class CliErrorTranslator {
      */
     private final Supplier<List<CommandName>> commands;
 
-    /** The translator of a program that reports before it has a context, or without one. */
-    static CliErrorTranslator withoutContext(CliMessages messages, List<? extends CommandName> commands) {
-        return new CliErrorTranslator(messages, () -> List.copyOf(commands));
-    }
-
     public Report translate(CliException exception) {
         String description = messages.get(exception.code().messageKey(), exception.arguments().stream()
                 .map(argument -> messages.argument(exception.code().name(), argument)).toArray(String[]::new));

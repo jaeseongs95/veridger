@@ -27,11 +27,8 @@ public class ClientProcessConfiguration {
         return SystemProcessUser.create();
     }
 
-    /**
-     * The one HTTP client of every request with the connections of this process; it ends with the program, which does not wait for
-     * a request in flight.
-     */
-    @Bean(destroyMethod = "shutdownNow")
+    /** The one HTTP client of every request with the connections of this process; it ends with the program. */
+    @Bean
     HttpClient httpClient() {
         return HttpConnections.clientOfThisProcess();
     }

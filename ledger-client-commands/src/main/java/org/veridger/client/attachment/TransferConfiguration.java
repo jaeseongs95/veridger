@@ -6,27 +6,20 @@ import java.net.http.HttpClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Lazy;
-import org.veridger.commandline.InstallDefaults;
-import org.veridger.commandline.PackagedSeed;
+import org.veridger.client.ClientProcessConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * The transfers of files, for the commands and for a program that is no command line ({@link AttachmentTransfers}). The program
- * that imports it gives the {@code JsonMapper} and the {@code HttpClient}. Nothing is made before a transfer is asked for.
- */
+/** The transfers of the commands; {@link AttachmentTransfers} makes them for a program that is no command line. */
 @Configuration(proxyBeanMethods = false)
-@Import({ TransferEndpoint.class, InstallDefaults.class, PackagedSeed.class, UploadClient.class, AttachmentTransfers.class })
-public class TransferConfiguration {
+@Import({ ClientProcessConfiguration.class, TransferEndpoint.class })
+class TransferConfiguration {
 
     @Bean
-    @Lazy
     TransferHttp transferHttp(JsonMapper json, HttpClient httpClient) {
-        return new TransferHttp(json, httpClient, TransferHttp.busyWaits());
+        return TransferHttp.create(json, httpClient);
     }
 
     @Bean
-    @Lazy
     DownloadClient downloadClient(TransferEndpoint endpoint, TransferHttp transfer) {
         return new DownloadClient(endpoint, transfer, DownloadClient.IDLE);
     }

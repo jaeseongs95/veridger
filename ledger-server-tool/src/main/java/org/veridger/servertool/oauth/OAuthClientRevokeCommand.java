@@ -6,13 +6,13 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.database.CliLedger;
@@ -25,7 +25,7 @@ import org.veridger.servertool.database.LedgerRefusals;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class OAuthClientRevokeCommand implements LedgerCommand {
+public class OAuthClientRevokeCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final ObjectProvider<OAuthAdminService> oauth;
@@ -38,8 +38,7 @@ public class OAuthClientRevokeCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String clientId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
         int cascaded = target.call(LedgerRefusals.Context.OAUTH_CLIENT_REVOKE,

@@ -7,7 +7,7 @@ import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { TextLink } from "@/ui/text";
-import { type Readiness, coverageHref, workspaceHref } from "./model";
+import { type Readiness, workspaceHref } from "./model";
 
 export type Target = "CLOSED" | "ARCHIVED" | "ACTIVE";
 
@@ -39,26 +39,12 @@ function Left({ m, project }: { m: Readiness; project: string }) {
   ].filter((one) => one.count > 0);
   return (
     <>
-      {m.remaining > 0 ? (
-        <p>{t("milestones.confirm.left", m.remaining)}</p>
-      ) : (
-        m.readinessState === "EMPTY" && <p>{t("milestones.confirm.empty")}</p>
-      )}
-      {m.uncheckedRecords > 0 && (
-        <p>
-          <TextLink href={coverageHref(project, m.name)} className="inline-flex min-h-6 items-center touch:min-h-11">
-            {t("milestones.confirm.records", m.uncheckedRecords)}
-          </TextLink>
-        </p>
-      )}
+      {m.remaining > 0 ? <p>{t("milestones.confirm.left", m.remaining)}</p> : m.readinessState === "EMPTY" && <p>{t("milestones.confirm.empty")}</p>}
       {lines.length > 0 && (
         <ul className="list-disc pl-5">
           {lines.map((line) => (
             <li key={line.kind}>
-              <TextLink
-                href={workspaceHref(project, m.id, { kind: line.kind })}
-                className="inline-flex min-h-6 items-center touch:min-h-11"
-              >
+              <TextLink href={workspaceHref(project, m.id, { kind: line.kind })} className="inline-flex min-h-6 items-center touch:min-h-11">
                 {t(line.key, line.count)}
               </TextLink>
             </li>
@@ -82,10 +68,6 @@ function Groups({ milestones, project }: { milestones: Readiness[]; project: str
               {m.remaining > 0 ? (
                 <TextLink href={workspaceHref(project, m.id)} className="inline-flex min-h-6 items-center touch:min-h-11">
                   {t("milestones.confirm.stays", m.name, m.remaining)}
-                </TextLink>
-              ) : m.uncheckedRecords > 0 ? (
-                <TextLink href={coverageHref(project, m.name)} className="inline-flex min-h-6 items-center touch:min-h-11">
-                  {t("milestones.confirm.unchecked", m.name, m.uncheckedRecords)}
                 </TextLink>
               ) : state === "EMPTY" ? (
                 t("milestones.confirm.nothing", m.name)
@@ -148,17 +130,11 @@ export function useLifecycle({ action, fields, onSaved }: Options): {
     const title = single
       ? t(`milestones.confirm.${refused ? "refusedTitle" : "title"}.${target}`, first?.name)
       : t(`milestones.confirm.${refused ? "refusedTitles" : "titles"}.${target}`, milestones.length);
-    const note = refused
-      ? t(`milestones.confirm.rule.${target}`)
-      : [!single && t("milestones.confirm.notes"), changes && t(`milestones.confirm.note.${target}`)].filter(Boolean).join(" ");
+    const note = refused ? t(`milestones.confirm.rule.${target}`) : [!single && t("milestones.confirm.notes"), changes && t(`milestones.confirm.note.${target}`)].filter(Boolean).join(" ");
     dialog = (
       <Dialog open onClose={() => !busy && setQuestion(null)} title={title}>
         <div className="space-y-4">
-          {single ? (
-            first && <Left m={first} project={String(fields.project ?? "")} />
-          ) : (
-            <Groups milestones={milestones} project={String(fields.project ?? "")} />
-          )}
+          {single ? first && <Left m={first} project={String(fields.project ?? "")} /> : <Groups milestones={milestones} project={String(fields.project ?? "")} />}
           {!refused && unverified > 0 && <p>{t("milestones.confirm.unverified", unverified)}</p>}
           {skipped > 0 && <p>{t("milestones.confirm.skipped", skipped)}</p>}
           {note && <p className="text-sm text-muted">{note}</p>}

@@ -40,6 +40,11 @@ public final class InstallPrompts {
         this.terminalCheck = Objects.requireNonNull(terminalCheck, "terminalCheck");
     }
 
+    /** Production prompt reader bound to {@code System.console().isTerminal()}. */
+    public static InstallPrompts interactive(CliOutput output, Supplier<InputStream> inputSupplier) {
+        return new InstallPrompts(output, inputSupplier, InstallPrompts::hasInteractiveTerminal);
+    }
+
     public boolean canPrompt() {
         return terminalCheck.getAsBoolean();
     }
@@ -100,7 +105,7 @@ public final class InstallPrompts {
         }
     }
 
-    static boolean hasInteractiveTerminal() {
+    private static boolean hasInteractiveTerminal() {
         Console console = System.console();
         return console != null && console.isTerminal();
     }

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Uploads one package of the test SDK, as the release holds it, to GitHub Packages of the repository, with GITHUB_TOKEN. It has
-# no registry for Python packages.
+# Uploads one package of the test SDK, as the release holds it, to one registry.
 #
-# publish-test-sdk.sh github <maven|npm> <folder of the packages> <version>
+# publish-test-sdk.sh <github|mirror> <maven|npm|pypi> <folder of the packages> <version>
 #
-# The first argument names the registry. The workflow on main runs the script of the released tag, and the scripts of the
-# releases of before take the argument, so it stays.
+#   github: GitHub Packages of the repository, with GITHUB_TOKEN. It has no registry for Python packages.
+#   mirror: the hosted repositories of the package mirror, with its address and the login that may upload there, which is not the
+#           login that reads the mirror. A repository without them, such as a fork, uploads nothing.
 #
 # A registry keeps a version for good and refuses it the second time, so a run that failed is started again for its failed jobs
-# alone. No login is an argument of a command: it is in the environment or in a private file for the time of the call.
+# alone. No login is an argument of a command: it is in the environment, in a private file for the time of the call or on standard input.
 set -euo pipefail
 
 registry="$1"
@@ -17,22 +17,67 @@ packages="$(cd "$3" && pwd)"
 version="$4"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 
-if [ "$registry" != github ]; then
-  echo "no such registry: $registry" >&2
-  exit 1
-fi
+trimmed() {
+  printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
 
-case "$kind" in
-  maven)
-    SDK_VERSION="$version" SDK_JAR="$packages/ledger-test-adapter.jar" SDK_REPOSITORY="https://maven.pkg.github.com/$GITHUB_REPOSITORY" \
-      SDK_USER="$GITHUB_ACTOR" SDK_PASSWORD="$GITHUB_TOKEN" "$root/gradlew" --no-daemon -p "$root/adapters/publish" publish
+case "$registry" in
+  github)
+    maven="https://maven.pkg.github.com/$GITHUB_REPOSITORY"
+    npm="npm.pkg.github.com/"
+    user="$GITHUB_ACTOR"
+    password="$GITHUB_TOKEN"
+    npm_login="_authToken=$password"
     ;;
-  npm)
+  mirror)
+    if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_PUBLISH_USER:-}" ] || [ -z "${NEXUS_PUBLISH_PASSWORD:-}" ]; then
+      echo "Nexus publishing secrets not configured; nothing is uploaded there."
+      exit 0
+    fi
+    url="$(trimmed "$NEXUS_MIRROR_URL" | sed 's:/*$::')"
+    case "$url" in
+      https://?*) ;;
+      *)
+        echo "The address of the Nexus mirror is no https address." >&2
+        exit 1
+        ;;
+    esac
+    maven="$url/repository/maven-releases"
+    npm="${url#https://}/repository/npm-hosted/"
+    pypi="$url/repository/pypi-hosted/"
+    user="$(trimmed "$NEXUS_PUBLISH_USER")"
+    password="$(trimmed "$NEXUS_PUBLISH_PASSWORD")"
+    login="$(printf '%s:%s' "$user" "$password" | base64 | tr -d '\r\n')"
+    sh "$root/.github/scripts/hide-nexus-mirror.sh"
+    # the runner hides the secrets as they are, and not this form of them
+    printf '::add-mask::%s\n' "$login"
+    npm_login="_auth=$login"
+    ;;
+  *)
+    echo "no such registry: $registry" >&2
+    exit 1
+    ;;
+esac
+
+case "$registry-$kind" in
+  *-maven)
+    SDK_VERSION="$version" SDK_JAR="$packages/ledger-test-adapter.jar" SDK_REPOSITORY="$maven" SDK_USER="$user" \
+      SDK_PASSWORD="$password" "$root/gradlew" --no-daemon -p "$root/adapters/publish" publish
+    ;;
+  *-npm)
     config="$(umask 077 && mktemp)"
     trap 'rm -f -- "$config"' EXIT
-    printf '//npm.pkg.github.com/:_authToken=%s\n' "$GITHUB_TOKEN" > "$config"
+    printf '//%s:%s\n' "$npm" "$npm_login" > "$config"
     NPM_CONFIG_USERCONFIG="$config" npm publish "$packages/jaeseongs95-veridger-test-adapter-$version.tgz" \
-      --ignore-scripts --registry "https://npm.pkg.github.com/"
+      --ignore-scripts --registry "https://$npm"
+    ;;
+  mirror-pypi)
+    # the form that every Python registry takes; the login is an Authorization header read from standard input
+    printf 'header = "Authorization: Basic %s"\n' "$login" | curl --config - --fail-with-body --silent --show-error \
+      --form-string ':action=file_upload' --form-string 'protocol_version=1' --form-string 'metadata_version=2.4' \
+      --form-string 'name=veridger-pytest' --form-string "version=$version" \
+      --form-string 'filetype=bdist_wheel' --form-string 'pyversion=py3' \
+      --form "content=@$packages/veridger_pytest-$version-py3-none-any.whl" "$pypi"
     ;;
   *)
     echo "$registry has no registry for $kind" >&2

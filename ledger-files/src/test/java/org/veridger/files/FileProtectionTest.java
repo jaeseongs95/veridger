@@ -19,7 +19,6 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
-import java.util.Set;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -158,7 +157,7 @@ class FileProtectionTest {
     @DisplayName("the ACL protection with a reader lets that account read a folder, and reports it when it may write")
     void aclWithAReader() throws IOException {
         InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
-        FileProtection.Acl acl = new FileProtection.Acl(OWNER, Set.of(OTHER), false);
+        FileProtection.Acl acl = new FileProtection.Acl(OWNER, OTHER, false);
 
         assertThat(acl.entries(true)).hasSize(2);
         assertThat(acl.entries(false)).hasSize(2);
@@ -180,7 +179,7 @@ class FileProtectionTest {
             + "of a folder holds, is an exposure on a file")
     void theReaderOfAFileHasTheReadOfAFile() throws IOException {
         InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
-        FileProtection.Acl acl = new FileProtection.Acl(OWNER, Set.of(OTHER), false);
+        FileProtection.Acl acl = new FileProtection.Acl(OWNER, OTHER, false);
 
         assertThat(acl.openExposure(path(files, "/file", acl.entries(false).toArray(AclEntry[]::new)))).isEmpty();
         assertThat(acl.openExposure(path(files, "/runnable", fullControl(OWNER), allow(OTHER, ServicePrincipalAcl.READ_FOLDER))))
@@ -202,9 +201,9 @@ class FileProtectionTest {
         Path folder = path(files, "/folder", fullControl(OWNER), fullControl(system));
         Path foreign = path(files, "/foreign", fullControl(OWNER), fullControl(OTHER));
 
-        assertThat(new FileProtection.Acl(OWNER, Set.of(), true).openExposure(folder)).isEmpty();
-        assertThat(new FileProtection.Acl(OWNER, Set.of(), false).openExposure(folder)).contains(new Exposure.AclPrincipal(system.name()));
-        assertThat(new FileProtection.Acl(OWNER, Set.of(), true).openExposure(foreign)).contains(new Exposure.AclPrincipal("other"));
+        assertThat(new FileProtection.Acl(OWNER, null, true).openExposure(folder)).isEmpty();
+        assertThat(new FileProtection.Acl(OWNER, null, false).openExposure(folder)).contains(new Exposure.AclPrincipal(system.name()));
+        assertThat(new FileProtection.Acl(OWNER, null, true).openExposure(foreign)).contains(new Exposure.AclPrincipal("other"));
     }
 
     @Test
@@ -260,7 +259,7 @@ class FileProtectionTest {
         assertThat(ownerOnly.openExposure(file)).contains(new Exposure.AclPrincipal(everyone.getName()));
         assertThat(ownerOnly.settle(file, true)).isEmpty();
         assertThat(ownerOnly.openExposure(file)).isEmpty();
-        assertThat(new FileProtection.Acl(owner, Set.of(ServicePrincipalAcl.principal(fs)), false).entries(false)).hasSize(2);
+        assertThat(new FileProtection.Acl(owner, ServicePrincipalAcl.principal(fs), false).entries(false)).hasSize(2);
     }
 
     @Test

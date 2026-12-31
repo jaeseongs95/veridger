@@ -22,7 +22,7 @@ for file in "$PROC_DIR"/[0-9]*/cmdline; do
 done
 component="${VERIDGER_COMPONENT:-mcp-server}"
 for name in cli server-tool admin-web mcp-server; do
-    if [[ -n "${running["x$LIB_DIR/ledger-$name.jar"]:-}${running["x$LIB_DIR/run/$name/ledger-$name.jar"]:-}" ]]; then
+    if [[ -n "${running["x$LIB_DIR/ledger-$name.jar"]:-}" ]]; then
         component="$name"
     fi
 done

@@ -19,10 +19,6 @@ jobs:
   checks:
     name: Check main
     if: github.ref == 'refs/heads/main'
-    # what the ledger job of the called workflow asks for; its other jobs read only
-    permissions:
-      contents: read
-      id-token: write
     uses: ./.github/workflows/repository-checks.yml
     secrets: inherit
 
@@ -48,6 +44,14 @@ jobs:
           ref: develop
           path: develop-tree
           persist-credentials: false
+
+      - name: Configure pip Nexus mirror
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

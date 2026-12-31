@@ -7,6 +7,7 @@ import java.util.Optional;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.veridger.commandline.CommandName;
+import org.veridger.commandline.StandaloneCommand;
 
 /** The commands of the server side: the work of the owner on the ledger database, and the installation and care of the server. */
 @RequiredArgsConstructor
@@ -49,9 +50,9 @@ public enum ServerCommand implements CommandName {
     RENDER_DEPLOY("render-deploy", "usage.render-deploy"),
     PREPARE_HOST("prepare-host", "usage.prepare-host"),
     INSTALL_DEFAULT("install-default", "usage.install-default"),
-    /** Runs without the application context, on a small one of its own ({@link SmallContextCommand}). */
+    /** Runs without the application context ({@link StandaloneCommand}). */
     INSTALL("install", "usage.install"),
-    /** Runs without the application context, on a small one of its own ({@link SmallContextCommand}). */
+    /** Runs without the application context ({@link StandaloneCommand}). */
     HOST_UPDATE("host-update", "usage.host-update");
 
     private final String cliName;

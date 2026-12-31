@@ -5,8 +5,9 @@ name: Release Publish
 # veridger-release) before they use any digest; the matching public key is pinned in deploy/ and in ReleaseSignatureVerifier.
 #
 # Two jobs, so that no code of the repository runs where the key is:
-#   build: runs the Gradle build of the tag and hands the assets and SHA256SUMS over as one artifact. It has no secret. The
-#          build takes its libraries and plugins from the public repositories and checks them (gradle/verification-metadata.xml).
+#   build: runs the Gradle build of the tag and hands the assets and SHA256SUMS over as one artifact. Its only secret is the
+#          address and the read login of the package mirror, which the three steps that need them get. The libraries and plugins of
+#          the build come from that mirror alone: without the login, or with a repository elsewhere, the build stops.
 #   sign:  uses the Environment "release" (its deployment branch is main), whose secret RELEASE_SIGNING_SSH_KEY is the private
 #          key. It runs no code of the repository: it takes the artifact, computes SHA256SUMS again from the files and
 #          requires it to be the same, signs it, verifies the signature with the key that the scripts pin, and drafts the release.
@@ -43,6 +44,7 @@ jobs:
       contents: read
     env:
       TAG: ${{ inputs.tag }}
+      NEXUS_MIRROR_REQUIRED: "true"
     steps:
       - name: Check the tag name
         run: |
@@ -96,8 +98,34 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
+      - name: Configure npm Nexus mirror
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
+      - name: Configure Gradle Nexus mirror
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
       - name: Build the release jars
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
         run: ./gradlew --no-daemon assemble
+
+      # pip takes setuptools, which builds the wheel, from the mirror too
+      - name: Configure pip Nexus mirror
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -147,7 +175,6 @@ jobs:
           path: ${{ runner.temp }}/release-assets
           if-no-files-found: error
           retention-days: 1
-          overwrite: true
 
       # the notes link to the documents with paths that work in the repository and break on the page of a release: here, away
       # from the signing key, the links become links to the files of the tag, and the sign job takes the text and runs no script of
@@ -165,7 +192,6 @@ jobs:
           path: ${{ runner.temp }}/release-notes
           if-no-files-found: error
           retention-days: 1
-          overwrite: true
 
   sign:
     name: sign SHA256SUMS and draft the release (no repository code runs here)

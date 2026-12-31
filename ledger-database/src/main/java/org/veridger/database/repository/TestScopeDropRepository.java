@@ -12,14 +12,14 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 
 /**
  * The test cases that were taken out before they were met: out of the test scope of an issue or a task, or out of a milestone,
@@ -118,14 +118,6 @@ public class TestScopeDropRepository {
     public void deleteReturned(String milestone, Collection<String> caseIds) {
         forget(milestone, InLists.read(caseIds, chunk -> jdbc.sql(DROPPED + " AND case_id IN (:ids)")
                 .param("milestone", milestone).param("ids", chunk).query((rs, _) -> dropped(rs)).list()));
-    }
-
-    /** Forgets the drops of an issue or a task, in whatever milestone, whose case its scope has again. */
-    public void deleteReturned(Owner owner) {
-        jdbc.sql("DELETE FROM test_scope_drop WHERE owner_entity = :entity AND owner_id = :id "
-                + "AND EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = test_scope_drop.owner_entity "
-                + "AND m.owner_id = test_scope_drop.owner_id AND m.case_id = test_scope_drop.case_id)")
-                .param("entity", owner.entity()).param("id", owner.id()).update();
     }
 
     /**

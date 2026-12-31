@@ -25,7 +25,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** A connection to the MCP server of an installation, as the program of an agent opens it, and what the server answers on it. */
-public record McpConnection(McpSyncClient client) implements AutoCloseable {
+record McpConnection(McpSyncClient client) implements AutoCloseable {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final Duration TIMEOUT = Duration.ofSeconds(120);
@@ -75,7 +75,7 @@ public record McpConnection(McpSyncClient client) implements AutoCloseable {
     }
 
     /** The answer of the server to a call, a refusal included; its form is the same for every tool. */
-    public JsonNode envelope(String tool, Object input) {
+    JsonNode envelope(String tool, Object input) {
         CallToolResult result = send(tool, input);
         JsonNode envelope = MAPPER.valueToTree(result.structuredContent());
         assertThat(envelope.path("ok").isBoolean()).as("%s answered %s", tool, result.content()).isTrue();
@@ -86,14 +86,14 @@ public record McpConnection(McpSyncClient client) implements AutoCloseable {
     }
 
     /** The data of a call that has to succeed. */
-    public JsonNode data(String tool, Object input) {
+    JsonNode data(String tool, Object input) {
         JsonNode envelope = envelope(tool, input);
         assertThat(envelope.path("ok").asBoolean()).as("%s was refused: %s", tool, envelope).isTrue();
         return envelope.path("data");
     }
 
     /** The error code of a call that has to be refused. */
-    public String refusal(String tool, Object input) {
+    String refusal(String tool, Object input) {
         JsonNode envelope = envelope(tool, input);
         assertThat(envelope.path("ok").asBoolean()).as("%s has to be refused, and was done: %s", tool, envelope).isFalse();
         return envelope.path("error").path("code").asString();

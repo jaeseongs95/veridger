@@ -28,16 +28,8 @@ dependencies {
     // The test database support: the settings of the database and the passwords read from their files, the name of a test
     // schema, and the PostgreSQL JDBC driver (a test fixture dependency: the tests connect as the owner to read the rows).
     systemTestImplementation(testFixtures(project(":ledger-database")))
-    // ChildEnvironment: the variables of the programs that a test starts in the place of a user.
-    systemTestImplementation(testFixtures(project(":ledger-attestation")))
     // The waits of the test platform (its main part only: no database support of its own, no Spring).
     systemTestImplementation(project(":ledger-test-platform"))
-    // The headless browser in which the owner of the installed product reads and handles the ledger.
-    systemTestImplementation(project(":ledger-test-platform")) {
-        capabilities {
-            requireCapability("org.veridger:ledger-test-platform-browser")
-        }
-    }
     // The MCP Java SDK client (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     systemTestImplementation(libs.mcp.sdk)
     systemTestImplementation("tools.jackson.core:jackson-databind")
@@ -66,12 +58,7 @@ tasks.named<Test>("systemTest") {
             filePrefix = prefix
         })
     }
-    // The test adapters of Python and JavaScript are released beside the jars: the tests run the files of this repository.
-    val adapters = rootDir.resolve("adapters")
-    inputs.files(fileTree(adapters) { include("js/*.js", "pytest/*.py") }).withPropertyName("adapters")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("ledger.test.adapters", adapters.absolutePath)
-    // The installer lists the digests of the WinSW that it accepts; the test of its services takes them from there.
+    // The installer lists the digests of the WinSW that it accepts; the test of the installed services takes them from there.
     val installer = rootDir.resolve("deploy/install.cmd")
     inputs.file(installer).withPropertyName("installer").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("ledger.test.installer", installer.absolutePath)

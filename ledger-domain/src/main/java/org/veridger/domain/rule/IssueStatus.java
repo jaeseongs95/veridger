@@ -13,7 +13,7 @@ import org.veridger.domain.value.SessionKey;
 
 /** Status of an issue, with the transition policy as a pure function of the facts handed in. */
 public enum IssueStatus implements LifecycleState {
-    OPEN, ACTIVE, RESOLVED, VERIFIED, NOT_AN_ISSUE, DISPUTED, MERGED;
+    OPEN, RESOLVED, VERIFIED, NOT_AN_ISSUE, DISPUTED, MERGED;
 
     @Override
     public boolean verification() {
@@ -21,8 +21,7 @@ public enum IssueStatus implements LifecycleState {
     }
 
     /**
-     * Checks a move from this status to {@code to}: same state is refused, ACTIVE (the work has started) is reached from
-     * OPEN only, so a return of reported work goes to OPEN, RESOLVED requires at least one recorded
+     * Checks a move from this status to {@code to}: same state is refused, RESOLVED requires at least one recorded
      * deliverable, and leaving VERIFIED requires evidence. Entering VERIFIED requires the issue to be RESOLVED, with
      * evidence, deliverables, and an independent reviewer session.
      *
@@ -41,11 +40,6 @@ public enum IssueStatus implements LifecycleState {
             throw evidenceRequired(to);
         }
         switch (to) {
-            case ACTIVE -> {
-                if (this != OPEN) {
-                    throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(name(), to.name()));
-                }
-            }
             case VERIFIED -> {
                 if (this != RESOLVED) {
                     throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(name(), to.name()));

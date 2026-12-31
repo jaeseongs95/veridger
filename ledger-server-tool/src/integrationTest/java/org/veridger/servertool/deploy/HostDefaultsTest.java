@@ -11,6 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -18,7 +19,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.HostDefaults;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -119,7 +119,7 @@ class HostDefaultsTest {
     @DisplayName("ledger-cli install places a Windows instance under HostDefaults.WINDOWS_HOME_ROOT/<name> when --home is omitted")
     void theInstallerOfWindowsUsesTheHomeRootOfTheLayout(@TempDir Path tempDir) {
         InstallPlan plan = InstallOptions.parseAndResolve(
-                CommandLines.options(
+                new DefaultApplicationArguments(
                         "--platform=windows",
                         "--name=" + INSTANCE,
                         "--jars=" + tempDir.resolve("jars"),
@@ -131,7 +131,7 @@ class HostDefaultsTest {
                         "--app-account=ledger_app",
                         "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger",
                         "--non-interactive"),
-                new InstallOptions.PackagedDefaultsSource(),
+                InstallOptions.DefaultsSource.packaged(),
                 new InstallPrompts(new RecordingOutput(), java.io.InputStream::nullInputStream, () -> false),
                 tempDir);
 

@@ -3,8 +3,6 @@
 package org.veridger.servertool.secret;
 
 import java.nio.file.Path;
-import java.util.function.Function;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.ProcessUser;
 
@@ -16,10 +14,15 @@ import org.veridger.commandline.ProcessUser;
  * A name that belongs to no folder is refused with {@code UNKNOWN_SECRET_NAME} before anything is asked or written.
  */
 @Component
-@RequiredArgsConstructor
 public class SecretVault {
 
-    private final Function<SecretFolder, SecretStore> stores;
+    private final Path root;
+    private final ProcessUser processUser;
+
+    SecretVault(SecretsProperties properties, ProcessUser processUser) {
+        this.root = properties.directory();
+        this.processUser = processUser;
+    }
 
     /**
      * The store of the folder the name belongs in.
@@ -27,7 +30,7 @@ public class SecretVault {
      * @throws org.veridger.commandline.FailureException UNKNOWN_SECRET_NAME
      */
     SecretStore folderOf(SecretName name) {
-        return stores.apply(SecretFolder.of(name));
+        return new SecretStore(root.resolve(SecretFolder.of(name).directory()), root.getParent(), processUser);
     }
 
     /** Refuses early (before the user types anything) when a secret cannot be stored; creates nothing. See {@link SecretStore#check}. */

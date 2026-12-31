@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.ErrorCode;
@@ -46,10 +46,10 @@ final class DeployInputReader {
      * @throws UsageException MISSING_ARGUMENT for a required option that is absent; INVALID_DEPLOY_VALUE for a value that is
      *         not plain or not possible
      */
-    DeployInput read(CommandContext context) {
+    DeployInput read(ApplicationArguments arguments) {
         Map<String, String> values = new HashMap<>();
         for (String option : DeployOptions.ALL) {
-            CliOptions.value(context, option).ifPresent(value -> values.put(option, value));
+            CliOptions.value(arguments, option).ifPresent(value -> values.put(option, value));
         }
         DeployParameters parameters = parameters(values);
         try {

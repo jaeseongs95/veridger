@@ -3,15 +3,14 @@
 package org.veridger.database.driver;
 
 import javax.sql.DataSource;
+import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.schema.ApplicationAccountAccess;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.schema.SchemaVerifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.database.schema.ApplicationAccountAccess;
-import org.veridger.database.schema.GrantTemplate;
-import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.schema.SchemaVerifier;
 
 /**
  * The check whether the application account can use the ledger schema ({@link ApplicationAccountAccess}), for the tool that runs
@@ -29,13 +28,13 @@ public class ApplicationAccountConfiguration {
     /** A {@code @Bean} method because the type is made from settings that the tool binds, over a data source that no component is. */
     @Bean
     ApplicationAccountAccess applicationAccountAccess(RegisteredDriver driver, ApplicationAccountSettings account,
-            ResourcePatternResolver resolver, SchemaProperties schema, GrantTemplate grants) {
+            ResourcePatternResolver resolver, SchemaProperties schema) {
         LedgerJdbcProperties application = account.settings();
         if (application == null) {
             return ApplicationAccountAccess.notConfigured();
         }
         DataSource connections = DriverDataSources.applicationAccountDataSource(driver, application, schema.name());
         return new ApplicationAccountAccess(application.username(), new SchemaVerifier(
-                new SchemaHistoryRepository(JdbcClient.create(connections), connections), resolver, schema, grants));
+                new SchemaHistoryRepository(JdbcClient.create(connections), connections), resolver, schema));
     }
 }

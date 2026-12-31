@@ -14,11 +14,6 @@ public class CliExitCodeMapper implements ExitCodeExceptionMapper {
 
     private final CliErrorTranslator translator;
 
-    /** The mapper where no container makes one. */
-    static CliExitCodeMapper over(CliErrorTranslator translator) {
-        return new CliExitCodeMapper(translator);
-    }
-
     @Override
     public int getExitCode(Throwable exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {

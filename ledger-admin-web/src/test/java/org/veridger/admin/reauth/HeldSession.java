@@ -22,7 +22,7 @@ import org.veridger.testing.Waits;
 @RequiredArgsConstructor
 final class HeldSession extends MockHttpSession {
 
-    private static final Duration LIMIT = Waits.STUCK;
+    private static final Duration LIMIT = Duration.ofSeconds(10);
 
     private final String attribute;
     private final AtomicBoolean stopped = new AtomicBoolean();

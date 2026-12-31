@@ -11,11 +11,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ServiceRole;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -39,7 +37,7 @@ class SecretStoreReadRuleTest {
     Path tmp;
 
     private static SecretStore store(Path directory) {
-        return new SecretStore(directory, directory.getParent(), SystemProcessUser.create(), Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
+        return new SecretStore(directory, directory.getParent(), SystemProcessUser.create());
     }
 
     private static void assumeProtectable(Path path) {
@@ -65,7 +63,7 @@ class SecretStoreReadRuleTest {
 
         assertThat(Files.readString(file)).isEqualTo("new-value");
         assertThat(BroadAccess.reachedByOthers(directory)).as("the existing directory is not narrowed").isTrue();
-        assertThat(BroadAccess.ownerServiceAndUpdaterRead(file)).as("what the store creates is owner-only").isTrue();
+        assertThat(BroadAccess.ownerAndServiceRead(file)).as("what the store creates is owner-only").isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6406")
@@ -128,7 +126,7 @@ class SecretStoreReadRuleTest {
 
         Path file = store(directory).store(NAME, "v".toCharArray());
 
-        assertThat(BroadAccess.ownerServiceAndUpdaterRead(directory)).as("directory").isTrue();
-        assertThat(BroadAccess.ownerServiceAndUpdaterRead(file)).as("file").isTrue();
+        assertThat(BroadAccess.ownerAndServiceRead(directory)).as("directory").isTrue();
+        assertThat(BroadAccess.ownerAndServiceRead(file)).as("file").isTrue();
     }
 }

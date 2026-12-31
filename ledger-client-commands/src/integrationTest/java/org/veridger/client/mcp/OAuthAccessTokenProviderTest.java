@@ -218,16 +218,16 @@ class OAuthAccessTokenProviderTest {
             FutureTask<String> second = new FutureTask<>(() -> client.provider().login(resource));
             Thread.ofPlatform().daemon().start(first);
             try {
-                Waits.untilOrFail("the first sign-in asks for a new token", Waits.STUCK,
+                Waits.untilOrFail("the first sign-in asks for a new token", Duration.ofSeconds(10),
                         () -> server.refreshRequests().size() == 1);
                 Thread waiting = Thread.ofPlatform().daemon().start(second);
-                Waits.untilOrFail("the second sign-in waits for the lock of the token file", Waits.STUCK,
+                Waits.untilOrFail("the second sign-in waits for the lock of the token file", Duration.ofSeconds(10),
                         () -> waitsForAFileLock(waiting));
             } finally {
                 release.countDown();
             }
-            assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("access-two");
-            assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("access-two");
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
 
             assertThat(server.refreshRequests()).hasSize(1);
             assertThat(client.browserCalls).hasValue(1);
@@ -630,7 +630,7 @@ class OAuthAccessTokenProviderTest {
     /** One request to a loopback address, as the browser or a program of this machine would make it. */
     private static HttpResponse<Void> send(String method, String address) throws IOException {
         try (HttpClient client = HttpClient.newHttpClient()) {
-            return client.send(HttpRequest.newBuilder(URI.create(address)).timeout(Waits.STUCK)
+            return client.send(HttpRequest.newBuilder(URI.create(address)).timeout(java.time.Duration.ofSeconds(5))
                     .method(method, HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -1227,7 +1227,7 @@ class OAuthAccessTokenProviderTest {
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             URI callback = URI.create(parameters.get("redirect_uri") + "?" + queryFor.apply(parameters.get("state")));
             try (HttpClient client = HttpClient.newHttpClient()) {
-                client.send(HttpRequest.newBuilder(callback).timeout(Waits.STUCK)
+                client.send(HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5))
                         .GET().build(), HttpResponse.BodyHandlers.discarding());
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -1266,7 +1266,7 @@ class OAuthAccessTokenProviderTest {
                     + URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8));
             try (HttpClient client = HttpClient.newHttpClient()) {
                 HttpResponse<Void> response = client.send(
-                        HttpRequest.newBuilder(callback).timeout(Waits.STUCK).GET().build(),
+                        HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5)).GET().build(),
                         HttpResponse.BodyHandlers.discarding());
                 if (response.statusCode() != 200) {
                     throw new IOException("Loopback callback was rejected");

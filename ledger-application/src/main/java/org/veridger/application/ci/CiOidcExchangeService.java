@@ -59,12 +59,12 @@ public class CiOidcExchangeService {
     private final ExchangeRateLimiter limiter;
 
     CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock,
-            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random, ExchangeRateLimiter limiter) {
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.steps = steps;
         this.verifier = verifier;
         this.clock = clock;
         this.random = random;
-        this.limiter = limiter;
+        this.limiter = new ExchangeRateLimiter(clock, RATE_LIMIT_PER_MINUTE, MAX_TRACKED_POLICIES);
     }
 
     /**

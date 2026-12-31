@@ -125,15 +125,6 @@ public final class BroadAccess {
 
     /** True when the file or folder allows only the process account, and the service account the read of a file or of a folder. */
     public static boolean ownerAndServiceRead(Path path) {
-        return ownerAndRead(path, List.of(WellKnownAccount.SERVICE));
-    }
-
-    /** As {@link #ownerAndServiceRead}, for a secret of an installation: the host updater, which runs as SYSTEM, reads it too. */
-    public static boolean ownerServiceAndUpdaterRead(Path path) {
-        return ownerAndRead(path, List.of(WellKnownAccount.SERVICE, WellKnownAccount.SYSTEM));
-    }
-
-    private static boolean ownerAndRead(Path path, List<WellKnownAccount> readers) {
         try {
             PosixFileAttributeView posix = findPosixView(path);
             if (posix != null) {
@@ -144,15 +135,11 @@ public final class BroadAccess {
                 throw new IllegalStateException("the file system of " + path + " has neither POSIX permissions nor ACLs");
             }
             UserPrincipal owner = ProcessAccount.principal(path.getFileSystem());
-            List<UserPrincipal> reading = new ArrayList<>();
-            for (WellKnownAccount reader : readers) {
-                reading.add(ServicePrincipalAcl.principal(path.getFileSystem(), reader, WellKnownAccounts.host()));
-            }
+            UserPrincipal service = ServicePrincipalAcl.principal(path.getFileSystem());
             boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
             List<AclEntry> entries = acl.getAcl();
             return !entries.isEmpty() && entries.stream().allMatch(entry -> entry.type() == AclEntryType.ALLOW
-                    && (entry.principal().equals(owner) || reading.stream()
-                            .anyMatch(reader -> ServicePrincipalAcl.isServiceRead(entry, reader, directory))));
+                    && (entry.principal().equals(owner) || ServicePrincipalAcl.isServiceRead(entry, service, directory)));
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the protection of " + path, e);
         }

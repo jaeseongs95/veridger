@@ -10,7 +10,6 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Objects;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 
@@ -73,26 +72,25 @@ public record NewFile(String permissions, boolean exact, @Nullable UserPrincipal
      * says so where the file system has POSIX permissions, and an ACL with that account alone where it has ACLs.
      */
     public static NewFile ownerOnly(Path directory) throws IOException {
-        NewFile file = of(NewFileMode.PRIVATE);
-        return FileKind.of(directory) == FileKind.ACL ? privateFile(file, directory, Set.of()) : file;
+        return privateFile(directory, null);
     }
 
     /**
-     * As {@link #ownerOnly}, and where the file system has ACLs the accounts of the services of {@code roles} read the file too:
-     * a secret that the installing user keeps for them.
+     * As {@link #ownerOnly}, and where the file system has ACLs the account that the services run as reads the file too: a
+     * secret that the installing user keeps for them.
      */
-    public static NewFile ownerAndServices(Path directory, InstalledServices services, Set<ServiceRole> roles)
-            throws IOException {
+    public static NewFile ownerAndService(Path directory, WindowsServiceAccount service) throws IOException {
+        return privateFile(directory, service);
+    }
+
+    private static NewFile privateFile(Path directory, @Nullable WindowsServiceAccount service) throws IOException {
         NewFile file = of(NewFileMode.PRIVATE);
         if (FileKind.of(directory) != FileKind.ACL) {
             return file;
         }
-        return privateFile(file, directory, services.principals(directory.getFileSystem(), roles));
-    }
-
-    private static NewFile privateFile(NewFile file, Path directory, Set<UserPrincipal> readers) throws IOException {
         FileSystem fileSystem = directory.getFileSystem();
-        FileProtection acl = new FileProtection.Acl(ProcessAccount.principal(fileSystem), readers, false);
+        UserPrincipal reader = service == null ? null : ServicePrincipalAcl.principal(fileSystem, service);
+        FileProtection acl = new FileProtection.Acl(ProcessAccount.principal(fileSystem), reader, false);
         return file.protectedBy(new Protection() {
             @Override
             public FileAttribute<?>[] fileAttributes() {

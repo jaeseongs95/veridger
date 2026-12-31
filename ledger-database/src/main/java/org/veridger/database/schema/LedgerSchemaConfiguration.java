@@ -2,11 +2,6 @@
 
 package org.veridger.database.schema;
 
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.FilterType;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.HistoryMilestoneRepository;
@@ -17,6 +12,10 @@ import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.FilterType;
 
 /**
  * The schema services: the migrator, the service that applies one file, the schema placement service and the grant applier
@@ -36,16 +35,9 @@ import org.veridger.database.repository.TestTagFillRepository;
         type = FilterType.ASSIGNABLE_TYPE, classes = {SchemaGuard.class, LedgerSchemaGuardConfiguration.class}))
 @ComponentScan(basePackageClasses = SchemaHistoryRepository.class, useDefaultFilters = false,
         includeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE,
-                classes = {SchemaHistoryRepository.class, SchemaPlacementRepository.class, SessionClockRepository.class,
-                        DatabaseEncodingRepository.class,
+                classes = {SchemaHistoryRepository.class, SchemaPlacementRepository.class, SessionClockRepository.class, DatabaseEncodingRepository.class,
                         MigrationDataCheckRepository.class, HistoryMilestoneFillRepository.class,
                         HistoryMilestoneRepository.class, TestTagFillRepository.class, IdAllocator.class,
                         SqlBuilder.class}))
 public class LedgerSchemaConfiguration {
-
-    /** One template for the grant step and the start check, so both read the same tables. */
-    @Bean
-    GrantTemplate grantTemplate() {
-        return GrantTemplate.packaged();
-    }
 }

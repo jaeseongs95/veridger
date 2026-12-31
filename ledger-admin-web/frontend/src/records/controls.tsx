@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
+import { useKit } from "@/devices/kit";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Input } from "@/ui/field";
@@ -24,7 +24,7 @@ export function SearchBox({ label, value, onSearch, className, live, example }: 
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => setText(value ?? ""), [value]);
   return (
-    <search className={cx("relative block min-w-0", className)}>
+    <search className={cx("relative block", className)}>
       <form
         onKeyDown={holdComposingEnter}
         onSubmit={(event) => {

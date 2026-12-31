@@ -126,10 +126,6 @@ final class InstallBackup implements AutoCloseable {
     private static List<Path> trackedPaths(InstallPlan plan) {
         List<Path> paths = new ArrayList<>();
         Path lib = plan.lib();
-        // first, so that they are put back last: when the JARs that they were made of are in place again
-        for (String program : List.of("mcp", "admin", "server-tool")) {
-            paths.add(lib.resolve("run").resolve(program + ".args"));
-        }
         paths.add(lib.resolve(DeployLayout.CLI_JAR));
         paths.add(lib.resolve(DeployLayout.SERVER_TOOL_JAR));
         paths.add(lib.resolve(DeployLayout.MCP_JAR));

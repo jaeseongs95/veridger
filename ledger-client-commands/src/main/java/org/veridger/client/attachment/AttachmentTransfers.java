@@ -9,9 +9,10 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.context.annotation.Lazy;
-import org.springframework.stereotype.Component;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliException;
+import org.veridger.commandline.InstallDefaults;
+import org.veridger.commandline.PackagedSeed;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,14 +22,20 @@ import tools.jackson.databind.json.JsonMapper;
  * commands, because the code is theirs. A transfer goes to the address that the server gave for it, else to the server that the
  * caller names, and never to a server that nobody named.
  */
-@Component
-@Lazy
-@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttachmentTransfers {
 
     private final JsonMapper json;
     private final UploadClient uploads;
     private final DownloadClient downloads;
+
+    /** Makes the transfers with an HTTP client of their own, which lasts as long as they do. */
+    public static AttachmentTransfers create(JsonMapper json) {
+        TransferEndpoint endpoint = new TransferEndpoint(new InstallDefaults(new PackagedSeed()));
+        TransferHttp http = TransferHttp.create(json, HttpConnections.clientOfThisProcess());
+        return new AttachmentTransfers(json, new UploadClient(endpoint, http),
+                new DownloadClient(endpoint, http, DownloadClient.IDLE));
+    }
 
     /**
      * Reads the files and declares them as {@code artifact_begin} takes them.

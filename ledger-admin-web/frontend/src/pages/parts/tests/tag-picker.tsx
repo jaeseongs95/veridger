@@ -39,31 +39,14 @@ export function useChoiceSearch(label: string) {
   return { wanted: (composing ?? search).trim().toLowerCase(), input, reset };
 }
 
-export function TagPicker({
-  choices,
-  chosen,
-  onChange,
-  error,
-  manageHref,
-}: {
-  choices: TagChoice[];
-  chosen: string[];
-  onChange: (tags: string[]) => void;
-  error?: string;
-  manageHref: string;
-}) {
+export function TagPicker({ choices, chosen, onChange, error, manageHref }: { choices: TagChoice[]; chosen: string[]; onChange: (tags: string[]) => void; error?: string; manageHref: string }) {
   const { wanted, input, reset } = useChoiceSearch(t("tests.cases.tagsSearch"));
   const shown = choices.filter((tag) => `${tag.name} ${tag.code}`.toLowerCase().includes(wanted));
   const selected = choices.filter((tag) => chosen.includes(tag.code));
   const without = (code: string) => chosen.filter((one) => one !== code);
   return (
     // a fieldset is at least as wide as its longest chip unless it is told otherwise, and widened the whole form
-    <FieldGroup
-      className="min-w-0 grid-cols-[minmax(0,1fr)]"
-      legend={t("tests.cases.tags")}
-      hint={t(choices.length ? "tests.cases.tagsHelp" : "tests.cases.tagsNone")}
-      error={error}
-    >
+    <FieldGroup className="min-w-0 grid-cols-[minmax(0,1fr)]" legend={t("tests.cases.tags")} hint={t(choices.length ? "tests.cases.tagsHelp" : "tests.cases.tagsNone")}>
       {choices.length === 0 ? (
         <p>
           <TextLink href={manageHref}>{t("tests.cases.tagsManage")}</TextLink>
@@ -79,12 +62,7 @@ export function TagPicker({
                     {tag.name}
                   </span>
                   <Code className="ml-1.5 shrink-0 text-muted">{tag.code}</Code>
-                  <Button
-                    look="ghost"
-                    icon={<X />}
-                    label={t("tests.cases.unchoose", tag.name)}
-                    onClick={() => onChange(without(tag.code))}
-                  />
+                  <Button look="ghost" icon={<X />} label={t("tests.cases.unchoose", tag.name)} onClick={() => onChange(without(tag.code))} />
                 </span>
               ))}
             />
@@ -122,6 +100,11 @@ export function TagPicker({
             </div>
           </Disclosure>
         </>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-bad">
+          {error}
+        </p>
       )}
     </FieldGroup>
   );

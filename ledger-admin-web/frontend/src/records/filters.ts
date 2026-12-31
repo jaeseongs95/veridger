@@ -63,8 +63,6 @@ export function useFilters({ path, filters, search, keep, own = {} }: FiltersPro
   return {
     /** Shows the list with these parameters changed, from its first page. */
     open,
-    /** The same as a link: what is not named stays as it is. */
-    hrefWith: address,
     active: filters.filter(isActive),
     /** Whether anything narrows the list, the search too. */
     narrowed: all.some(isActive) || Object.values(own).some((value) => chosenOf(value).length > 0),

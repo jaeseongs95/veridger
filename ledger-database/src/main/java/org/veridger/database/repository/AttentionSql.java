@@ -2,9 +2,7 @@
 
 package org.veridger.database.repository;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -28,9 +26,6 @@ final class AttentionSql {
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
             + "WHERE x.target_entity = " + text(DeliverableTarget.ISSUE) + " AND x.target_id = issue.id)";
 
-    /** An issue that nobody has reported as resolved: not started, or started. */
-    private static final String UNRESOLVED_ISSUE = "status IN (" + text(IssueStatus.OPEN, IssueStatus.ACTIVE) + ")";
-
     private static final String ISSUE = text(HistoryEntity.ISSUE);
     private static final String TASK = text(HistoryEntity.TASK);
     private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
@@ -48,13 +43,11 @@ final class AttentionSql {
      * verdict left aside) is a completion whose test gate the completion waived with a reason.
      */
     private static String testsWaived(String entity, String table) {
-        // a waiver is the row of a move, so it stands while no later move follows it; asked this way, only the history of a
-        // waived record is read
         return "EXISTS (SELECT 1 FROM test_completion_waiver tw WHERE tw.target_entity = " + entity
-                + " AND tw.target_id = " + table + ".id AND NOT EXISTS (SELECT 1 FROM history th "
-                + "WHERE th.entity = " + entity + " AND th.entity_id = tw.target_id AND th.id > tw.history_id "
-                + "AND th.to_state IS NOT NULL AND (th.from_state IS NULL OR th.from_state NOT IN (" + REPORTED
-                + ") OR th.to_state NOT IN (" + REPORTED + "))))";
+                + " AND tw.target_id = " + table + ".id AND tw.history_id = (SELECT MAX(th.id) FROM history th "
+                + "WHERE th.entity = " + entity + " AND th.entity_id = " + table + ".id AND th.to_state IS NOT NULL "
+                + "AND (th.from_state IS NULL OR th.from_state NOT IN (" + REPORTED + ") OR th.to_state NOT IN ("
+                + REPORTED + "))))";
     }
 
     /**
@@ -96,10 +89,10 @@ final class AttentionSql {
     /** The condition on one row of the table the kind is about (an issue, spec, or task). */
     static String condition(AttentionKind kind) {
         return switch (kind) {
-            case OPEN_WITH_DELIVERABLE -> UNRESOLVED_ISSUE + " AND " + HAS_DELIVERABLE;
+            case OPEN_WITH_DELIVERABLE -> "status = " + text(IssueStatus.OPEN) + " AND " + HAS_DELIVERABLE;
             case RESOLVED_WITHOUT_DELIVERABLE -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED)
                     + ") AND NOT " + HAS_DELIVERABLE;
-            case OPEN_NO_OWNER -> UNRESOLVED_ISSUE + " AND owner_actor_id IS NULL";
+            case OPEN_NO_OWNER -> "status = " + text(IssueStatus.OPEN) + " AND owner_actor_id IS NULL";
             case RESOLVED_TESTS_WAIVED -> "status = " + text(IssueStatus.RESOLVED) + " AND " + testsWaived(ISSUE, "issue");
             case RESOLVED_THEN_FAILED -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED) + ") AND "
                     + failedAfterCompletion(ISSUE, "issue", text(IssueStatus.RESOLVED));
@@ -135,36 +128,7 @@ final class AttentionSql {
             return " AND " + condition(kinds.getFirst(), entity);
         }
         return kinds.stream().map(kind -> "(" + condition(kind, entity) + ")")
-                .collect(Collectors.joining(" OR ", " AND (", ")"));
-    }
-
-    /**
-     * The count of the rows of {@code from} (a {@code FROM} clause with every other condition of the list) that are of any of
-     * {@code kinds}. Kinds that each look into another table are counted as a union, so that each is found by its own index
-     * instead of being asked of every row; those that only compare columns of the row stay one branch.
-     */
-    static String count(String from, List<AttentionKind> kinds, HistoryEntity entity) {
-        List<String> own = new ArrayList<>();
-        List<String> branches = new ArrayList<>();
-        for (AttentionKind kind : kinds) {
-            (comparesColumnsOnly(kind) ? own : branches).add("(" + condition(kind, entity) + ")");
-        }
-        if (!own.isEmpty()) {
-            branches.add("(" + String.join(" OR ", own) + ")");
-        }
-        if (branches.size() < 2) {
-            return "SELECT COUNT(*) " + from + anyOf(kinds, entity);
-        }
-        return branches.stream().map(branch -> "SELECT id " + from + " AND " + branch)
-                .collect(Collectors.joining(" UNION ", "SELECT COUNT(*) FROM (", ") counted"));
-    }
-
-    private static boolean comparesColumnsOnly(AttentionKind kind) {
-        return switch (kind) {
-            case OPEN_NO_OWNER, SPEC_COMPLETED_NOT_VERIFIED, TASK_UNKNOWN, DONE_NOT_VERIFIED -> true;
-            case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, RESOLVED_TESTS_WAIVED, RESOLVED_THEN_FAILED,
-                    DONE_TESTS_WAIVED, DONE_THEN_FAILED -> false;
-        };
+                .collect(java.util.stream.Collectors.joining(" OR ", " AND (", ")"));
     }
 
     enum ProjectScope {

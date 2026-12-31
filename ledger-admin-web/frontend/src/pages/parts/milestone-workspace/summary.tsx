@@ -10,7 +10,7 @@ import { Meter } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { TextToggle } from "@/ui/more";
 import { TextLink } from "@/ui/text";
-import { coverageHref, workspaceHref } from "../milestones/model";
+import { workspaceHref } from "../milestones/model";
 import { ReleaseChecks } from "./checks";
 import type { WorkspaceProps } from "./types";
 
@@ -61,8 +61,6 @@ export function Summary() {
             ? t("milestones.progress.empty")
             : m.readinessState === "READY_TO_CLOSE"
               ? t("milestones.progress.ready")
-              : m.remaining === 0 && m.uncheckedRecords > 0
-                ? t("milestones.progress.unchecked", m.uncheckedRecords)
               : t("milestones.progress.left", m.remaining);
   const unverified = [
     { kind: "issue", count: m.unverifiedIssues },
@@ -77,13 +75,6 @@ export function Summary() {
           <h2 className={cx("font-semibold tabular-nums", phone ? "text-md" : "text-xl")}>{heading}</h2>
           {!phone && <ReleaseChecks />}
         </div>
-        {m.uncheckedRecords > 0 && (
-          <p>
-            <TextLink href={coverageHref(project, m.name)} className="inline-flex min-h-6 items-center text-sm touch:min-h-11">
-              {t("milestones.confirm.records", m.uncheckedRecords)}
-            </TextLink>
-          </p>
-        )}
         {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
         {m.total > 0 && (
           <div className="flex items-center gap-3">

@@ -50,8 +50,8 @@ public final class JvmPreset {
         return List.of(OPTIONS.split(" "));
     }
 
-    /** The arguments of a Java command line that runs a managed server service, whose argument file names its JAR. */
-    static String serviceProgram(String argumentsFile) {
-        return SERVICE_OPTIONS + " @" + argumentsFile;
+    /** The arguments of a Java command line that runs a managed server service jar. */
+    static String serviceJar(String jar) {
+        return SERVICE_OPTIONS + " -jar " + jar;
     }
 }

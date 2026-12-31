@@ -22,18 +22,18 @@ class CommandLineConfiguration {
 
     /** The commands are not asked for here, but when a usage text is made (see {@link CliErrorTranslator}). */
     @Bean
-    CliErrorTranslator cliErrorTranslator(CliMessages messages, ObjectProvider<LedgerCommand> available) {
+    CliErrorTranslator cliErrorTranslator(CliMessages messages, ObjectProvider<Command> available) {
         return new CliErrorTranslator(messages, () -> inOrder(available));
     }
 
     @Bean
-    CliRunner cliRunner(List<LedgerCommand> available) {
+    CliRunner cliRunner(List<Command> available) {
         return new CliRunner(available, Deprecations.PRODUCT);
     }
 
     /** The names of the commands of the program, in the order of their enum (the order of the usage text). */
-    private static List<CommandName> inOrder(ObjectProvider<LedgerCommand> available) {
-        return available.orderedStream().map(LedgerCommand::name)
+    private static List<CommandName> inOrder(ObjectProvider<Command> available) {
+        return available.orderedStream().map(Command::name)
                 .sorted(Comparator.comparingInt((CommandName name) -> name instanceof Enum<?> constant ? constant.ordinal() : 0))
                 .toList();
     }

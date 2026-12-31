@@ -51,7 +51,6 @@ import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -88,8 +87,7 @@ class CiHttpApiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9652")
     @Test
-    @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails "
-            + "mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
+    @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
     void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp,
             TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
@@ -185,8 +183,7 @@ class CiHttpApiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9653")
     @Test
-    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown "
-            + "ingest kind")
+    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown ingest kind")
     void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario,
             TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
@@ -204,15 +201,13 @@ class CiHttpApiTest {
 
         // Null array elements -> HTTP 400 VALIDATION_FAILED (never 500 NPE)
         HttpResponse<String> nullResult = postRawJson("/api/ci/tests/results", bearer,
-                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
-                        + "\",\"results\":[null]}");
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"results\":[null]}");
         assertThat(nullResult.statusCode()).isEqualTo(400);
         assertThat(nullResult.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullResult.body()).contains("VALIDATION_FAILED");
 
         HttpResponse<String> nullTest = postRawJson("/api/ci/tests/sync", bearer,
-                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
-                        + "\",\"suite\":\"backend\",\"tests\":[null]}");
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"suite\":\"backend\",\"tests\":[null]}");
         assertThat(nullTest.statusCode()).isEqualTo(400);
         assertThat(nullTest.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullTest.body()).contains("VALIDATION_FAILED");
@@ -437,7 +432,7 @@ class CiHttpApiTest {
 
     private HttpResponse<String> postRawJson(String path, String authorization, String payload) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(url(path))
-                .timeout(Waits.STUCK)
+                .timeout(Duration.ofSeconds(10))
                 .header("Authorization", authorization)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
@@ -461,10 +456,8 @@ class CiHttpApiTest {
         String bearer = "Bearer " + oidcSyncToken(project);
         String header = "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"ci\",\"suite\":\"backend\",\"variant\":\"linux\"}\n";
 
-        String manifestTests =
-                "{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.passes()\",\"case_kind\":\"UNIT\",\"case_ids\":[\""
-                + passing + "\"]}\n{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.fails()\",\"case_kind\":\"UNIT\","
-                + "\"case_ids\":[\"";
+        String manifestTests = "{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.passes()\",\"case_kind\":\"UNIT\",\"case_ids\":[\""
+                + passing + "\"]}\n{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.fails()\",\"case_kind\":\"UNIT\",\"case_ids\":[\"";
         HttpResponse<String> unknown = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
                 "/api/ci/tests/sync", header + manifestTests + scenario.code() + "-TC-UNIT-9999\"]}\n");
         assertThat(unknown.statusCode()).isEqualTo(400);

@@ -108,8 +108,7 @@ final class LinuxPlatform implements ServicePlatform {
         // What a run changes is read first, so that a failed run can put it back, as the Windows platform does with the ACLs
         // (nothing is changed by reading): the services stopped for the run can then start again.
         List<HostFiles.Saved> saved = new ArrayList<>();
-        Path run = lib.resolve("run");
-        List<Path> changed = new ArrayList<>(List.of(lib, run, etc, drivers));
+        List<Path> changed = new ArrayList<>(List.of(lib, etc, drivers));
         changed.addAll(privateFolders);
         // the volumes and then the accounts are checked before the first change: a host that has not both is refused with
         // nothing done
@@ -121,7 +120,6 @@ final class LinuxPlatform implements ServicePlatform {
         }
         try {
             host.directory(lib, "rwxr-xr-x", null, null);
-            host.directory(run, "rwxr-xr-x", null, null);
             host.directory(etc, "rwxr-x---", null, group);
             host.directory(drivers, "rwxr-xr-x", null, null);
             for (Path privateFolder : privateFolders) {

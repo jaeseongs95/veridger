@@ -43,7 +43,6 @@ import org.veridger.client.attachment.CiUploadClient;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
-import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.NewTarget;
@@ -122,7 +121,7 @@ class TestsScanCommandBoundaryUnitTest {
         String repo = tmp.resolve("repo").toString();
         DefaultApplicationArguments root = new DefaultApplicationArguments("--root=" + repo);
 
-        CommandLines.run(command(), List.of(repo), root, call());
+        command().run(List.of(repo), root, call());
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
     }
 
@@ -135,7 +134,7 @@ class TestsScanCommandBoundaryUnitTest {
         when(ciClient.upload(any(), any())).thenReturn("{\"ok\":true}");
 
         for (Path tokenFile : List.of(token, tmp.resolve("future.jwt"))) {
-            CommandLines.run(command(), List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
+            command().run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
                     "--oidc", "--oidc-token-file=" + tokenFile, "--url=https://example.test",
                     "--operation-key=scan-" + tokenFile.getFileName()), call());
         }
@@ -161,7 +160,7 @@ class TestsScanCommandBoundaryUnitTest {
                     throw new AssertionError("the folder is read: " + folder);
                 }));
 
-        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> CommandLines.run(withoutFiles, List.of(tmp.toString()),
+        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> withoutFiles.run(List.of(tmp.toString()),
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
     }
 
@@ -173,16 +172,16 @@ class TestsScanCommandBoundaryUnitTest {
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
 
-        CommandLines.run(command(), List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
+        command().run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
         assertThat(json.readTree(output.info()).path("firstTests")).extracting(JsonNode::asString)
                 .containsExactly("demo.AlphaTest.a()");
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> CommandLines.run(command(), List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + repo, "--lang=js,python"), call()));
         Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> CommandLines.run(command(), List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java"), call()));
         Path unsafe = write("repo/Beta\u200FTest.java", BETA);
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> CommandLines.run(command(), List.of(unsafe.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(unsafe.toString()),
                 new DefaultApplicationArguments("--root=" + repo), call()));
     }
 
@@ -218,7 +217,7 @@ class TestsScanCommandBoundaryUnitTest {
         TestsScanCommand command = new TestsScanCommand(ciClient, json,
                 new ScanConfiguration().languageDiscovery(), new SourceFiles(counting));
 
-        CommandLines.run(command, List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
+        command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 
         assertThat(output.info()).contains("\"tests\":6");
         assertThat(mostOpen).hasValue(1);

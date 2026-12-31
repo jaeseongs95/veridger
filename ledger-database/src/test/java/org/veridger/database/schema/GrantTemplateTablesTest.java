@@ -35,8 +35,7 @@ class GrantTemplateTablesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6528")
     @Test
-    @DisplayName("FUP-33: the tables of the packaged template are those its statements grant, each once, in the order of the template; "
-            + "the text for an account replaces the placeholder and nothing else")
+    @DisplayName("FUP-33: the tables of the packaged template are those its statements grant, each once, in the order of the template; the text for an account replaces the placeholder and nothing else")
     void thePackagedTemplateListsItsTables() {
         GrantTemplate packaged = GrantTemplate.packaged();
         assertThat(packaged.tables()).doesNotHaveDuplicates().startsWith("project", "milestone")
@@ -57,8 +56,7 @@ class GrantTemplateTablesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7584")
     @Test
-    @DisplayName("a grant of MAINTAIN is a plain grant of the template, alone or with the other rights; a right the template has no use "
-            + "for is not")
+    @DisplayName("a grant of MAINTAIN is a plain grant of the template, alone or with the other rights; a right the template has no use for is not")
     void maintainIsAPlainGrant() {
         assertThat(GrantTemplate.of("""
                 GRANT SELECT, INSERT, UPDATE, MAINTAIN ON a_table TO ${dml_account};
@@ -73,8 +71,7 @@ class GrantTemplateTablesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6529")
     @Test
-    @DisplayName("FUP-33: a template statement that is no plain grant to the placeholder account, or a template that grants nothing, is "
-            + "refused when it is read, so no table can be skipped; a template that cannot be read is an I/O failure naming it")
+    @DisplayName("FUP-33: a template statement that is no plain grant to the placeholder account, or a template that grants nothing, is refused when it is read, so no table can be skipped; a template that cannot be read is an I/O failure naming it")
     void aStatementThatIsNoPlainGrantIsRefused() {
         for (String text : List.of("GRANT SELECT ON a_table TO ${dml_account};\nCREATE TABLE b_table (id INT);",
                 "GRANT SELECT ON a_table TO someone;", "GRANT ALL ON a_table TO ${dml_account};",
@@ -147,15 +144,12 @@ class GrantTemplateTablesTest {
 
     private static SchemaVerifier verifier(Path directory, Session history) {
         return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, "ledger"), GrantTemplate.packaged());
+                new SchemaProperties(directory.toUri().toString(), true, "ledger"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6530")
     @Test
-    @DisplayName("FUP-31: with a configured schema the connection must be in it: in it (in any letter case) the check goes on; in no "
-            + "schema or another one while the schema is there it is SCHEMA_NOT_USABLE naming the account and the schema, before the "
-            + "history is looked for; with the schema missing it is SCHEMA_HISTORY_MISSING; without a configured schema the connection is "
-            + "not asked")
+    @DisplayName("FUP-31: with a configured schema the connection must be in it: in it (in any letter case) the check goes on; in no schema or another one while the schema is there it is SCHEMA_NOT_USABLE naming the account and the schema, before the history is looked for; with the schema missing it is SCHEMA_HISTORY_MISSING; without a configured schema the connection is not asked")
     void aConfiguredSchemaMustBeTheSchemaOfTheConnection(@TempDir Path directory) {
         Session inIt = new Session("LEDGER", Set.of("ledger"));
         verifier(directory, inIt).verify();

@@ -7,8 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -142,22 +140,6 @@ class DriverRegistrationFileFaultTest {
             assertThat(failure.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
             assertThat(failure.args()).singleElement().asString().contains(folder.resolve(NAME).toString());
         });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8726")
-    @Test
-    @DisplayName("the refusal of a registration file that is no YAML carries no text of the file")
-    void theRefusalShowsNothingOfTheFile() throws IOException {
-        Files.writeString(folder.resolve(NAME), "ledger:\n  note: Sup3rSecretValue: broken\n");
-
-        assertThatThrownBy(() -> in(folder).read()).isInstanceOf(InfrastructureException.class)
-                .satisfies(failure -> assertThat(stackTraceOf(failure)).doesNotContain("Sup3rSecretValue"));
-    }
-
-    private static String stackTraceOf(Throwable failure) {
-        StringWriter text = new StringWriter();
-        failure.printStackTrace(new PrintWriter(text));
-        return text.toString();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7563")

@@ -2,8 +2,8 @@
 import { Link } from "@inertiajs/react";
 import { Check, Copy } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { useKit } from "@/devices/kit";
 import { fullTime, shortTime } from "@/lib/format";
+import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { isHttp } from "@/lib/links";
 import { Button } from "./button";
@@ -13,7 +13,7 @@ import { cx } from "./cx";
 export function Time({ at, full, className }: { at: string | null | undefined; full?: boolean; className?: string }) {
   if (!at) return <None />;
   return (
-    <time dateTime={at} title={fullTime(at)} className={cx("tabular-nums", className)}>
+    <time dateTime={at} title={fullTime(at)} className={cx("whitespace-nowrap tabular-nums", className)}>
       {full ? fullTime(at) : shortTime(at)}
     </time>
   );
@@ -38,11 +38,7 @@ const SAID_MS = { copied: 1_500, failed: 4_000 };
  * Copies a text and says for a moment how it went. A browser refuses it without the permission, and outside a secure context it has no
  * clipboard at all.
  */
-export function useCopy(): {
-  state: keyof typeof SAID_MS | null;
-  /** The word about the last copy, empty without one. */ said: string;
-  copy: (text: string) => Promise<void>;
-} {
+export function useCopy(): { state: keyof typeof SAID_MS | null; /** The word about the last copy, empty without one. */ said: string; copy: (text: string) => Promise<void> } {
   const [state, setState] = useState<keyof typeof SAID_MS | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mounted = useRef(true);
@@ -75,22 +71,10 @@ export function CopyButton({ text, name = text, label }: { text: string; name?: 
   const copied = state === "copied";
   return (
     <span className="relative inline-flex">
-      <Button
-        look="ghost"
-        label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)}
-        icon={copied ? <Check /> : <Copy />}
-        onClick={() => copy(text)}
-        className="-my-2"
-      />
-      {/* the word tells everyone that it worked, not only those who see the sign change; it floats above the button, clear of
-          the value, so the row
+      <Button look="ghost" label={copied ? t("ui.copied") : (label ?? `${t("common.copy")}: ${name}`)} icon={copied ? <Check /> : <Copy />} onClick={() => copy(text)} className="-my-2" />
+      {/* the word tells everyone that it worked, not only those who see the sign change; it floats above the button, clear of the value, so the row
           around it keeps its width */}
-      <output
-        className={cx(
-          "pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden",
-          state === "failed" ? "bg-bad" : "bg-ink",
-        )}
-      >
+      <output className={cx("pointer-events-none absolute right-0 bottom-full z-20 mb-1 rounded-sm px-1.5 py-0.5 text-xs whitespace-nowrap text-surface empty:hidden", state === "failed" ? "bg-bad" : "bg-ink")}>
         {said}
       </output>
     </span>
@@ -122,21 +106,8 @@ export function useLinkLook(): string {
   return cx("text-accent underline-offset-3 hover:underline", touch ? "-mx-2.5 px-2.5 py-4" : "py-1.5");
 }
 
-/**
- * A link inside a text or a cell; `inText`: it stands among the words of a sentence, where it shows by its line too, not by its
- * color alone.
- */
-export function TextLink({
-  href,
-  children,
-  className,
-  inText,
-}: {
-  href: string;
-  children: ReactNode;
-  className?: string;
-  inText?: boolean;
-}) {
+/** A link inside a text or a cell; `inText`: it stands among the words of a sentence, where it shows by its line too, not by its color alone. */
+export function TextLink({ href, children, className, inText }: { href: string; children: ReactNode; className?: string; inText?: boolean }) {
   return (
     <Link href={href} className={cx(useLinkLook(), inText && "underline", className)}>
       {children}

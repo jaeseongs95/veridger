@@ -192,7 +192,7 @@ class HookClientCallBudgetTest {
             assertThatThrownBy(() -> client.call(address, CALL, Deadline.after(HookClient.CALL_BUDGET_MILLIS)))
                     .isInstanceOf(ResidentException.class).isNotInstanceOf(ResidentUnreachableException.class)
                     .hasMessageStartingWith("the call to the resident hook program failed: ");
-            assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).as("the request reached the program").isPositive();
+            assertThat(first.get(5, TimeUnit.SECONDS)).as("the request reached the program").isPositive();
             // a call asked again would have connected before the client gave up and would wait in the queue: one look is enough
             server.setSoTimeout(1);
             assertThatThrownBy(server::accept).as("the call was not asked again").isInstanceOf(SocketTimeoutException.class);

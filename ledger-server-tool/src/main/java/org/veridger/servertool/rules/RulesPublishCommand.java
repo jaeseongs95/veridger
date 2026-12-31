@@ -9,7 +9,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectRulesSize;
@@ -19,7 +19,7 @@ import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -35,7 +35,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class RulesPublishCommand implements LedgerCommand {
+public class RulesPublishCommand implements Command {
 
     static final String SET = "set";
     static final String REASON = "reason";
@@ -58,15 +58,14 @@ public class RulesPublishCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        String setCode = CliOptions.required(context, SET);
-        boolean dryRun = CliOptions.flag(context, DRY_RUN);
-        String reason = dryRun ? CliOptions.valueOrNull(context, REASON) : CliOptions.required(context, REASON);
-        String confirm = CliOptions.valueOrNull(context, CONFIRM);
+        String setCode = CliOptions.required(arguments, SET);
+        boolean dryRun = CliOptions.flag(arguments, DRY_RUN);
+        String reason = dryRun ? CliOptions.valueOrNull(arguments, REASON) : CliOptions.required(arguments, REASON);
+        String confirm = CliOptions.valueOrNull(arguments, CONFIRM);
 
         CliLedger target = DatabaseBeans.require(ledger);
         if (dryRun) {

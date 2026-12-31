@@ -53,7 +53,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
-import org.veridger.testing.Waits;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -71,7 +70,7 @@ class BoundedTransportMissedChangeTest {
     private static final String TOOLS_CHANGED = McpSchema.METHOD_NOTIFICATION_TOOLS_LIST_CHANGED;
     private static final String PROMPTS_CHANGED = McpSchema.METHOD_NOTIFICATION_PROMPTS_LIST_CHANGED;
     private static final String RESOURCES_CHANGED = McpSchema.METHOD_NOTIFICATION_RESOURCES_LIST_CHANGED;
-    private static final Duration DEADLINE = Waits.STUCK;
+    private static final Duration DEADLINE = Duration.ofSeconds(10);
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
     @RegisterExtension
@@ -96,8 +95,7 @@ class BoundedTransportMissedChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6683")
     @Test
-    @DisplayName("MSC-01: list changes made before the listening stream opens are sent once it opens, once per list with the latest "
-            + "params; other notifications are not kept")
+    @DisplayName("MSC-01: list changes made before the listening stream opens are sent once it opens, once per list with the latest params; other notifications are not kept")
     void changesBeforeTheStreamAreSentWhenItOpens() throws Exception {
         McpStreamableServerSession session = session("s-early");
         start(session);
@@ -123,8 +121,7 @@ class BoundedTransportMissedChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6684")
     @Test
-    @DisplayName("MSC-01: a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing "
-            + "missed gets nothing")
+    @DisplayName("MSC-01: a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing missed gets nothing")
     void aSentChangeIsNotRepeated() throws Exception {
         McpStreamableServerSession session = session("s-open");
         start(session);
@@ -195,8 +192,7 @@ class BoundedTransportMissedChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6687")
     @Test
-    @DisplayName("MSC-01: a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with "
-            + "a live family gets it")
+    @DisplayName("MSC-01: a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with a live family gets it")
     void aChangeForARevokedStreamIsKeptForTheNextOne() throws Exception {
         McpStreamableServerSession session = session("s-revoked");
         start(session);
@@ -217,8 +213,7 @@ class BoundedTransportMissedChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6688")
     @Test
-    @DisplayName("MSC-02: a stream that opens while a change is being sent on the old one waits for that send; when the send fails the "
-            + "change goes to the new stream")
+    @DisplayName("MSC-02: a stream that opens while a change is being sent on the old one waits for that send; when the send fails the change goes to the new stream")
     void aStreamOpeningDuringAFailingSendGetsTheChange() throws Exception {
         McpStreamableServerSession session = session("s-race-send");
         start(session);

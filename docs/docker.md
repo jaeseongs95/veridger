@@ -25,7 +25,18 @@ docker build \
 
 The `Dockerfile` pins the digest of its three base images, so the same commit always builds on the same layers: the JDK image that builds (`JDK_IMAGE`), the Node.js image (`NODE_IMAGE`) whose Node.js and npm bundle the pages of the admin web and reach no layer of the finished image, and the JRE image that runs (`JRE_IMAGE`). To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>` (and `--build-arg NODE_IMAGE=node:24-bookworm-slim@sha256:<digest>` for Node.js).
 
-The build downloads the packages of Gradle from Maven Central and the Gradle Plugin Portal and those of npm from the npm registry. It needs no login and no build secret.
+The build downloads the packages of Gradle and of npm from the public repositories. To take them from a Nexus mirror of your own, set the variables below in your shell and pass them as build secrets, which no layer and no history of the image holds. Gradle uses the repositories `maven-public` and `gradle-plugins` of the mirror, and npm the repository `npm-group`. Add `--build-arg NEXUS_MIRROR_REQUIRED=true` to stop a build that would go around the mirror. The base images and the Gradle distribution do not come from the mirror.
+
+```sh
+docker build \
+  --build-arg VERIDGER_VERSION=18.3.0 \
+  --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
+  --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
+  --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
+  --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
+  -t veridger:18.3.0 .
+```
 
 **Check:** confirm the image user is `10001:10001` and all four JARs are present and read-only (`0444`).
 
@@ -213,11 +224,6 @@ docker compose --profile server-tool run --rm server-tool attachments-check
 ```
 
 **Check:** `attachments-check` reports zero missing or damaged attachments.
-
-The image also holds both servers and `server-tool` extracted, with an
-[AOT cache](https://docs.spring.io/spring-boot/reference/packaging/aot-cache.html) from a training start at build time, so they
-start sooner; the servers have no database then, so their caches cover the start only as far as that. A new image brings its own
-caches.
 
 ## 6. Upgrade and roll back
 

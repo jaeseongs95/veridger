@@ -5,8 +5,10 @@
 # always starts from the same images. To take a newer base image, read the digest of its tag from the registry and change it here:
 #   docker buildx imagetools inspect eclipse-temurin:25-jre-noble
 #
-# The packages of Gradle and of npm (the pages of the admin web) come from the public repositories. The image installs no package
-# of the distribution: it has those of its base image.
+# The packages of Gradle and of npm (the pages of the admin web) come from the public repositories, or from a package mirror when the build gets its address and login as
+# the build secrets NEXUS_MIRROR_URL, NEXUS_MIRROR_USER and NEXUS_MIRROR_PASSWORD. Only the step that downloads gets them, as
+# variables that no layer and no history holds. With --build-arg NEXUS_MIRROR_REQUIRED=true, as the image is published, a build
+# that would go around the mirror stops. The image installs no package of the distribution: it has those of its base image.
 
 ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
@@ -51,7 +53,18 @@ COPY ledger-test-platform ./ledger-test-platform
 
 # Tests run in CI against a dedicated database; the image build assembles only the four runtime JARs.
 # No JDBC driver is bundled: operators supply and register their own driver JAR at runtime.
-RUN chmod +x ./gradlew \
+# Gradle writes the address of every repository into its caches, and npm the login into its settings, so the layer keeps the four JARs and nothing else of the build.
+ARG NEXUS_MIRROR_REQUIRED=false
+ENV GRADLE_USER_HOME=/root/.gradle
+ENV NPM_CONFIG_USERCONFIG=/root/npm-mirror.npmrc
+RUN --mount=type=secret,id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
+    --mount=type=secret,id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
+    --mount=type=secret,id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
+    --mount=type=bind,source=.github/scripts/configure-nexus-gradle-mirror.sh,target=/mnt/configure-gradle.sh \
+    --mount=type=bind,source=.github/scripts/configure-nexus-npm-mirror.sh,target=/mnt/configure-npm.sh \
+    bash /mnt/configure-gradle.sh \
+    && sh /mnt/configure-npm.sh \
+    && chmod +x ./gradlew \
     && ./gradlew --no-daemon \
         :ledger-mcp-server:assemble \
         :ledger-admin-web:assemble \
@@ -62,7 +75,9 @@ RUN chmod +x ./gradlew \
           ledger-admin-web/build/libs/ledger-admin-web.jar \
           ledger-server-tool/build/libs/ledger-server-tool.jar \
           ledger-cli/build/libs/ledger-cli.jar \
-          /out/
+          /out/ \
+    && cd / \
+    && rm -rf /src "$GRADLE_USER_HOME" "$NPM_CONFIG_USERCONFIG" /root/.npm
 
 FROM ${JRE_IMAGE} AS runtime
 
@@ -105,22 +120,6 @@ COPY --chown=root:root deploy/docker/entrypoint.sh deploy/docker/healthcheck.sh 
 
 RUN chmod 0444 /opt/veridger/lib/*.jar \
     && chmod 0555 /opt/veridger/bin/*.sh
-
-# Each server and the server tool once more as an extracted program with the AOT cache of a training start on this JRE. A server
-# has no database here and stops before it is up, so its cache holds what the start reached until then; an image without a cache
-# starts all the same.
-RUN cd /tmp \
-    && for component in mcp-server admin-web server-tool; do \
-        run="/opt/veridger/lib/run/$component"; \
-        case "$component" in \
-            server-tool) options=""; arguments="--help" ;; \
-            *) options="-Dspring.context.exit=onRefresh"; arguments="" ;; \
-        esac; \
-        java -Djarmode=tools -jar "/opt/veridger/lib/ledger-$component.jar" extract --destination "$run" || exit 1; \
-        java -Duser.timezone=UTC -XX:TieredStopAtLevel=1 -XX:AOTCacheOutput="$run/app.aot" $options \
-            -jar "$run/ledger-$component.jar" $arguments > /dev/null 2>&1 || true; \
-    done \
-    && chmod -R a-w,a+rX /opt/veridger/lib/run
 
 ENV TZ=UTC \
     VERIDGER_COMPONENT=mcp-server

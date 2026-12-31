@@ -117,7 +117,7 @@ class CoverageGate {
             boolean counts = reason != null && (row.standing() == RecordChecks.Standing.NO_CASE || ctx.session().console());
             if (!counts) {
                 throw new TransitionException(TransitionCode.COVERAGE_INCOMPLETE,
-                        List.of(entity.token(), id, milestone.name(), RecordChecks.reason(row.standing()),
+                        List.of(entity.token(), id, milestone.name(), row.standing().name(),
                                 Integer.toString(row.itemsWithoutCase()), Integer.toString(row.droppedItems())),
                         Map.of("target", List.of(entity.token(), id), "milestone", List.of(milestone.id()),
                                 "standing", List.of(row.standing().name())));

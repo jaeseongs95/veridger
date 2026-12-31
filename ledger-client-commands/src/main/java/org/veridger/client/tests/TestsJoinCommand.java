@@ -10,13 +10,13 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.VeridgerRunParts;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -31,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsJoinCommand implements LedgerCommand {
+public class TestsJoinCommand implements Command {
 
     static final String PARTS = "parts";
     static final String MANIFEST_OUT = "manifest-out";
@@ -52,14 +52,13 @@ public class TestsJoinCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        List<Path> roots = roots(context, call);
-        Path manifestOut = output(context, call, MANIFEST_OUT);
-        Path resultsOut = output(context, call, RESULTS_OUT);
+        List<Path> roots = roots(arguments, call);
+        Path manifestOut = output(arguments, call, MANIFEST_OUT);
+        Path resultsOut = output(arguments, call, RESULTS_OUT);
         if (manifestOut == null && resultsOut == null) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -76,8 +75,8 @@ public class TestsJoinCommand implements LedgerCommand {
     }
 
     /** The folders of {@code --parts}, which may be given several times. */
-    private static List<Path> roots(CommandContext context, CommandCall call) {
-        List<String> values = CliOptions.values(context, PARTS);
+    private static List<Path> roots(ApplicationArguments arguments, CommandCall call) {
+        List<String> values = arguments.getOptionValues(PARTS);
         if (values == null) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -87,8 +86,8 @@ public class TestsJoinCommand implements LedgerCommand {
         return values.stream().map(value -> call.path(value, ClientErrorCode.TESTS_NO_FILES)).toList();
     }
 
-    private static @Nullable Path output(CommandContext context, CommandCall call, String option) {
-        String value = CliOptions.valueOrNull(context, option);
+    private static @Nullable Path output(ApplicationArguments arguments, CommandCall call, String option) {
+        String value = CliOptions.valueOrNull(arguments, option);
         return value == null ? null : call.path(value, ErrorCode.TESTS_OUT_INVALID);
     }
 

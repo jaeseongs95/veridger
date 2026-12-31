@@ -4,20 +4,9 @@ package org.veridger.domain.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.veridger.domain.rule.IssueStatus.ACTIVE;
-import static org.veridger.domain.rule.IssueStatus.DISPUTED;
-import static org.veridger.domain.rule.IssueStatus.MERGED;
-import static org.veridger.domain.rule.IssueStatus.NOT_AN_ISSUE;
-import static org.veridger.domain.rule.IssueStatus.OPEN;
-import static org.veridger.domain.rule.IssueStatus.RESOLVED;
-import static org.veridger.domain.rule.IssueStatus.VERIFIED;
-
 
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,28 +49,23 @@ class IssueStatusTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2165")
     void dom009_everyPairFollowsTheRules() {
-        // all 49 pairs: what each status moves to when the evidence, a deliverable of another session and a target are there
-        Map<IssueStatus, Set<IssueStatus>> allowed = Map.of(
-                OPEN, EnumSet.of(ACTIVE, RESOLVED, NOT_AN_ISSUE, DISPUTED, MERGED),
-                ACTIVE, EnumSet.of(OPEN, RESOLVED, NOT_AN_ISSUE, DISPUTED, MERGED),
-                RESOLVED, EnumSet.of(OPEN, VERIFIED, NOT_AN_ISSUE, DISPUTED, MERGED),
-                VERIFIED, EnumSet.of(OPEN, RESOLVED, NOT_AN_ISSUE, DISPUTED, MERGED),
-                NOT_AN_ISSUE, EnumSet.of(OPEN, RESOLVED, DISPUTED, MERGED),
-                DISPUTED, EnumSet.of(OPEN, RESOLVED, NOT_AN_ISSUE, MERGED),
-                MERGED, EnumSet.of(OPEN, RESOLVED, NOT_AN_ISSUE, DISPUTED));
-        assertThat(allowed).containsOnlyKeys(IssueStatus.values());
-        MergeTarget live = new MergeTarget(LIVE, OPEN);
+        MergeTarget live = new MergeTarget(LIVE, IssueStatus.OPEN);
         for (IssueStatus from : IssueStatus.values()) {
             for (IssueStatus to : IssueStatus.values()) {
-                if (allowed.get(from).contains(to)) {
+                boolean denied = from == to || (to == IssueStatus.VERIFIED && from != IssueStatus.RESOLVED);
+                if (denied) {
+                    org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> issue(from, to, EVIDENCE, OTHER_DELIV, live))
+                            .as("%s -> %s", from, to)
+                            .isInstanceOf(org.veridger.domain.error.TransitionException.class);
+                } else {
                     assertThatCode(() -> issue(from, to, EVIDENCE, OTHER_DELIV, live)).as("%s -> %s", from, to)
                             .doesNotThrowAnyException();
-                } else {
-                    Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
-                            () -> issue(from, to, EVIDENCE, OTHER_DELIV, live));
                 }
             }
         }
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
+                () -> issue(IssueStatus.OPEN, IssueStatus.OPEN, EVIDENCE, OTHER_DELIV, live));
     }
 
     @DisplayName("DOM-010: resolved needs a deliverable")
@@ -98,7 +82,7 @@ class IssueStatusTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2174")
     void dom011_verifiedOnlyFromResolved() {
-        for (IssueStatus from : List.of(IssueStatus.OPEN, IssueStatus.ACTIVE, IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED,
+        for (IssueStatus from : List.of(IssueStatus.OPEN, IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED,
                 IssueStatus.MERGED)) {
             Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                     () -> issue(from, IssueStatus.VERIFIED, Evidence.NONE, DeliverableHistory.NONE, null));

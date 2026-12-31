@@ -3,13 +3,11 @@
 package org.veridger.files;
 
 import java.io.IOException;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclFileAttributeView;
-import java.nio.file.attribute.UserPrincipal;
 import java.util.List;
 import java.util.Objects;
 import lombok.AccessLevel;
@@ -20,7 +18,8 @@ import org.jspecify.annotations.NullUnmarked;
 /**
  * The ACL of a path on a file system with ACLs ({@link FileKind#ACL}): what an installer sets on the folders of a host, and what it
  * reads first so that a failed run can put it back. The view of the file system is taken here and nowhere else (rule ARC-033), and
- * it is the path itself that is read and changed, never what a symbolic link points at ({@link LinkOption#NOFOLLOW_LINKS}).
+ * it is the path itself that is read and changed, never what a symbolic link points at ({@link LinkOption#NOFOLLOW_LINKS}). The
+ * owner is never changed.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AclAccess {
@@ -47,28 +46,6 @@ public final class AclAccess {
         AclFileAttributeView view = requireView(path);
         if (!Objects.equals(saved, view.getAcl())) {
             view.setAcl(saved);
-        }
-    }
-
-    /** The owner of {@code path} (reading needs the right to read the ACL). */
-    public static UserPrincipal owner(Path path) throws IOException {
-        PathGuards.requireNotLink(path);
-        return requireView(path).getOwner();
-    }
-
-    /**
-     * Makes {@code owner} the owner of {@code path}. An elevated administrator can do this for a file whose ACL gives it
-     * nothing: a refused change is made again with the privilege to take ownership ({@link WindowsTakeOwnership}).
-     */
-    public static void setOwner(Path path, UserPrincipal owner) throws IOException {
-        PathGuards.requireNotLink(path);
-        AclFileAttributeView view = requireView(path);
-        try {
-            view.setOwner(owner);
-        } catch (AccessDeniedException closed) {
-            if (!WindowsTakeOwnership.with(WindowsTakeOwnership.TAKE_OWNERSHIP, () -> view.setOwner(owner))) {
-                throw closed;
-            }
         }
     }
 

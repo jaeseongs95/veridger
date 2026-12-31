@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Opens a page of the console as the browser does: from the data that the server put into the document, against a stand-in server.
-import type { HttpClient } from "@inertiajs/core";
-import { http, router } from "@inertiajs/react";
-import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http } from "@inertiajs/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { t } from "@/lib/i18n";
@@ -29,9 +28,6 @@ type Answer = { status?: number; page?: PageData; body?: string; headers?: Recor
 const PAGES = import.meta.glob<PageData>("./pages/*.json", { import: "default" });
 const VERSION = "test";
 let stop: (() => void) | null = null;
-/** The visits of the page that have started and not finished yet. */
-let visits = 0;
-let unwatch: (() => void)[] = [];
 
 /** The data of a page as the server of the example projects gave it (`test/pages`); each call gives a copy of its own. */
 export async function sample(name: string): Promise<PageData> {
@@ -40,21 +36,11 @@ export async function sample(name: string): Promise<PageData> {
   return structuredClone(await load());
 }
 
-const full = (page: PageData, info: Partial<AppInfo>) => ({
-  errors: {},
-  version: VERSION,
-  clearHistory: false,
-  encryptHistory: false,
-  ...page,
-  props: { errors: {}, ...page.props, app: { ...app, ...info } },
-});
+const full = (page: PageData, info: Partial<AppInfo>) => ({ errors: {}, version: VERSION, clearHistory: false, encryptHistory: false, ...page, props: { errors: {}, ...page.props, app: { ...app, ...info } } });
 
 function fieldsOf(data: unknown): Sent["form"] {
   const form: Sent["form"] = {};
-  const entries =
-    data instanceof FormData
-      ? [...data.entries()].map(([name, value]): [string, string] => [name, String(value)])
-      : [...new URLSearchParams(typeof data === "string" ? data : "")];
+  const entries = data instanceof FormData ? [...data.entries()].map(([name, value]): [string, string] => [name, String(value)]) : [...new URLSearchParams(typeof data === "string" ? data : "")];
   for (const [name, value] of entries) {
     const before = form[name];
     form[name] = before === undefined ? value : [...(Array.isArray(before) ? before : [before]), value];
@@ -68,51 +54,30 @@ export interface Opened {
   /** Says how the server answers from now on; without it a request gets the page that is open. */
   answer: (how: (request: Sent) => Answer | Promise<Answer>) => void;
   user: ReturnType<typeof userEvent.setup>;
-  /** The server has given every answer that it was asked for, and the page has taken them. */
-  answered: () => Promise<void>;
 }
 
 /**
  * Opens a page, given as the name of a sample or as its data. `props` replaces properties of the page, `app` what every page is
- * told; the language is English unless `app.locale` says otherwise. `storage` is what the browser has kept from before.
+ * told; the language is English unless `app.locale` says otherwise.
  */
-export async function openPage(
-  what: string | PageData,
-  options: { device?: Device; props?: Props; app?: Partial<AppInfo>; storage?: Record<string, string> } = {},
-): Promise<Opened> {
+export async function openPage(what: string | PageData, options: { device?: Device; props?: Props; app?: Partial<AppInfo> } = {}): Promise<Opened> {
   closePage();
-  for (const [key, value] of Object.entries(options.storage ?? {})) localStorage.setItem(key, value);
   const page = typeof what === "string" ? await sample(what) : what;
   const info = { ...options.app, device: options.device ?? "desktop" };
   const shown = full({ ...page, props: { ...page.props, ...options.props } }, info);
   const sent: Sent[] = [];
   let how: (request: Sent) => Answer | Promise<Answer> = () => ({ page: shown });
-  const answers: Promise<unknown>[] = [];
   http.setClient({
-    request(config) {
-      const response = reply(config);
-      answers.push(response);
-      return response;
+    async request(config) {
+      const ready = await http.processRequest(config);
+      const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
+      const request = { method: ready.method.toUpperCase(), url: ready.url.replace(location.origin, ""), headers, form: fieldsOf(ready.data) };
+      sent.push(request);
+      const answer = await how(request);
+      const body = answer.page ? JSON.stringify(full(answer.page, info)) : (answer.body ?? "");
+      return http.processResponse({ status: answer.status ?? 200, data: body, headers: { ...(answer.page && { "x-inertia": "true", "content-type": "application/json" }), ...answer.headers } });
     },
   });
-  async function reply(config: Parameters<HttpClient["request"]>[0]) {
-    const ready = await http.processRequest(config);
-    const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
-    const request = {
-      method: ready.method.toUpperCase(),
-      url: ready.url.replace(location.origin, ""),
-      headers,
-      form: fieldsOf(ready.data),
-    };
-    sent.push(request);
-    const answer = await how(request);
-    const body = answer.page ? JSON.stringify(full(answer.page, info)) : (answer.body ?? "");
-    return http.processResponse({
-      status: answer.status ?? 200,
-      data: body,
-      headers: { ...(answer.page && { "x-inertia": "true", "content-type": "application/json" }), ...answer.headers },
-    });
-  }
   window.history.replaceState(null, "", shown.url);
   const data = document.createElement("script");
   data.type = "application/json";
@@ -121,15 +86,13 @@ export async function openPage(
   const root = document.createElement("div");
   root.id = "app";
   document.body.replaceChildren(data, root);
-  unwatch = [router.on("start", () => void visits++), router.on("finish", () => void visits--)];
   await act(async () => {
     stop = await start();
   });
   await waitFor(() => {
     if (root.childElementCount === 0) throw new Error(`the page ${page.component} shows nothing`);
   });
-  const answered = () => act(async () => void (await Promise.allSettled(answers)));
-  return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }), answered };
+  return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }) };
 }
 
 /** Takes the open page down. */
@@ -137,53 +100,24 @@ export function closePage(): void {
   const end = stop;
   stop = null;
   if (end) act(end);
-  for (const off of unwatch.splice(0)) off();
-  visits = 0;
   document.body.replaceChildren();
   document.documentElement.removeAttribute("data-theme");
   localStorage.clear();
   sessionStorage.clear();
 }
 
-/**
- * Every visit has ended and nothing is drawn as busy any more. A refusal is on the screen before its visit has ended, and until
- * then the form stays busy: what its way out does is only certain after this. `aria-busy` alone does not tell, as it can be
- * looked for before the form that was sent has been drawn as busy.
- */
-export const settled = () =>
-  waitFor(() => {
-    if (visits > 0 || document.querySelector('[aria-busy="true"]')) throw new Error("the page is still busy");
-  });
-
-// An Enter just after a composition is told by the times of the two events, so both get times of their own: the time that the
-// runner takes between them says nothing.
-const COMPOSED_AT = 1_000;
-function at(event: Event, time: number): Event {
-  Object.defineProperty(event, "timeStamp", { value: time });
-  return event;
-}
-
-/** A composition of an input method that ends in `field`. */
-export const endComposition = (field: Element) => fireEvent(field, at(createEvent.compositionEnd(field), COMPOSED_AT));
-
-/** Enter in `field`, `after` milliseconds after the composition that ended there; false when it was held back. */
-export const enterAfterComposition = (field: Element, after: number) =>
-  fireEvent(field, at(createEvent.keyDown(field, { key: "Enter" }), COMPOSED_AT + after));
-
 /** The dialog that is open, by its name. */
 export const dialog = (name?: string | RegExp) => screen.findByRole("dialog", name === undefined ? undefined : { name });
 
 /** The button of a filter of several values: its name stands on it, alone or before what is chosen. */
-export const severalFilter = (name: string, scope: Pick<typeof screen, "getByRole"> = screen) =>
-  scope.getByRole("button", { name: new RegExp(`^${name}(:|$)`) });
+export const severalFilter = (name: string, scope: Pick<typeof screen, "getByRole"> = screen) => scope.getByRole("button", { name: new RegExp(`^${name}(:|$)`) });
 
 /** Opens the list of such a filter, presses the choices with these words in their order and closes the list again. */
 export async function choose(user: Opened["user"], filter: HTMLElement, ...words: string[]) {
   await user.click(filter);
   const list = await screen.findByRole("menu");
   // the choice without a value ("any") is a plain item of the list, the others have a mark
-  for (const word of words)
-    await user.click(within(list).getByRole(word === t("common.any") ? "menuitem" : "menuitemcheckbox", { name: word }));
+  for (const word of words) await user.click(within(list).getByRole(word === t("common.any") ? "menuitem" : "menuitemcheckbox", { name: word }));
   await user.keyboard("{Escape}");
   await waitFor(() => {
     if (screen.queryByRole("menu")) throw new Error("the list of choices is still open");
@@ -196,8 +130,7 @@ export async function openPart(user: Opened["user"], name: string): Promise<HTML
   const part = await screen.findByRole("tabpanel", { name: new RegExp(`^${name}`) });
   // the part before it leaves in the next frame; the parts inside this one, or the one around it, stay
   await waitFor(() => {
-    if (screen.getAllByRole("tabpanel").some((other) => other !== part && !other.contains(part) && !part.contains(other)))
-      throw new Error("the part before it is still there");
+    if (screen.getAllByRole("tabpanel").some((other) => other !== part && !other.contains(part) && !part.contains(other))) throw new Error("the part before it is still there");
   });
   return part;
 }
@@ -237,9 +170,7 @@ export async function closeDialog(user: Opened["user"]): Promise<void> {
 
 /** Opens a row of a list that leads to a popup, by the name of the row. */
 export async function openRow(user: Opened["user"], name: string | RegExp): Promise<HTMLElement> {
-  const button = screen
-    .getAllByRole("button", { name })
-    .find((one) => one.getAttribute("aria-haspopup") === "dialog" && one.closest("tr, li"));
+  const button = screen.getAllByRole("button", { name }).find((one) => one.getAttribute("aria-haspopup") === "dialog" && one.closest("tr, li"));
   if (!button) throw new Error(`there is no row ${name} that opens a popup`);
   await user.click(button);
   return screen.findByRole("dialog");
@@ -292,7 +223,6 @@ export async function rowAction(user: Opened["user"], text: string, action: stri
 
 /** Closes a dialog with typed input and discards it. */
 export async function discardDialog(user: Opened["user"], box: HTMLElement): Promise<void> {
-  await settled();
   await user.click(within(box).getByRole("button", { name: t("common.close") }));
   await user.click(await screen.findByRole("button", { name: t("modal.dirtyDiscard") }));
   await waitFor(() => {
@@ -302,12 +232,7 @@ export async function discardDialog(user: Opened["user"], box: HTMLElement): Pro
 
 /** Lays a list out as a browser would: each shown column takes 100 pixels and the box of a table has 500. */
 export function columnsOfAHundredPixels(): void {
-  const width = (element: HTMLElement) =>
-    element instanceof HTMLTableElement
-      ? element.querySelectorAll("thead th:not([aria-hidden])").length * 100
-      : element.querySelector(":scope > table")
-        ? 500
-        : 0;
+  const width = (element: HTMLElement) => (element instanceof HTMLTableElement ? element.querySelectorAll("thead th:not([aria-hidden])").length * 100 : element.querySelector(":scope > table") ? 500 : 0);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
     return width(this);
   });

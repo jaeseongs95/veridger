@@ -21,7 +21,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -62,7 +61,7 @@ public sealed interface FileProtection
         }
     }
 
-    /** What a caller makes of an ACL file system: its {@link Acl} (the owner and the readers differ by caller). */
+    /** What a caller makes of an ACL file system: its {@link Acl} (the owner and the reader differ by caller). */
     @FunctionalInterface
     interface AclChoice {
 
@@ -196,27 +195,23 @@ public sealed interface FileProtection
     }
 
     /**
-     * ACL protection granting {@code owner} full control, optionally allowing {@code readers} (the accounts of the services) to
-     * read: a folder with {@link ServicePrincipalAcl#READ_FOLDER}, a file with {@link ServicePrincipalAcl#READ_FILE}, the sets that
-     * {@link #entries} gives them. With {@code allowAdministrativeReads} the built-in administrative principals
+     * ACL protection granting {@code owner} full control, optionally allowing {@code reader} (for example LocalService) to read:
+     * a folder with {@link ServicePrincipalAcl#READ_FOLDER}, a file with {@link ServicePrincipalAcl#READ_FILE}, the sets that
+     * {@link #entries} gives it. With {@code allowAdministrativeReads} the built-in administrative principals
      * ({@link ServicePrincipalAcl#isAdministrative}) that an inherited ACL names are left as they are, whatever rights they hold:
      * they can take the ownership of any file, so no ACL keeps them out, and taking their entries away protects nothing.
      */
-    record Acl(UserPrincipal owner, Set<UserPrincipal> readers, boolean allowAdministrativeReads)
+    record Acl(UserPrincipal owner, @Nullable UserPrincipal reader, boolean allowAdministrativeReads)
             implements FileProtection {
 
-        public Acl {
-            readers = Collections.unmodifiableSet(new LinkedHashSet<>(readers));
-        }
-
         public Acl(UserPrincipal owner) {
-            this(owner, Set.of(), false);
+            this(owner, null, false);
         }
 
         public List<AclEntry> entries(boolean directory) {
-            return readers.isEmpty()
+            return reader == null
                     ? ServicePrincipalAcl.ownerOnly(owner, directory)
-                    : ServicePrincipalAcl.ownerAndServices(owner, readers, directory);
+                    : ServicePrincipalAcl.ownerAndService(owner, reader, directory);
         }
 
         @Override
@@ -240,7 +235,7 @@ public sealed interface FileProtection
         }
 
         /**
-         * What this protection lets {@code principal} have: all to the owner, the read of a folder or of a file to a reader (as
+         * What this protection lets {@code principal} have: all to the owner, the read of a folder or of a file to the reader (as
          * {@link #entries} grants it), all to the administrators when they are left as they are.
          */
         private Set<AclEntryPermission> allowance(UserPrincipal principal, boolean directory) throws IOException {
@@ -248,7 +243,7 @@ public sealed interface FileProtection
                     || allowAdministrativeReads && ServicePrincipalAcl.isAdministrative(principal)) {
                 return EnumSet.allOf(AclEntryPermission.class);
             }
-            if (!readers.contains(principal)) {
+            if (!Objects.equals(principal, reader)) {
                 return Set.of();
             }
             return directory ? ServicePrincipalAcl.READ_FOLDER : ServicePrincipalAcl.READ_FILE;

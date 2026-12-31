@@ -117,7 +117,7 @@ class DeployRendererTest {
         assertThat(unit.lines().filter(line -> line.startsWith("ReadWritePaths=")).toList())
                 .isEqualTo(readWritePaths.isEmpty() ? List.of() : List.of("ReadWritePaths=" + readWritePaths));
         String start = unit.lines().filter(line -> line.startsWith("ExecStart=")).findFirst().orElseThrow();
-        assertThat(start).isEqualTo("ExecStart=/usr/lib/jvm/java-25/bin/java -Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 @/opt/veridger/run/" + settingsFile.replace(".yaml", ".args")
+        assertThat(start).isEqualTo("ExecStart=/usr/lib/jvm/java-25/bin/java -Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar /opt/veridger/" + jar
                 + " --spring.config.import=file:/etc/veridger/application.yaml,file:/etc/veridger/" + settingsFile
                 + ",optional:file:/etc/veridger/local.yaml,optional:file:/etc/veridger/jdbc-driver.yaml,"
                 + "optional:file:/etc/veridger/driver-state/jdbc-driver.yaml,"
@@ -238,8 +238,7 @@ class DeployRendererTest {
     @Test
     @DisplayName("PCS-002 a Linux server renders the two units and the three settings files for every option: no proxy site is written, whatever the host names")
     void pcs002_noSiteIsRendered() {
-        List<String> expected = List.of(MCP_UNIT, ADMIN_UNIT, "/opt/veridger/run/mcp.args", "/opt/veridger/run/admin.args",
-                "/opt/veridger/run/server-tool.args", "/etc/veridger/application.yaml",
+        List<String> expected = List.of(MCP_UNIT, ADMIN_UNIT, "/etc/veridger/application.yaml",
                 "/etc/veridger/mcp.yaml", "/etc/veridger/admin.yaml");
 
         assertThat(render(values()).stream().map(RenderedFile::path)).containsExactlyElementsOf(expected);
@@ -404,7 +403,7 @@ class DeployRendererTest {
         assertThat(element(configuration, "id")).isEqualTo(id);
         assertThat(element(configuration, "name")).isEqualTo(id);
         assertThat(element(configuration, "executable")).isEqualTo("C:\\Program Files\\Java\\jdk-25\\bin\\java.exe");
-        assertThat(element(configuration, "arguments")).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 @" + HOME + "/lib/run/" + settingsFile.replace(".yaml", ".args")
+        assertThat(element(configuration, "arguments")).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar " + HOME + "/lib/" + jar
                 + " --spring.config.import=file:" + HOME + "/etc/application.yaml,file:" + HOME + "/etc/" + settingsFile
                 + ",optional:file:" + HOME + "/etc/local.yaml,optional:file:" + HOME + "/etc/jdbc-driver.yaml,"
                 + "optional:file:" + HOME + "/etc/driver-state/jdbc-driver.yaml,"
@@ -431,8 +430,7 @@ class DeployRendererTest {
         List<RenderedFile> files = render(personalPc());
 
         assertThat(files.stream().map(RenderedFile::path)).containsExactly(HOME + "/lib/veridger.xml",
-                HOME + "/lib/veridger-admin.xml", HOME + "/lib/run/mcp.args", HOME + "/lib/run/admin.args",
-                HOME + "/lib/run/server-tool.args", HOME + "/etc/application.yaml", HOME + "/etc/mcp.yaml",
+                HOME + "/lib/veridger-admin.xml", HOME + "/etc/application.yaml", HOME + "/etc/mcp.yaml",
                 HOME + "/etc/admin.yaml");
         EnumerablePropertySource<?> admin = yaml(file(files, HOME + "/etc/admin.yaml"));
         assertThat(admin.getProperty("ledger.admin.driver-file")).isEqualTo(HOME + "/etc/driver-state/jdbc-driver.yaml");
@@ -464,7 +462,7 @@ class DeployRendererTest {
                 .isEqualTo("mcp.example.org");
         assertThat(yaml(file(files, HOME + "/etc/admin.yaml")).getProperty("ledger.admin.allowed-hosts[2]"))
                 .isEqualTo("admin.example.org");
-        assertThat(files).hasSize(8);
+        assertThat(files).hasSize(5);
     }
 
     // ---- INS-040: the name of the instance ----
@@ -481,13 +479,12 @@ class DeployRendererTest {
         List<RenderedFile> files = render(named(withHosts(), "acme-test"));
 
         assertThat(files.stream().map(RenderedFile::path)).containsExactly("/etc/systemd/system/acme-test.service",
-                "/etc/systemd/system/acme-test-admin.service", "/opt/acme-test/run/mcp.args", "/opt/acme-test/run/admin.args",
-                "/opt/acme-test/run/server-tool.args", "/etc/acme-test/application.yaml", "/etc/acme-test/mcp.yaml",
+                "/etc/systemd/system/acme-test-admin.service", "/etc/acme-test/application.yaml", "/etc/acme-test/mcp.yaml",
                 "/etc/acme-test/admin.yaml");
         String mcp = file(files, "/etc/systemd/system/acme-test.service");
         String admin = file(files, "/etc/systemd/system/acme-test-admin.service");
         assertThat(mcp.lines().toList()).contains("User=acme-test", "Group=acme-test", "Description=acme-test: the ledger MCP server",
-                "ExecStart=/usr/lib/jvm/java-25/bin/java -Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 @/opt/acme-test/run/mcp.args "
+                "ExecStart=/usr/lib/jvm/java-25/bin/java -Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar /opt/acme-test/ledger-mcp-server.jar "
                         + "--spring.config.import=file:/etc/acme-test/application.yaml,file:/etc/acme-test/mcp.yaml,"
                         + "optional:file:/etc/acme-test/local.yaml,optional:file:/etc/acme-test/jdbc-driver.yaml,"
                         + "optional:file:/etc/acme-test/driver-state/jdbc-driver.yaml,"
@@ -512,17 +509,13 @@ class DeployRendererTest {
         List<RenderedFile> files = render(values);
 
         assertThat(files.stream().map(RenderedFile::path)).containsExactly("C:/ProgramData/acme-test/lib/acme-test.xml",
-                "C:/ProgramData/acme-test/lib/acme-test-admin.xml", "C:/ProgramData/acme-test/lib/run/mcp.args",
-                "C:/ProgramData/acme-test/lib/run/admin.args", "C:/ProgramData/acme-test/lib/run/server-tool.args",
-                "C:/ProgramData/acme-test/etc/application.yaml",
+                "C:/ProgramData/acme-test/lib/acme-test-admin.xml", "C:/ProgramData/acme-test/etc/application.yaml",
                 "C:/ProgramData/acme-test/etc/mcp.yaml", "C:/ProgramData/acme-test/etc/admin.yaml");
-        assertThat(file(files, "C:/ProgramData/acme-test/lib/run/admin.args"))
-                .contains("-jar\n\"C:/ProgramData/acme-test/lib/ledger-admin-web.jar\"");
         Document admin = xml(file(files, "C:/ProgramData/acme-test/lib/acme-test-admin.xml"));
         assertThat(element(admin, "id")).isEqualTo("acme-test-admin");
         assertThat(element(admin, "name")).isEqualTo("acme-test-admin");
         assertThat(element(admin, "logpath")).isEqualTo("C:\\ProgramData\\acme-test\\logs");
-        assertThat(element(admin, "arguments")).contains("@C:/ProgramData/acme-test/lib/run/admin.args")
+        assertThat(element(admin, "arguments")).contains("-jar C:/ProgramData/acme-test/lib/ledger-admin-web.jar")
                 .contains("optional:configtree:C:/ProgramData/acme-test/etc/secrets/common/,"
                         + "optional:configtree:C:/ProgramData/acme-test/etc/secrets/admin/");
         for (RenderedFile rendered : files) {
@@ -569,7 +562,7 @@ class DeployRendererTest {
     @MethodSource("goodNames")
     @DisplayName("INS-040 a plain instance name is accepted (up to 23 characters)")
     void ins040_aPlainNameIsAccepted(String name) {
-        assertThat(render(named(values(), name))).hasSize(8);
+        assertThat(render(named(values(), name))).hasSize(5);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6301")

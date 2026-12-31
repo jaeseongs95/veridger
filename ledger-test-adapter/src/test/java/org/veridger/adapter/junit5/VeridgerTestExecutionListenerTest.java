@@ -1073,17 +1073,17 @@ class VeridgerTestExecutionListenerTest {
         Thread first = Thread.ofPlatform().daemon()
                 .start(() -> listener.executionFinished(failing, TestExecutionResult.failed(failure)));
         try {
-            assertThat(failure.reading.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+            assertThat(failure.reading.await(10, TimeUnit.SECONDS)).isTrue();
             Thread second = Thread.ofPlatform().daemon()
                     .start(() -> listener.executionFinished(passing, TestExecutionResult.successful()));
-            Waits.untilOrFail("the second result waits for the first", Waits.STUCK,
+            Waits.untilOrFail("the second result waits for the first", Duration.ofSeconds(10),
                     () -> second.getState() == Thread.State.BLOCKED);
             failure.release.countDown();
-            assertThat(second.join(Waits.STUCK)).isTrue();
+            assertThat(second.join(Duration.ofSeconds(10))).isTrue();
         } finally {
             failure.release.countDown();
         }
-        assertThat(first.join(Waits.STUCK)).isTrue();
+        assertThat(first.join(Duration.ofSeconds(10))).isTrue();
         listener.testPlanExecutionFinished(plan);
 
         Map<String, TestCaseResult> byCase = ManifestFiles.results(results);

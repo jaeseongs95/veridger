@@ -12,10 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.commandline.CliMessages;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.ProcessUser;
-import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.deploy.DeployLayout.Platform;
 
 /**
@@ -61,8 +58,6 @@ class ServicePlatformTest {
 
     private static ApplicationContextRunner runner() {
         return new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
-                .withBean(CliOutput.class, RecordingOutput::new)
-                .withBean(CliMessages.class, () -> CliMessages.of(List.of("server-messages")))
                 .withUserConfiguration(ServicePlatforms.class, DeployRenderer.class, DeployFiles.class, HostFiles.class,
                         WindowsAccess.class, SystemHostAccounts.class);
     }

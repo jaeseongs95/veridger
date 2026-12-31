@@ -10,7 +10,7 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 
 | Maven Group(s) | Component | License |
 |---|---|---|
-| `org.springframework.boot`, `org.springframework`, `org.springframework.data`, `org.springframework.security`, `org.springframework.ai`, `org.springframework.shell` | Spring Boot, Spring Framework, Spring Data JDBC, Spring Security, Spring AI MCP, Spring Shell (core) | Apache-2.0 |
+| `org.springframework.boot`, `org.springframework`, `org.springframework.data`, `org.springframework.security`, `org.springframework.ai` | Spring Boot, Spring Framework, Spring Data JDBC, Spring Security, Spring AI MCP | Apache-2.0 |
 | `io.modelcontextprotocol.sdk` | Model Context Protocol (MCP) Java SDK | MIT |
 | `tools.jackson.core`, `tools.jackson.dataformat`, `com.fasterxml.jackson.core`, `com.fasterxml.jackson.dataformat`, `com.fasterxml.jackson.datatype`, `com.fasterxml.jackson.module` | Jackson 3 & Jackson 2 Core / Annotations / Databind / CBOR / YAML | Apache-2.0 |
 | `com.webauthn4j` | WebAuthn4J (`webauthn4j-core`, `webauthn4j-util`, `webauthn4j-metadata`) | Apache-2.0 |

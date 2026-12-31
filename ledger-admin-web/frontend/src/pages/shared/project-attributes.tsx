@@ -18,12 +18,9 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
   const { Records } = useKit();
   const names = useNames();
   const title = (def: AttributeDef) => localName(def.nameKo, def.nameEn, def.name);
-  const format = (def: AttributeDef) =>
-    [label("attrFormat", def.type), def.codeGroup && label("codeGroup", def.codeGroup)].filter(Boolean).join(" · ");
+  const format = (def: AttributeDef) => [label("attrFormat", def.type), def.codeGroup && label("codeGroup", def.codeGroup)].filter(Boolean).join(" · ");
   const rules = (def: AttributeDef) =>
-    [def.multi && t("attrs.multi", def.maxCount), def.marksMainCode && t("attrs.main"), def.required && t("attrs.required")]
-      .filter(Boolean)
-      .join(" · ");
+    [def.multi && t("attrs.multi", def.maxCount), def.marksMainCode && t("attrs.main"), def.required && t("attrs.required")].filter(Boolean).join(" · ");
   const fallback = (def: AttributeDef) => {
     if (def.defaultValue === null) return "";
     if (def.type === "FLAG") return t(def.defaultValue === "Y" ? "common.yes" : "common.no");
@@ -35,74 +32,54 @@ function Definitions({ edit }: { edit: (definition: AttributeDef) => void }) {
     return `${flag ? title(flag) : def.showWhen} = ${t("common.yes")}`;
   };
   const system = (def: AttributeDef) => def.system && <Badge className="shrink-0">{t("attrs.system")}</Badge>;
-  // in the table the badge stands beside the label, not after it in the run of text
+  // in the table the badge stands beside the label, not after it in the run of text: on a tablet the name column is two lines high, and a
+  // long label would push the badge onto a third line that is cut off. The label that is shortened tells itself in full
   const name = (def: AttributeDef) => (
     <span className="flex items-center gap-2">
-      <span className="min-w-0 whitespace-normal wrap-anywhere">{title(def)}</span>
+      <span className="line-clamp-2 min-w-0 whitespace-normal wrap-anywhere" title={title(def)}>{title(def)}</span>
       {system(def)}
     </span>
   );
   const state = (def: AttributeDef) => <Status tone={def.state === "ACTIVE" ? "good" : "neutral"}>{label("codeState", def.state)}</Status>;
-  const { rows, bar, none, box, more } = useNarrowed(definitions, {
-    whole: true,
+  const { rows, bar, none } = useNarrowed(definitions, {
     text: (def) => `${title(def)} ${def.name}`,
-    choice: {
-      label: t("common.state"),
-      of: (def) => def.state,
-      options: [...new Set(definitions.map((def) => def.state))].map((one) => ({ value: one, label: label("codeState", one) })),
-    },
+    choice: { label: t("common.state"), of: (def) => def.state, options: [...new Set(definitions.map((def) => def.state))].map((one) => ({ value: one, label: label("codeState", one) })) },
   });
   return (
     <div className="space-y-3">
-      {bar}
-      <div ref={box} className="space-y-3">
-        <Records
-          name="project-attributes"
-          paged
-          label={t("attrs.title")}
-          rows={rows}
-          rowKey={(def) => def.name}
-          columns={[
-            { key: "label", header: t("attrs.label"), main: true, cell: name },
-            // the internal name matters to whoever writes programs against it, not to a reader of the list
-            { key: "name", header: t("attrs.name"), desktopOnly: true, largeOnly: true, cell: (def) => <Code>{def.name}</Code> },
-            // Korean breaks between any two letters, which lets a narrow table squeeze the column to one letter a line
-            {
-              key: "type",
-              wrap: true,
-              essential: true,
-              header: t("attrs.type"),
-              cell: (def) => <span className="block min-w-25 break-keep">{format(def)}</span>,
-            },
-            { key: "state", header: t("common.state"), essential: true, cell: state },
-            // the first to give way where the list has no room, so that the name and the kind of an attribute are never cut
-            {
-              key: "rules",
-              header: t("attrs.rules"),
-              wrap: true,
-              wideOnly: true,
-              cell: (def) => (rules(def) ? <span className="block min-w-25 break-keep">{rules(def)}</span> : <None />),
-            },
-            { key: "default", header: t("attrs.default"), wideOnly: true, cell: (def) => fallback(def) || <None /> },
-            { key: "showWhen", largeOnly: true, header: t("attrs.showWhen"), desktopOnly: true, cell: (def) => shownWhen(def) || <None /> },
-            { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
-          ]}
-          item={(def) => ({
-            // a card has the room for the whole label, so nothing is shortened there
-            title: (
-              <span className="break-words">
-                <span className="mr-2">{title(def)}</span>
-                {system(def)}
-              </span>
-            ),
-            status: state(def),
-            facts: [<span key="about">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
-          })}
-          actions={(def) => [{ label: t("attrs.edit"), onSelect: () => edit(def) }]}
-          empty={none ?? <Empty title={t("common.noRows")} />}
-        />
-        {more}
-      </div>
+    {bar}
+    <Records
+      name="project-attributes"
+      label={t("attrs.title")}
+      rows={rows}
+      rowKey={(def) => def.name}
+      columns={[
+        { key: "label", header: t("attrs.label"), main: true, cell: name },
+        // the internal name matters to whoever writes programs against it, not to a reader of the list
+        { key: "name", header: t("attrs.name"), desktopOnly: true, largeOnly: true, cell: (def) => <Code>{def.name}</Code> },
+        // Korean breaks between any two letters, which lets a narrow table squeeze the column to one letter a line
+        { key: "type", wrap: true, essential: true, header: t("attrs.type"), cell: (def) => <span className="block min-w-25 break-keep">{format(def)}</span> },
+        { key: "state", header: t("common.state"), essential: true, cell: state },
+        // the first to give way where the list has no room, so that the name and the kind of an attribute are never cut
+        { key: "rules", header: t("attrs.rules"), wrap: true, wideOnly: true, cell: (def) => (rules(def) ? <span className="block min-w-25 break-keep">{rules(def)}</span> : <None />) },
+        { key: "default", header: t("attrs.default"), wideOnly: true, cell: (def) => fallback(def) || <None /> },
+        { key: "showWhen", largeOnly: true, header: t("attrs.showWhen"), desktopOnly: true, cell: (def) => shownWhen(def) || <None /> },
+        { key: "sort", largeOnly: true, header: t("attrs.sort"), desktopOnly: true, align: "end", cell: (def) => def.sortOrder },
+      ]}
+      item={(def) => ({
+        // a card has the room for the whole label, so nothing is shortened there
+        title: (
+          <span className="break-words">
+            <span className="mr-2">{title(def)}</span>
+            {system(def)}
+          </span>
+        ),
+        status: state(def),
+        facts: [<span key="about">{[format(def), rules(def)].filter(Boolean).join(" · ")}</span>],
+      })}
+      actions={(def) => [{ label: t("attrs.edit"), onSelect: () => edit(def) }]}
+      empty={none ?? <Empty title={t("common.noRows")} />}
+    />
     </div>
   );
 }
@@ -120,13 +97,7 @@ export default function ProjectAttributesPage() {
     >
       <Definitions edit={(definition) => setOpen({ definition })} />
       {/* what cannot be changed is told only where something exists to change */}
-      <Dialog
-        open={open !== null}
-        onClose={close}
-        title={t(open?.definition ? "attrs.modal.editTitle" : "attrs.modal.addTitle")}
-        description={open?.definition ? t(open.definition.system ? "attrs.modal.hint" : "attrs.modal.typeHint") : undefined}
-        side
-      >
+      <Dialog open={open !== null} onClose={close} title={t(open?.definition ? "attrs.modal.editTitle" : "attrs.modal.addTitle")} description={open?.definition ? t(open.definition.system ? "attrs.modal.hint" : "attrs.modal.typeHint") : undefined} side>
         {open && <DefinitionForm key={open.definition?.name ?? ""} definition={open.definition} onSaved={close} />}
       </Dialog>
     </Page>

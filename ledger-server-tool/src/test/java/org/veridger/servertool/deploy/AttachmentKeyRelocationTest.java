@@ -30,8 +30,6 @@ import org.veridger.testing.DirectoryLinks;
 @VeridgerKind("UNIT")
 class AttachmentKeyRelocationTest {
 
-    private final AttachmentKeyRelocation relocation = new AttachmentKeyRelocation();
-
     private static final byte[] FIRST = "first-key-bytes-of-thirty-two-00".getBytes(StandardCharsets.UTF_8);
     private static final byte[] SECOND = "second-key-bytes-of-thirty-two-0".getBytes(StandardCharsets.UTF_8);
 
@@ -81,11 +79,11 @@ class AttachmentKeyRelocationTest {
     void movesTheFormerFolderOnce() throws IOException {
         formerKeys();
 
-        var moved = relocation.relocate(etc, target).orElseThrow();
+        var moved = AttachmentKeyRelocation.relocate(etc, target).orElseThrow();
 
         assertThat(former).doesNotExist();
         assertKeys(target);
-        assertThat(relocation.relocate(etc, target)).isEmpty();
+        assertThat(AttachmentKeyRelocation.relocate(etc, target)).isEmpty();
         assertKeys(target);
         moved.undo();
         assertThat(target).doesNotExist();
@@ -96,7 +94,7 @@ class AttachmentKeyRelocationTest {
     @Test
     @DisplayName("without a former key folder nothing is moved or made")
     void nothingToMove() throws IOException {
-        assertThat(relocation.relocate(etc, target)).isEmpty();
+        assertThat(AttachmentKeyRelocation.relocate(etc, target)).isEmpty();
 
         assertThat(target).doesNotExist();
         assertThat(former).doesNotExist();
@@ -109,7 +107,7 @@ class AttachmentKeyRelocationTest {
         formerKeys();
         Files.createDirectory(target);
 
-        assertThatThrownBy(() -> relocation.relocate(etc, target)).isInstanceOf(FileAlreadyExistsException.class)
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, target)).isInstanceOf(FileAlreadyExistsException.class)
                 .hasMessageContaining(former.toString()).hasMessageContaining(target.toString());
 
         assertKeys(former);
@@ -126,7 +124,7 @@ class AttachmentKeyRelocationTest {
             Files.writeString(etc.resolve("local.yaml"),
                     "ledger.attachments." + property + ": '" + named.toString().replace('\\', '/') + "'\n");
 
-            assertThat(relocation.relocate(etc, target)).isEmpty();
+            assertThat(AttachmentKeyRelocation.relocate(etc, target)).isEmpty();
 
             assertKeys(former);
             assertThat(target).doesNotExist();
@@ -141,7 +139,7 @@ class AttachmentKeyRelocationTest {
         Path staging = Files.createDirectory(tmp.resolve("attachment-keys.moving"));
         Files.writeString(staging.resolve("key-1"), "a part of a copy");
 
-        var moved = relocation.relocate(etc, target, new OtherVolume()).orElseThrow();
+        var moved = AttachmentKeyRelocation.relocate(etc, target, new OtherVolume()).orElseThrow();
 
         assertKeys(target);
         assertThat(former).doesNotExist();
@@ -158,7 +156,7 @@ class AttachmentKeyRelocationTest {
         formerKeys();
         List<Boolean> ownerOnly = new ArrayList<>();
 
-        relocation.relocate(etc, target, new OtherVolume() {
+        AttachmentKeyRelocation.relocate(etc, target, new OtherVolume() {
             @Override
             public Path staging(Path above, String prefix) throws IOException {
                 Path made = super.staging(above, prefix);
@@ -178,7 +176,7 @@ class AttachmentKeyRelocationTest {
         formerKeys();
         AtomicInteger copies = new AtomicInteger();
 
-        assertThatThrownBy(() -> relocation.relocate(etc, target, new OtherVolume() {
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, target, new OtherVolume() {
             @Override
             public void copy(Path source, Path to) throws IOException {
                 if (copies.incrementAndGet() == 2) {
@@ -210,9 +208,9 @@ class AttachmentKeyRelocationTest {
         Path linked = tmp.resolve("linked");
         DirectoryLinks.createDirectoryLink(linked, elsewhere);
 
-        assertThatThrownBy(() -> relocation.relocate(etc, linked.resolve("attachment-keys")))
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, linked.resolve("attachment-keys")))
                 .isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> relocation.relocate(etc, linked)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, linked)).isInstanceOf(FileSystemException.class);
         assertKeys(former);
         try (var left = Files.list(elsewhere)) {
             assertThat(left).isEmpty();
@@ -226,7 +224,7 @@ class AttachmentKeyRelocationTest {
         Path settings = etc.resolve("application.yaml");
         String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
         Files.writeString(settings, before);
-        assertThatThrownBy(() -> relocation.relocateAndRepoint(etc, linked)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocateAndRepoint(etc, linked)).isInstanceOf(FileSystemException.class);
         assertThat(Files.readString(settings)).isEqualTo(before);
     }
 
@@ -239,7 +237,7 @@ class AttachmentKeyRelocationTest {
         Path settings = etc.resolve("application.yaml");
         String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
         Files.writeString(settings, before);
-        var moved = relocation.relocateAndRepoint(etc, target).orElseThrow();
+        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target).orElseThrow();
         // the keys cannot go back: something holds the former place
         Files.createDirectory(former);
 
@@ -248,7 +246,7 @@ class AttachmentKeyRelocationTest {
         assertThat(Files.readString(settings)).as("the settings were put back first").isEqualTo(before);
         assertKeys(target);
         Files.delete(former);
-        assertThat(relocation.relocateAndRepoint(etc, target)).isPresent();
+        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target)).isPresent();
         assertThat(Files.readString(settings)).contains(target.toString().replace('\\', '/'));
     }
 
@@ -259,7 +257,7 @@ class AttachmentKeyRelocationTest {
         formerKeys();
         AtomicInteger removals = new AtomicInteger();
 
-        assertThatThrownBy(() -> relocation.relocate(etc, target, new OtherVolume() {
+        assertThatThrownBy(() -> AttachmentKeyRelocation.relocate(etc, target, new OtherVolume() {
             @Override
             public void delete(Path path) throws IOException {
                 if (removals.incrementAndGet() == 2) {
@@ -282,7 +280,7 @@ class AttachmentKeyRelocationTest {
         String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
         Files.writeString(settings, before);
 
-        var moved = relocation.relocateAndRepoint(etc, target).orElseThrow();
+        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target).orElseThrow();
 
         assertKeys(target);
         assertThat(Files.readString(settings)).isEqualTo(before.replace(former.toString().replace('\\', '/'),
@@ -300,14 +298,14 @@ class AttachmentKeyRelocationTest {
         Path settings = etc.resolve("application.yaml");
         String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
         Files.writeString(settings, before);
-        relocation.relocate(etc, target).orElseThrow();
+        AttachmentKeyRelocation.relocate(etc, target).orElseThrow();
 
-        var moved = relocation.relocateAndRepoint(etc, target).orElseThrow();
+        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target).orElseThrow();
 
         assertKeys(target);
         String after = before.replace(former.toString().replace('\\', '/'), target.toString().replace('\\', '/'));
         assertThat(Files.readString(settings)).isEqualTo(after);
-        assertThat(relocation.relocateAndRepoint(etc, target)).isEmpty();
+        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target)).isEmpty();
         assertThat(Files.readString(settings)).isEqualTo(after);
         moved.undo();
         assertKeys(former);
@@ -321,9 +319,9 @@ class AttachmentKeyRelocationTest {
         formerKeys();
         Files.writeString(etc.resolve("application.yaml"), "ledger:\n  attachments:\n    key-directory: '/srv/keys'\n");
 
-        assertThat(relocation.relocateAndRepoint(etc, target)).isEmpty();
+        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target)).isEmpty();
         Path settings = Files.createDirectory(tmp.resolve("settings"));
-        assertThat(relocation.relocateOnUpdate("veridger", settings)).isEmpty();
+        assertThat(AttachmentKeyRelocation.relocateOnUpdate("veridger", settings)).isEmpty();
 
         assertKeys(former);
         assertThat(target).doesNotExist();

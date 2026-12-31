@@ -69,10 +69,7 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
       <AlertDialog.Root open={open} onOpenChange={(next) => !next && !busy && guard.leave()} onOpenChangeComplete={keepFocus}>
         <AlertDialog.Portal>
           <AlertDialog.Backdrop className="fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
-          <AlertDialog.Popup
-            aria-modal="true"
-            className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-110 -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-lg bg-surface p-5 shadow-pop transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"
-          >
+          <AlertDialog.Popup aria-modal="true" className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-110 -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-lg bg-surface p-5 shadow-pop transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0">
             <AlertDialog.Title className="text-md font-semibold">{question?.title}</AlertDialog.Title>
             <AlertDialog.Description render={<div />} className="text-muted">
               {question?.body}
@@ -80,7 +77,7 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
             <DialogForms value={guard}>{locked && <StepUp asked />}</DialogForms>
             {sent && refusal && <RefusalNotice detail={refusal} />}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
-              <AlertDialog.Close disabled={busy} render={<Button>{t("common.cancel")}</Button>} />
+              <AlertDialog.Close render={<Button>{t("common.cancel")}</Button>} />
               {!locked && (
                 <Button look={question?.harmless ? "primary" : "danger"} onClick={send} disabled={busy} aria-busy={busy}>
                   {question?.submit}

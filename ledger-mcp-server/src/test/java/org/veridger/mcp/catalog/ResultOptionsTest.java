@@ -4,11 +4,6 @@ package org.veridger.mcp.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atMost;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -96,8 +91,7 @@ class ResultOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6648")
     @Test
-    @DisplayName("parse rejects invalid structured_only types, invalid fields container, count bounds, element types, syntax, length, and "
-            + "unknown paths")
+    @DisplayName("parse rejects invalid structured_only types, invalid fields container, count bounds, element types, syntax, length, and unknown paths")
     void parseValidationBoundaries() {
         SchemaDocument schema = sampleOutputSchema();
 
@@ -261,8 +255,7 @@ class ResultOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7970")
     @Test
-    @DisplayName("a selected chain of decisions keeps the mark that it was cut, also in a list of records; an answer without the chain "
-            + "does not get the mark")
+    @DisplayName("a selected chain of decisions keeps the mark that it was cut, also in a list of records; an answer without the chain does not get the mark")
     void aSelectedChainKeepsTheMarkThatItWasCut() {
         Map<String, Object> cut = Map.of("id", "D-1", "chain", List.of(Map.of("id", "D-2", "depth", 1)), "chain_truncated", true);
         Map<String, Object> narrowed = Map.of("chain", List.of(Map.of("id", "D-2")), "chain_truncated", true);
@@ -294,46 +287,6 @@ class ResultOptionsTest {
         expected.put("meta", Map.of());
 
         assertThat(options.fields().project(payload, mapper)).isEqualTo(expected);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8718")
-    @Test
-    @DisplayName("a refused path is answered with the paths that the answer has below its longest known part, two levels deep")
-    void aRefusedPathNamesThePathsThatTheAnswerHas() {
-        SchemaDocument schema = SchemaDocument.copyOf(Map.of("type", "object",
-                "$defs", Map.of("Case", Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string")))),
-                "properties", Map.of(
-                        "version", Map.of("type", "integer"),
-                        "deliverable_id", Map.of("type", "integer"),
-                        "test_case", Map.of("$ref", "#/$defs/Case"),
-                        "items", Map.of("type", "array", "items", Map.of("type", "object", "properties", Map.of(
-                                "title", Map.of("type", "string")))),
-                        "counts", Map.of("type", "object", "additionalProperties", Map.of("type", "integer")))));
-
-        assertThat(allowedFor("id", schema)).containsExactlyInAnyOrder(
-                "version", "deliverable_id", "test_case", "test_case.id", "items", "items.title", "counts");
-        assertThat(allowedFor("test_case.version", schema)).containsExactly("test_case.id");
-        assertThat(allowedFor("items.name", schema)).containsExactly("items.title");
-        assertThat(allowedFor("test_case.id.more", schema)).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8765")
-    @Test
-    @DisplayName("an over-long path is searched for its known part only as far as the refusal repeats it")
-    void anOverLongPathIsCutBeforeItIsSearched() {
-        SchemaDocument schema = spy(sampleOutputSchema());
-
-        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", List.of("a.".repeat(10_000))), schema))
-                .isInstanceOf(ValidationException.class);
-
-        // one lookup for each part that the repeated path has, not for each of the 10000 parts
-        verify(schema, atMost(ResultOptions.MAX_PATH_LENGTH)).supportsField(anyString());
-    }
-
-    private static List<String> allowedFor(String path, SchemaDocument schema) {
-        ValidationException refused = catchThrowableOfType(ValidationException.class,
-                () -> ResultOptions.parse(Map.of("fields", List.of(path)), schema));
-        return refused.issues().getFirst().allowed();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")

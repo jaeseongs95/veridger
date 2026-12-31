@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -22,9 +21,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import org.springframework.core.retry.RetryException;
-import org.springframework.util.backoff.BackOff;
-import org.springframework.util.backoff.BackOffExecution;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -62,7 +58,7 @@ class UploadClientBoundaryTest {
 
     private UploadClient uploadClient() {
         return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), TransferHttp.busyWaits()));
+                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
     }
 
     private static CommandCall call(RecordingOutput output) {
@@ -226,15 +222,11 @@ class UploadClientBoundaryTest {
         String sha = Sha256.ofBytes(content).hex();
         CountDownLatch waiting = new CountDownLatch(1);
         List<Duration> waits = new CopyOnWriteArrayList<>();
-        // the wait of the client says that it begins and lasts until the thread is interrupted
-        BackOff product = RecordingBackOff.of(waits, Duration.ofDays(1).toMillis());
-        BackOff untilInterrupted = () -> {
-            BackOffExecution execution = product.start();
-            return () -> {
-                long wait = execution.nextBackOff();
-                waiting.countDown();
-                return wait;
-            };
+        // the wait of the client: it says that it waits, then waits until the thread is interrupted
+        TransferHttp.Pause untilInterrupted = wait -> {
+            waits.add(wait);
+            waiting.countDown();
+            new CountDownLatch(1).await();
         };
 
         try (TransferTestServer server = TransferTestServer.start(request -> {
@@ -269,7 +261,7 @@ class UploadClientBoundaryTest {
             FailureException failure = Objects.requireNonNull(caught.get());
             assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
             assertThat(failure.arguments()).contains("interrupted");
-            assertThat(failure.getCause()).isInstanceOf(RetryException.class);
+            assertThat(failure.getCause()).isInstanceOf(InterruptedException.class);
             assertThat(interrupted.get()).isTrue();
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
@@ -300,8 +292,7 @@ class UploadClientBoundaryTest {
                     content.length, sha, 0, 0));
         })) {
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(),
-                            RecordingBackOff.of(new ArrayList<>(), 0)));
+                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), _ -> { }));
             assertRefusedAsChanged(() -> client.send(call(new RecordingOutput()), file, firstUpload, TICKET, server.url()));
 
             // the first file of a bundle is measured, and is replaced while the server is asked for the second one

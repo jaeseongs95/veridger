@@ -7,13 +7,13 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentCheck;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -34,7 +34,7 @@ import org.veridger.servertool.database.DatabaseBeans;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class AttachmentsCheckCommand implements LedgerCommand {
+public class AttachmentsCheckCommand implements Command {
 
     static final String PURGE_ORPHANS = "purge-orphans";
 
@@ -54,12 +54,11 @@ public class AttachmentsCheckCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        boolean purge = CliOptions.flag(context, PURGE_ORPHANS);
+        boolean purge = CliOptions.flag(arguments, PURGE_ORPHANS);
         CliLedger target = DatabaseBeans.require(ledger);
         AttachmentCheck attachments = AttachmentBeans.require(check);
         if (purge) {

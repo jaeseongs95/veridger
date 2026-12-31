@@ -1,24 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What a write promises: it is asked for before it destroys, sent once, and a refusal or a failure leaves the person where they were.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import app from "./app.json";
-import {
-  dialog,
-  discardDialog,
-  headAction,
-  held,
-  type Opened,
-  openPage,
-  type Reply,
-  rowAction,
-  sample,
-  settled,
-  takeAction,
-  withProps,
-} from "./page";
+import { dialog, discardDialog, headAction, held, type Opened, openPage, type Reply, rowAction, sample, takeAction, withProps } from "./page";
 
 veridgerKind("CLI");
 
@@ -106,27 +93,6 @@ test(
 );
 
 test(
-  "while the action of a question is on its way, the way back of the question is drawn as one that cannot be pressed",
-  veridgerCase("PG_LEDGER_MCP-TC-CLI-1732", async () => {
-    const page = await sample("rules-publish");
-    const draft = (page.props.drafts as { ruleId: string }[])[0]!;
-    const { user, answer } = await openPage(page);
-    const write = held();
-    answer(() => write.reply);
-
-    await rowAction(user, draft.ruleId, t("rules.draft.discard"));
-    const asked = await screen.findByRole("alertdialog");
-    const back = within(asked).getByRole<HTMLButtonElement>("button", { name: t("common.cancel") });
-    expect(back.disabled).toBe(false);
-    await user.click(within(asked).getByRole("button", { name: t("rules.draft.discardConfirmBtn") }));
-
-    await waitFor(() => expect(back.disabled).toBe(true));
-    await act(async () => write.release({ page }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  }),
-);
-
-test(
   "a write refused for a fresh sign-in is told in its dialog, which stays open with what was typed and can send it again",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1708", async () => {
     const page = await sample("sessions");
@@ -138,7 +104,6 @@ test(
 
     expect((await within(policy).findByRole("alert")).textContent).toContain("Confirm your sign-in again.");
     expect(value.value).toBe("3");
-    await settled();
     await user.click(within(policy).getByRole("button", { name: t("sessions.policy.save") }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.form).toMatchObject({ ttlValue: "3" });
@@ -156,7 +121,6 @@ test(
 
     await user.click(save);
     await within(policy).findByText("CSRF_INVALID is only a word here.");
-    await settled();
     expect(within(policy).queryByRole("button", { name: t("ui.reload") })).toBeNull();
 
     answer(() => ({ status: 409, page: withProps(page, { formErrorDetail: "Changed meanwhile.", formOutdated: true }) }));
@@ -187,9 +151,7 @@ test(
       await waitFor(() => expect(within(policy).queryByRole("alert"), how).not.toBeNull());
       expect(value.isConnected, how).toBe(true);
       expect(value.value, how).toBe("3");
-      await waitFor(() =>
-        expect(within(policy).getByRole("button", { name: t("sessions.policy.save") }), how).toHaveProperty("disabled", false),
-      );
+      await waitFor(() => expect(within(policy).getByRole("button", { name: t("sessions.policy.save") }), how).toHaveProperty("disabled", false));
     }
   }),
 );
@@ -213,18 +175,11 @@ test(
   "the first field in the order of the page that refused a completion takes the focus",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1673", async () => {
     const page = await sample("issue");
-    const shown = withProps(page, {
-      ruleCheckWarning: { missing: [{ ruleId: "COMMON-R-0001", verNo: 1, title: "A rule" }] },
-      ruleCheckCompletion: "RESOLVED",
-    });
+    const shown = withProps(page, { ruleCheckWarning: { missing: [{ ruleId: "COMMON-R-0001", verNo: 1, title: "A rule" }] }, ruleCheckCompletion: "RESOLVED" });
     const { user, answer } = await openPage(shown);
     answer(() => ({
       status: 400,
-      page: withProps(shown, {
-        formErrorDetail: "Refused.",
-        formErrorCode: "TESTS_INCOMPLETE",
-        fieldErrors: { rulesWaivedReason: "Say why.", testsWaivedReason: "Say why." },
-      }),
+      page: withProps(shown, { formErrorDetail: "Refused.", formErrorCode: "TESTS_INCOMPLETE", fieldErrors: { rulesWaivedReason: "Say why.", testsWaivedReason: "Say why." } }),
     }));
 
     await headAction(user, t("status.openSheet"));
@@ -232,9 +187,7 @@ test(
     await user.selectOptions(within(change).getByRole("combobox", { name: t("status.to") }), "RESOLVED");
     await user.click(within(change).getByRole("button", { name: t("status.submit") }));
 
-    await waitFor(() =>
-      expect(document.activeElement).toBe(within(change).getByRole("textbox", { name: new RegExp(`^${t("status.tests.waiver")}`) })),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(within(change).getByRole("textbox", { name: new RegExp(`^${t("status.tests.waiver")}`) })));
   }),
 );
 
@@ -242,8 +195,7 @@ test(
   "revoking the selected connections can be asked for only while one is selected",
   veridgerCase("PG_LEDGER_MCP-TC-CLI-1528", async () => {
     const { user, sent } = await openPage("oauth-connections");
-    const revoke = () =>
-      screen.getByRole<HTMLButtonElement>("button", { name: (name) => name.startsWith(t("oauth.families.revokeSelected")) });
+    const revoke = () => screen.getByRole<HTMLButtonElement>("button", { name: (name) => name.startsWith(t("oauth.families.revokeSelected")) });
     const row = () => screen.getByRole("checkbox", { name: t("oauth.families.selectRow", "fam-1") });
 
     expect(revoke().disabled).toBe(true);
@@ -327,12 +279,7 @@ test(
     const opener = screen.getByRole("button", { name: t("codes.modal.addTitle") });
     answer(() => ({
       headers: { "x-inertia": "true", "content-type": "application/json" },
-      body: JSON.stringify({
-        errors: {},
-        version: "test",
-        ...saved,
-        props: { errors: {}, ...saved.props, app: { ...app, device: "desktop", csrf: "new-token" } },
-      }),
+      body: JSON.stringify({ errors: {}, version: "test", ...saved, props: { errors: {}, ...saved.props, app: { ...app, device: "desktop", csrf: "new-token" } } }),
     }));
 
     await user.click(opener);
@@ -361,9 +308,7 @@ test(
     const signals: AbortSignal[] = [];
     const asked = vi.spyOn(globalThis, "fetch").mockImplementation((_, init) => {
       signals.push(init!.signal!);
-      return new Promise((_resolve, reject) =>
-        init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
-      );
+      return new Promise((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
     });
     const errors = vi.spyOn(console, "error");
     const { user } = await openPage("ms-tasks");
@@ -373,23 +318,9 @@ test(
     const finder = await dialog();
     await user.type(within(finder).getByRole("searchbox"), "abc");
     await waitFor(() => expect(signals).toHaveLength(1));
-    // from here the test moves the time: whatever the search would ask later has been asked when it has passed
-    vi.useFakeTimers();
-    fireEvent.click(within(finder).getByRole("button", { name: t("common.close") }));
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-    vi.useRealTimers();
-
-    expect(signals[0]!.aborted).toBe(true);
-    expect(asked).toHaveBeenCalledTimes(1);
-
-    // closed before the wait for the next letter is over: nothing is asked at all
-    await user.click(screen.getByRole("button", { name: (name) => name.startsWith(start) }));
-    const again = await dialog();
-    vi.useFakeTimers();
-    fireEvent.change(within(again).getByRole("searchbox"), { target: { value: "xyz" } });
-    fireEvent.click(within(again).getByRole("button", { name: t("common.close") }));
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-    vi.useRealTimers();
+    await user.click(within(finder).getByRole("button", { name: t("common.close") }));
+    await waitFor(() => expect(signals[0]!.aborted).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 400));
 
     expect(asked).toHaveBeenCalledTimes(1);
     expect(errors).not.toHaveBeenCalled();
@@ -398,27 +329,23 @@ test(
   }),
 );
 
-test(
-  "a dialog with unsaved input asks before Escape or its close button throws the input away",
-  veridgerCase("PG_LEDGER_MCP-TC-CLI-1728", async () => {
-    const { user } = await openPage("codes");
-    await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
-    const editor = await dialog(t("codes.modal.addTitle"));
-    await user.type(within(editor).getByRole("textbox", { name: t("codes.code") }), "ZZZ");
+test("a dialog with unsaved input asks before Escape or its close button throws the input away", veridgerCase("PG_LEDGER_MCP-TC-CLI-1728", async () => {
+  const { user } = await openPage("codes");
+  await user.click(screen.getByRole("button", { name: t("codes.modal.addTitle") }));
+  const editor = await dialog(t("codes.modal.addTitle"));
+  await user.type(within(editor).getByRole("textbox", { name: t("codes.code") }), "ZZZ");
 
   await user.keyboard("{Escape}");
 
   expect((await confirmation()).textContent).toContain(t("modal.dirtyMessage"));
 }));
 
-test(
-  "a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it",
-  veridgerCase("PG_LEDGER_MCP-TC-CLI-1729", async () => {
-    const { user, sent } = await openPage("oauth-connections", { props: { stepUpVerified: true } });
-    // what ends every connection waits in the menu of the tools of the list
-    await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, t("oauth.families.revokeAllOpen"));
-    const all = await dialog(t("oauth.confirm.revokeAllTitle"));
-    const reason = within(all).getByRole("textbox", { name: t("oauth.confirm.revokeAllReason") });
+test("a form of one field is sent only with the exact name typed, and Enter that ends a composed letter does not send it", veridgerCase("PG_LEDGER_MCP-TC-CLI-1729", async () => {
+  const { user, sent } = await openPage("oauth-connections", { props: { stepUpVerified: true } });
+  // what ends every connection waits in the menu of the tools of the list
+  await takeAction(user, screen.getByRole("button", { name: /^Revoke selected/ }).parentElement!, t("oauth.families.revokeAllOpen"));
+  const all = await dialog(t("oauth.confirm.revokeAllTitle"));
+  const reason = within(all).getByRole("textbox", { name: t("oauth.confirm.revokeAllReason") });
 
   await user.type(reason, "leaked");
   fireEvent.keyDown(reason, { key: "Enter", isComposing: true });
@@ -426,32 +353,4 @@ test(
   await user.click(within(all).getByRole("button", { name: t("oauth.families.revokeAllSubmit") }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]!.form).toMatchObject({ reason: "leaked" });
-}));
-
-test(
-  "an answer to words that were typed on is left alone, also when it comes although its request was ended",
-  veridgerCase("PG_LEDGER_MCP-TC-CLI-1733", async () => {
-    const read: ((items: unknown[]) => void)[] = [];
-    const asked = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve({
-        ok: true,
-        json: () => new Promise((resolve) => read.push((items) => resolve({ items, more: false }))),
-      } as Response),
-    );
-    const hit = (title: string) => ({ entity: "issue", id: "STUDIO-I-0002", title, state: "VERIFIED" });
-    const { user } = await openPage("issues");
-    fireEvent.keyDown(document.body, { key: "/" });
-    const box = within(await dialog(t("ui.find")));
-    const input = box.getByRole("combobox", { name: t("ui.find") });
-
-  await user.type(input, "old");
-  await waitFor(() => expect(read).toHaveLength(1));
-  await user.type(input, "er");
-  await waitFor(() => expect(read).toHaveLength(2));
-  await act(async () => read[1]!([hit("the newer answer")]));
-  await box.findByRole("option", { name: /the newer answer/ });
-  await act(async () => read[0]!([hit("the older answer")]));
-
-  expect(box.getByRole("option", { name: /the newer answer/ })).toBeTruthy();
-  asked.mockRestore();
 }));

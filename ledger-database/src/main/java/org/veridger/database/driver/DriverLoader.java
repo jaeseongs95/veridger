@@ -25,12 +25,12 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Component;
 import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
+import org.springframework.stereotype.Component;
 import org.veridger.files.PinnedDirectory;
 
 /**
@@ -299,7 +299,7 @@ public class DriverLoader {
                 throw invalid(ErrorPhrase.DRIVER_CLASS_NOT_DRIVER.text(className));
             }
             Constructor<?> constructor = type.getConstructor();
-            return RegisteredDriver.of((Driver) constructor.newInstance(), loader, copy);
+            return new RegisteredDriver((Driver) constructor.newInstance(), loader, copy);
         } catch (ClassNotFoundException e) {
             closeQuietly(loader);
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,

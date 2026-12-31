@@ -2,8 +2,6 @@
 [versions]
 springBoot = "4.1.4"
 springAi = "2.0.4"
-# Spring Shell (Apache-2.0): the Boot BOM does not manage it, so look at it whenever Spring Boot is raised.
-springShell = "4.0.4"
 # MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.4 brings to the server (same SDK on both sides)
 mcpSdk = "2.1.1"
 archunit = "1.5.1"
@@ -65,9 +63,6 @@ sonarqube-gradle-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-g
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 # Spring Security 7.1.4 WebAuthn support (sign-in, registration, the approval check): see the comment above the version of Spring Security.
 spring-security-webauthn = { module = "org.springframework.security:spring-security-webauthn", version.ref = "springSecurity" }
-# The authorization server of Spring Security as a library, without its Boot starter: the starter builds an RSA key and a
-# JwtDecoder at start-up, also on a server that has OAuth off. Its transitive dependencies are Spring Security and Spring.
-spring-security-oauth2-authorization-server = { module = "org.springframework.security:spring-security-oauth2-authorization-server", version.ref = "springSecurity" }
 # Patched Apache Tomcat embedded core (constraint applied to every module by the java-module convention of build-logic).
 tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", version.ref = "tomcat" }
 # Patched Apache Tomcat embedded EL (constraint applied to every module by the java-module convention of build-logic).
@@ -85,8 +80,6 @@ objenesis = { module = "org.objenesis:objenesis", version.ref = "objenesis" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 # The Spring AI BOM: the java-module convention of build-logic declares it on every source set, for the Spring AI starter of ledger-mcp-server.
 spring-ai-bom = { module = "org.springframework.ai:spring-ai-bom", version.ref = "springAi" }
-# The command model and registry of Spring Shell. The core only: its starter and autoconfiguration start an interactive shell.
-spring-shell-core = { module = "org.springframework.shell:spring-shell-core", version.ref = "springShell" }
 # ArchUnit 1.5.1: not in the Boot BOM; enforces the architecture rules (time API bans, reflection, history insert-only).
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 # MCP Java SDK umbrella (mcp-core + the Jackson 3 JSON mapper): the same SDK the server runs on, used by the CLI as a client.

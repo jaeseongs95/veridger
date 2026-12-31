@@ -45,7 +45,7 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PrivateFolder;
 import org.veridger.files.ProcessAccount;
-import org.veridger.files.ServiceRole;
+import org.veridger.files.ServicePrincipalAcl;
 
 /**
  * Non-transactional owner-only disk store and in-memory holder for Ed25519 OAuth 2.1 signing keys.
@@ -189,7 +189,7 @@ public class OAuthKeyStore {
                 Files.createDirectories(parent);
             }
             Optional<FileProtection.Exposure> exposure = PrivateFolder.ensure(directory,
-                    fs -> new FileProtection.Acl(processUser(fs), serviceAccounts(fs), true).entries(true));
+                    fs -> new FileProtection.Acl(processUser(fs), serviceAccount(fs), true).entries(true));
             if (exposure.isPresent()) {
                 throw unsafe(ErrorPhrase.OAUTH_DIRECTORY_EXPOSED.text());
             }
@@ -342,14 +342,13 @@ public class OAuthKeyStore {
     /** The protection of what is kept at {@code path}, chosen by the volume that holds it. */
     private FileProtection protectionOf(Path path) throws IOException {
         return FileProtection
-                .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccounts(aclSystem), true))
+                .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
                 .orElseThrow(() -> unsafe(ErrorPhrase.NO_FILE_PROTECTION.text()));
     }
 
-    /** The signing keys are the MCP server's alone. */
-    private Set<UserPrincipal> serviceAccounts(FileSystem fileSystem) {
+    private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return service.services().principals(fileSystem, Set.of(ServiceRole.MCP));
+            return ServicePrincipalAcl.principal(fileSystem, service.account());
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe(ErrorPhrase.SERVICE_ACCOUNT_UNKNOWN.text(), unknown);
         } catch (IOException failure) {

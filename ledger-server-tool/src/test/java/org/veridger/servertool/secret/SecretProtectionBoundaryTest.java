@@ -24,7 +24,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.FailureException;
-import org.veridger.files.ServiceRole;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.servertool.ServerErrorCode;
@@ -45,7 +44,7 @@ class SecretProtectionBoundaryTest {
 
             chosen = SecretProtection.of(directory, _ -> {
                 throw new AssertionError("ProcessUser must not be queried on POSIX file systems");
-            }, Set.of(ServiceRole.MCP));
+            });
         }
 
         assertThat(chosen.delegate()).isInstanceOf(FileProtection.Posix.class);
@@ -93,7 +92,7 @@ class SecretProtectionBoundaryTest {
         UserPrincipal stranger = new InMemoryFileSystem.Account("PC\\stranger");
         List<AclEntry> closed = ServicePrincipalAcl.ownerAndService(owner, service, false);
 
-        SecretProtection aclProtection = new SecretProtection(new FileProtection.Acl(owner, Set.of(service), false));
+        SecretProtection aclProtection = new SecretProtection(new FileProtection.Acl(owner, service, false));
         assertThat(aclProtection.directoryAttributes()).singleElement().satisfies(attribute -> {
             assertThat(attribute.name()).isEqualTo("acl:acl");
             assertThat(attribute.value()).isEqualTo(ServicePrincipalAcl.ownerAndService(owner, service, true));

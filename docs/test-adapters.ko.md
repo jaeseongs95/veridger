@@ -453,11 +453,10 @@ class TestStore:
 - 둘 다 이 이름 그대로 가져오거나 `veridger_sdk.veridger_case`처럼 씁니다.
 - 시험의 이름은 모듈, 선언한 클래스, 함수입니다. 예: `pkg.test_cart.TestStore.test_saves`.
 
-플러그인은 클래스를 Python과 똑같이 봅니다. `tests-scan`은 파일을 하나씩 읽고 실행하지 않으므로 네 가지 제한이 있습니다.
+플러그인은 클래스를 Python과 똑같이 봅니다. `tests-scan`은 파일을 하나씩 읽고 실행하지 않으므로 세 가지 제한이 있습니다.
 
 - 다른 모듈에 있는 기반 클래스를 보지 못합니다. 거기에서 종류를 물려받는 클래스에는 종류를 다시 적습니다.
 - `pytestmark`는 모듈이나 클래스에서 `=`, `+=`, `del`로 직접 정하고 값이 그 자리에 적힌 마크일 때만 읽습니다. 리스트와 튜플은 `+`로 잇거나 `*`로 펼칠 수 있습니다. 조건 안의 대입이나 호출로 얻은 값은 파일과 줄을 알리며 거부합니다.
-- `pytest`나 `mark` 같은 이름에 소스가 자기 값(상수, 리스트, 딕셔너리, `lambda`, 컴프리헨션 같은 적어 놓은 값, `SimpleNamespace(...)`, 함수, 클래스)을 준 뒤 그 이름에서 읽은 마크는 파일과 줄을 알리며 거부합니다.
 - `skipif`, `skipIf`, `skipUnless`는 조건이 리터럴이거나 리터럴에 `not`을 붙인 것일 때만 판단합니다. 조건이 그 밖의 식인 시험은 매니페스트에 켜진 채로 남고, 플러그인은 조건이 참이면 꺼진 시험으로 알립니다.
 
 소스는 UTF-8이어야 합니다.
@@ -520,7 +519,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 - `--unnumbered`는 파일을 쓰지 않고 번호 없는 시험을 나열합니다. `--out`과 `--unnumbered`가 모두 없으면 개수와 앞쪽 시험을 출력합니다.
 - JUnit 5, JUnit 4, TestNG는 Java 파일의 import로 구분합니다.
 - JavaScript와 Python 파일은 그 언어로 읽습니다. 스캐너가 자신이 담고 있는 `veridger-js-discover.js`를 `node`(22 이상)로, `veridger_discover.py`를 `python3`이나 `python`(3.10 이상) 가운데 `PATH`에서 먼저 나오는 것으로 실행하므로, 켜 둔 가상 환경을 씁니다. 런타임이 없으면 무엇을 시도했는지 알립니다. 그 언어는 `--lang`으로 뺄 수 있습니다.
-- `.git`, `node_modules`, `build`, `target`, `.venv` 같은 도구와 빌드의 폴더는 건너뛰고 링크는 따라가지 않습니다. 그 밖의 소스는 파일이 아무리 크거나 깊이 있어도 읽습니다.
+- `.git`, `node_modules`, `build`, `target`, `.venv` 같은 도구와 빌드의 폴더, 2 MiB보다 큰 파일은 건너뛰고 링크는 따라가지 않습니다.
 - `--ci --project=<id> --operation-key=<key>`는 CI 자격 증명으로 매니페스트를 동기화합니다. 키는 CI 작업 ID처럼 실행마다 하나를 정합니다. 실패 뒤 같은 키로 같은 명령을 다시 실행해도 두 번 동기화하지 않습니다.
 
 모든 옵션은 [운영 문서](administration.ko.md)에 있습니다.

@@ -13,13 +13,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 import java.time.Duration;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -35,17 +33,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("CLI")
 class ResidentDetachTest {
 
-    /** Closed after each test, before its folder is deleted: the programs that a test started are ended, also when it failed. */
-    private final ChildProcesses children = new ChildProcesses();
-
-    @AfterEach
-    void endThePrograms() {
-        children.close();
-    }
-
-    private List<String> ps(long pid) throws Exception {
-        Process process = children.start(new ProcessBuilder("ps", "-o", "sid=", "-o", "pgid=", "-p", Long.toString(pid))
-                .redirectErrorStream(true));
+    private static List<String> ps(long pid) throws Exception {
+        Process process = new ProcessBuilder("ps", "-o", "sid=", "-o", "pgid=", "-p", Long.toString(pid))
+                .redirectErrorStream(true).start();
         String output;
         try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
             output = processReader.lines().collect(Collectors.joining(" ")).strip();
@@ -54,7 +44,7 @@ class ResidentDetachTest {
         return process.exitValue() == 0 && !output.isEmpty() ? List.of(output.split("\\s+")) : List.of();
     }
 
-    private List<String> requirePs() throws Exception {
+    private static List<String> requirePs() throws Exception {
         Assumptions.assumeTrue(Files.isExecutable(Path.of("/bin/ps")) || Files.isExecutable(Path.of("/usr/bin/ps")), "needs ps");
         List<String> own = ps(ProcessHandle.current().pid());
         Assumptions.assumeTrue(own.size() == 2 && !"0".equals(own.getFirst()), "needs a POSIX host whose ps knows the session");
@@ -92,18 +82,21 @@ class ResidentDetachTest {
         awaitFile(written);
         String[] facts = Files.readString(written).strip().split("\\s+");
         long pid = Long.parseLong(facts[0]);
-        children.track(pid);
-        assertThat(facts[1]).as("the session of the program is not the session of the client").isNotEqualTo(client.get(0));
-        assertThat(facts[2]).as("the process group of the program is not the group of the client").isNotEqualTo(client.get(1));
-        assertThat(facts[1]).as("the program leads its own session").isEqualTo(Long.toString(pid));
+        try {
+            assertThat(facts[1]).as("the session of the program is not the session of the client").isNotEqualTo(client.get(0));
+            assertThat(facts[2]).as("the process group of the program is not the group of the client").isNotEqualTo(client.get(1));
+            assertThat(facts[1]).as("the program leads its own session").isEqualTo(Long.toString(pid));
+        } finally {
+            ProcessHandle.of(pid).ifPresent(ProcessHandle::destroyForcibly);
+        }
     }
 
     /** Runs the detach script with the PATH of the test; the program is a script of the test. */
-    private Process runDetached(Path program, String path) throws IOException {
+    private static Process runDetached(Path program, String path) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(ResidentLauncher.detached(List.of(program.toString())))
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD);
         ChildEnvironment.put(builder.environment(), "PATH", path);
-        return children.start(builder);
+        return builder.start();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1424")
@@ -119,8 +112,7 @@ class ResidentDetachTest {
         Process process = runDetached(program, dir.resolve("empty").toString());
         awaitFile(pidFile);
         String pid = Files.readString(pidFile).strip();
-        children.track(Long.parseLong(pid));
-        Process hangup = children.start(new ProcessBuilder("kill", "-HUP", pid));
+        Process hangup = new ProcessBuilder("kill", "-HUP", pid).start();
         assertThat(hangup.waitFor(20, TimeUnit.SECONDS)).isTrue();
 
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();

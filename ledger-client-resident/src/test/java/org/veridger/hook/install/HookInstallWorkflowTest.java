@@ -74,7 +74,7 @@ class HookInstallWorkflowTest {
         HookInstallOptions options = HookInstallOptions.parse(List.of(
                 "--jars=" + jarsDir, "--version=v18.0.0", "--hosts=codex,claude,antigravity"));
 
-        InstallResult result = workflow(env).execute(options, output);
+        InstallResult result = HookInstallWorkflow.execute(options, env, output);
 
         assertThat(result.status()).isEqualTo("verified");
         assertThat(result.hookJar()).isEqualTo(
@@ -128,7 +128,7 @@ class HookInstallWorkflowTest {
         HookInstallOptions options = HookInstallOptions.parse(List.of(
                 "--jars=" + jarsDir, "--version=v18.1.0", "--hosts=codex,claude"));
 
-        InstallResult result = workflow(env).execute(options, output);
+        InstallResult result = HookInstallWorkflow.execute(options, env, output);
 
         assertThat(result.status()).isEqualTo("verified");
         assertThat(result.warnings()).isEmpty();
@@ -159,8 +159,8 @@ class HookInstallWorkflowTest {
                 CommandStyle.WINDOWS_SHELLS, WrapperKind.WINDOWS_CMD, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(order, 0, 0), (client, _, eventJson, _) -> smokeOk(client, eventJson));
 
-        assertThatThrownBy(() -> workflow(env).execute(
-                HookInstallOptions.parse(List.of("--jars=" + jarsDir)), new RecordingOutput()))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir)), env, new RecordingOutput()))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("antigravity").hasMessageContaining("cmd.exe").hasMessageContaining("data-100%");
         assertThat(homeDir).doesNotExist();
@@ -184,7 +184,7 @@ class HookInstallWorkflowTest {
         ThreadMXBean threads = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
 
         long before = threads.getCurrentThreadAllocatedBytes();
-        InstallResult result = workflow(env).execute(options, new RecordingOutput());
+        InstallResult result = HookInstallWorkflow.execute(options, env, new RecordingOutput());
         long allocated = threads.getCurrentThreadAllocatedBytes() - before;
 
         assertThat(result.hookJar()).hasSize(jarBytes);
@@ -201,12 +201,12 @@ class HookInstallWorkflowTest {
         Path jarsDir = seedJars(false);
         HookInstallEnvironment env = quietEnvironment();
         HookInstallOptions options = HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude"));
-        InstallResult installed = workflow(env).execute(options, new RecordingOutput());
+        InstallResult installed = HookInstallWorkflow.execute(options, env, new RecordingOutput());
         try (RandomAccessFile jar = new RandomAccessFile(jarsDir.resolve("ledger-client-hook.jar").toFile(), "rw")) {
             jar.setLength(128L * 1024 * 1024 + 1);
         }
 
-        assertThatThrownBy(() -> workflow(env).execute(options, new RecordingOutput()))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(options, env, new RecordingOutput()))
                 .isInstanceOf(FileSystemException.class).hasMessageContaining("larger than");
 
         assertThat(installed.hookJar()).hasContent("client-jar");
@@ -240,8 +240,8 @@ class HookInstallWorkflowTest {
                     throw new AssertionError("nothing may run");
                 });
 
-        assertThatThrownBy(() -> workflow(env).execute(
-                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), new RecordingOutput()))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), env, new RecordingOutput()))
                 .isInstanceOf(HookInstallException.class).hasMessageContaining("holds another Veridger hook command");
     }
 
@@ -272,9 +272,9 @@ class HookInstallWorkflowTest {
                 (_, _, _, _) -> {
                     throw new AssertionError("smoke runner must not run with --no-smoke");
                 });
-        InstallResult skipped = workflow(removeEnv).execute(
+        InstallResult skipped = HookInstallWorkflow.execute(
                 HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--no-autostart", "--no-smoke")),
-                new RecordingOutput());
+                removeEnv, new RecordingOutput());
         assertThat(skipped.status()).isEqualTo("installed");
         assertThat(skipped.cliWrapper()).isNull();
         assertThat(removing.removedNames).containsExactly(HookAutostartFiles.AUTOSTART_NAME);
@@ -287,9 +287,9 @@ class HookInstallWorkflowTest {
                 CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), launchd,
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
-        InstallResult withoutCli = workflow(launchdEnv).execute(
+        InstallResult withoutCli = HookInstallWorkflow.execute(
                 HookInstallOptions.parse(List.of("--jars=" + seedJars(true), "--no-cli", "--hosts=claude")),
-                new RecordingOutput());
+                launchdEnv, new RecordingOutput());
         assertThat(withoutCli.cliWrapper()).as("the JAR of the CLI is there, but it is not wanted").isNull();
         assertThat(launchd.registered).hasSize(1);
         assertThat(launchd.registered.getFirst().name()).isEqualTo(HookAutostartFiles.AUTOSTART_LABEL);
@@ -312,9 +312,9 @@ class HookInstallWorkflowTest {
                 CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
-        InstallResult noneResult = workflow(noneEnv).execute(
+        InstallResult noneResult = HookInstallWorkflow.execute(
                 HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")),
-                new RecordingOutput());
+                noneEnv, new RecordingOutput());
         assertThat(noneResult.status()).isEqualTo("verified");
         assertThat(noneResult.warnings()).anyMatch(warning -> warning.contains("no supported user autostart"));
 
@@ -325,9 +325,9 @@ class HookInstallWorkflowTest {
                 CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), failing,
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
-        InstallResult failResult = workflow(failEnv).execute(
+        InstallResult failResult = HookInstallWorkflow.execute(
                 HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")),
-                new RecordingOutput());
+                failEnv, new RecordingOutput());
         assertThat(failResult.status()).isEqualTo("verified");
         assertThat(failResult.warnings()).anyMatch(warning -> warning.contains("no user bus"));
     }
@@ -345,8 +345,8 @@ class HookInstallWorkflowTest {
                 new RecordingResident(order, 2, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
 
-        InstallResult result = workflow(env).execute(
-                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")), output);
+        InstallResult result = HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")), env, output);
 
         assertThat(result.status()).isEqualTo("verified");
         assertThat(result.warnings()).singleElement().asString()
@@ -373,8 +373,8 @@ class HookInstallWorkflowTest {
                 CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 3),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
-        assertThatThrownBy(() -> workflow(startFailEnv).execute(
-                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), output))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), startFailEnv, output))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("exit code 3");
         assertThat(output.stderr).anyMatch(line -> line.contains("host configs updated"));
@@ -384,21 +384,24 @@ class HookInstallWorkflowTest {
                 CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (_, _, _, _) -> new SmokeResult(0, "{\"_hostAttestation\":\"ala5.1.wrong.sig\"}", ""));
-        assertThatThrownBy(() -> workflow(smokeFailEnv).execute(
-                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), new RecordingOutput()))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")),
+                smokeFailEnv, new RecordingOutput()))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("smoke test failed");
 
         Path emptyJars = Files.createDirectories(temp.resolve("empty-jars"));
-        assertThatThrownBy(() -> workflow(smokeFailEnv).execute(
-                HookInstallOptions.parse(List.of("--jars=" + emptyJars)), new RecordingOutput()))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + emptyJars)),
+                smokeFailEnv, new RecordingOutput()))
                 .isInstanceOf(HookInstallException.class)
                 .hasMessageContaining("ledger-client-hook.jar not found");
 
         Path linkJars = temp.resolve("link-jars");
         DirectoryLinks.createDirectoryLink(linkJars, jarsDir);
-        assertThatThrownBy(() -> workflow(smokeFailEnv).execute(
-                HookInstallOptions.parse(List.of("--jars=" + linkJars)), new RecordingOutput()))
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + linkJars)),
+                smokeFailEnv, new RecordingOutput()))
                 .isInstanceOf(FileSystemException.class);
     }
 
@@ -414,19 +417,19 @@ class HookInstallWorkflowTest {
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
 
         RecordingOutput helpOut = new RecordingOutput();
-        assertThat(new HookInstallCommand(workflow(env)).run(List.of("--help"), helpOut)).isZero();
+        assertThat(HookInstallCommand.run(List.of("--help"), env, helpOut)).isZero();
         assertThat(helpOut.stdout).containsExactly(HookInstallOptions.USAGE);
 
         RecordingOutput usageOut = new RecordingOutput();
-        assertThat(new HookInstallCommand(workflow(env)).run(List.of("--bad"), usageOut)).isEqualTo(2);
+        assertThat(HookInstallCommand.run(List.of("--bad"), env, usageOut)).isEqualTo(2);
         assertThat(usageOut.stderr).anyMatch(line -> line.contains("unknown option"));
 
         RecordingOutput missingJarsOut = new RecordingOutput();
-        assertThat(new HookInstallCommand(workflow(env)).run(List.of("--hosts=codex"), missingJarsOut)).isEqualTo(1);
+        assertThat(HookInstallCommand.run(List.of("--hosts=codex"), env, missingJarsOut)).isEqualTo(1);
         assertThat(missingJarsOut.stderr).anyMatch(line -> line.contains("--jars=<dir> is required"));
 
         RecordingOutput okOut = new RecordingOutput();
-        assertThat(new HookInstallCommand(workflow(env)).run(List.of("--jars=" + jarsDir, "--hosts=codex"), okOut)).isZero();
+        assertThat(HookInstallCommand.run(List.of("--jars=" + jarsDir, "--hosts=codex"), env, okOut)).isZero();
         assertThat(okOut.stdout).anyMatch(line -> line.contains("verified"));
     }
 
@@ -462,11 +465,7 @@ class HookInstallWorkflowTest {
             SmokeRunner smoke) {
         return new HookInstallEnvironment(
                 homeDir, dataDir, configDir, cliBin, javaExe, style,
-                wrapperKind, StandardCharsets.UTF_8, pathEntries, autostart, resident, smoke);
-    }
-
-    private static HookInstallWorkflow workflow(HookInstallEnvironment env) {
-        return new HookInstallWorkflow(env, MERGER);
+                wrapperKind, StandardCharsets.UTF_8, pathEntries, autostart, resident, smoke, JSON);
     }
 
     private static SmokeResult smokeOk(Client client, String eventJson) {

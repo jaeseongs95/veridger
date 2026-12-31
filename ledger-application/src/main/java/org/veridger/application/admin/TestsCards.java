@@ -70,7 +70,7 @@ public class TestsCards {
      */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
             String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
-            int unmet, boolean blocks, boolean owes, List<ScopeLinkView> links, List<String> outside, List<String> retired,
+            int unmet, boolean blocks, List<ScopeLinkView> links, List<String> outside, List<String> retired,
             boolean milestoneLeft,
             List<UnmetScopeCaseView> unmetPreview, List<UnmetScopeCaseView> unmetRest, List<String> metCases,
             List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped, List<AskedCaseView> asked,
@@ -79,6 +79,11 @@ public class TestsCards {
         /** Whether there are more unmet cases than the preview shows. */
         public boolean hasMoreUnmet() {
             return !unmetRest.isEmpty();
+        }
+
+        /** Whether a case that a reviewer asked back is still missing. */
+        public boolean owes() {
+            return asked.stream().anyMatch(a -> !a.met());
         }
     }
 
@@ -112,7 +117,7 @@ public class TestsCards {
                 .toList();
         if (entity == HistoryEntity.SPEC) {
             return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    false, false, linkViews, List.of(), List.of(), false, List.of(), List.of(), List.of(), completionWaivers, List.of(),
+                    false, linkViews, List.of(), List.of(), false, List.of(), List.of(), List.of(), completionWaivers, List.of(),
                     List.of(), items, droppedItems, caseTitles(projectId, links, List.of()));
         }
         List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
@@ -122,7 +127,7 @@ public class TestsCards {
         boolean owes = asked.stream().anyMatch(a -> !a.met());
         if (links.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    attrs.testGate() || owes, owes, List.of(), List.of(), List.of(), false, List.of(), List.of(), List.of(),
+                    attrs.testGate() || owes, List.of(), List.of(), List.of(), false, List.of(), List.of(), List.of(),
                     completionWaivers, dropped, asked, items, droppedItems, Map.of());
         }
         TestGate.Status status = testGate.status(entity, id, ProjectId.of(projectId));
@@ -142,7 +147,7 @@ public class TestsCards {
         int shown = Math.min(unmetViews.size(), TESTS_UNMET_PREVIEW);
         boolean blocks = owes || (attrs.testGate() && !status.met());
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                tally.members(), tally.met(), tally.unmet(), blocks, owes, linkViews, status.outside(), status.retired(),
+                tally.members(), tally.met(), tally.unmet(), blocks, linkViews, status.outside(), status.retired(),
                 status.milestoneLeft(),
                 unmetViews.subList(0, shown), unmetViews.subList(shown, unmetViews.size()), met, completionWaivers, dropped, asked,
                 items, droppedItems, caseTitles(projectId, links,

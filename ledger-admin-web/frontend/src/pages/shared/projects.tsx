@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { SelectPill } from "@/devices/bar-filters";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -10,15 +9,16 @@ import { href } from "@/lib/links";
 import { postOnce } from "@/lib/requests";
 import { AddProjectForm, EditProjectForm } from "@/pages/parts/projects/forms";
 import { QuickLinks } from "@/pages/parts/projects/links";
+import { SelectPill } from "@/devices/bar-filters";
 import type { Project, ProjectsProps } from "@/pages/parts/projects/types";
+import { Button } from "@/ui/button";
 import { SearchBox } from "@/records/controls";
 import { anyOption } from "@/records/filters";
-import { Button } from "@/ui/button";
 import { useConfirm } from "@/ui/confirm";
 import { Dialog } from "@/ui/dialog";
 import { Empty } from "@/ui/layout";
 import type { Action } from "@/ui/menu";
-import { useOwnRows } from "@/ui/more";
+import { PAGE_ROWS } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";
 import { Code, None } from "@/ui/text";
 
@@ -53,24 +53,12 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
   const query = search.trim().toLowerCase();
   const [sort, setSort] = useState("listed");
   const found = projects.filter(
-    (project) =>
-      (!usageShown || project.active === (usageShown === "active")) &&
-      (!query || [project.id, project.displayName, project.code, project.title].join(" ").toLowerCase().includes(query)),
+    (project) => (!usageShown || project.active === (usageShown === "active")) && (!query || [project.id, project.displayName, project.code, project.title].join(" ").toLowerCase().includes(query)),
   );
-  const rows =
-    sort === "listed"
-      ? found
-      : found.toSorted((a, b) =>
-          sort === "name"
-            ? a.displayName.localeCompare(b.displayName, undefined, { numeric: true })
-            : a.id.localeCompare(b.id, undefined, { numeric: true }),
-        );
+  const rows = sort === "listed" ? found : found.toSorted((a, b) => (sort === "name" ? a.displayName.localeCompare(b.displayName, undefined, { numeric: true }) : a.id.localeCompare(b.id, undefined, { numeric: true })));
 
   // a refused row keeps the version it showed, so sending it again is refused until the page is loaded anew
-  const fields = (project: Project) => ({
-    id: project.id,
-    version: String(refusedRow?.id === project.id ? refusedRow.version : project.version),
-  });
+  const fields = (project: Project) => ({ id: project.id, version: String(refusedRow?.id === project.id ? refusedRow.version : project.version) });
   const post = (path: string, data: Record<string, string>) => postOnce(path, data, { preserveScroll: true });
   const verifies = (project: Project) => !verificationOff.includes(project.id);
 
@@ -92,14 +80,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
         danger: required,
         onSelect: () => {
           const data = { ...fields(project), required: String(!required) };
-          if (required)
-            ask({
-              title: t("projects.verify.stop"),
-              body: t("projects.verify.stopBody"),
-              submit: t("projects.verify.stop"),
-              action: "/projects/verification",
-              fields: data,
-            });
+          if (required) ask({ title: t("projects.verify.stop"), body: t("projects.verify.stopBody"), submit: t("projects.verify.stop"), action: "/projects/verification", fields: data });
           else post("/projects/verification", data);
         },
       },
@@ -110,13 +91,7 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
           const data = { ...fields(project), active: String(!project.active) };
           if (project.active) {
             const label = t("projects.action.deactivate");
-            ask({
-              title: label,
-              body: t("projects.deactivate.confirm", project.displayName),
-              submit: label,
-              action: "/projects/active",
-              fields: data,
-            });
+            ask({ title: label, body: t("projects.deactivate.confirm", project.displayName), submit: label, action: "/projects/active", fields: data });
           } else post("/projects/active", data);
         },
       },
@@ -129,119 +104,74 @@ function ProjectList({ open }: { open: (next: Open) => void }) {
       {project.defaultProject && <Badge tone="info">{t("projects.default.badge")}</Badge>}
     </>
   );
-  const usage = (project: Project) => (
-    <Status tone={project.active ? "good" : "neutral"}>{t(project.active ? "projects.active" : "projects.inactive")}</Status>
-  );
-  const tests = (project: Project) =>
-    project.testsEnabled ? <Badge tone="good">{t(project.testGate ? "projects.tests.gate" : "projects.tests.on")}</Badge> : null;
+  const usage = (project: Project) => <Status tone={project.active ? "good" : "neutral"}>{t(project.active ? "projects.active" : "projects.inactive")}</Status>;
+  const tests = (project: Project) => (project.testsEnabled ? <Badge tone="good">{t(project.testGate ? "projects.tests.gate" : "projects.tests.on")}</Badge> : null);
 
-  const { box, shown, more } = useOwnRows(rows);
-  if (projects.length === 0)
-    return (
-      <Empty
-        title={t("projects.none")}
-        action={
-          <Button look="primary" icon={<Plus />} onClick={() => open({ kind: "add" })}>
-            {t("projects.add")}
-          </Button>
-        }
-      />
-    );
+  if (projects.length === 0) return <Empty title={t("projects.none")} action={<Button look="primary" icon={<Plus />} onClick={() => open({ kind: "add" })}>{t("projects.add")}</Button>} />;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("projects.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
-        <SelectPill
-          filter={{
-            type: "select",
-            name: "shown",
-            label: t("common.state"),
-            value: usageShown,
-            options: [anyOption(), ...["active", "inactive"].map((one) => ({ value: one, label: t(`projects.${one}`) }))],
-            required: !(usageShown !== "active"),
-          }}
-          open={({ shown }) => setUsageShown(String(shown))}
-        />
-        <SelectPill
-          filter={{
-            type: "select",
-            name: "sort",
-            label: t("grants.sort.label"),
-            required: true,
-            value: sort,
-            options: ["listed", "name", "id"].map((one) => ({ value: one, label: t(`projects.sort.${one}`) })),
-          }}
-          open={(changed) => setSort(String(changed.sort))}
-        />
+        <SelectPill filter={{ type: "select", name: "shown", label: t("common.state"), value: usageShown, options: [anyOption(), ...["active", "inactive"].map((one) => ({ value: one, label: t(`projects.${one}`) }))], required: !(usageShown !== "active") }} open={({ shown }) => setUsageShown(String(shown))} />
+        <SelectPill filter={{ type: "select", name: "sort", label: t("grants.sort.label"), required: true, value: sort, options: ["listed", "name", "id"].map((one) => ({ value: one, label: t(`projects.sort.${one}`) })) }} open={(changed) => setSort(String(changed.sort))} />
         {/* a list with pages has its count below it */}
-        <output className={more ? "sr-only" : "text-sm text-muted"}>
+        <output className={rows.length > PAGE_ROWS + 2 ? "sr-only" : "text-sm text-muted"}>
           {t("common.rowCount", rows.length)}
         </output>
       </div>
-      <div ref={box} className="space-y-3">
-        <Records
-          name="projects"
-          paged
-          label={t("projects.title")}
-          rows={shown}
-          rowKey={(project) => project.id}
-          href={(project) => href("/", { project: project.id })}
-          columns={[
-            { key: "name", header: t("projects.name"), main: true, cell: name },
-            { key: "id", header: t("col.id"), cell: (project) => <Code className="text-muted">{project.id}</Code> },
-            { key: "status", header: t("projects.status"), cell: usage },
-            {
-              key: "verify",
-              header: t("projects.verifyColumn"),
-              cell: (project) => t(verifies(project) ? "projects.verifyOn" : "projects.attributes.no"),
-            },
-            {
-              key: "attributes",
-              header: t("projects.attributes"),
-              cell: (project) => {
-                const text = attributeText(project);
-                return (
-                  <span className="flex items-center gap-2">
-                    {tests(project)}
-                    {text && <span className="block w-max max-w-72 2xl:max-w-96 whitespace-normal break-words">{text}</span>}
-                    {!text && !project.testsEnabled && <None />}
-                  </span>
-                );
-              },
-            },
-          ]}
-          item={(project) => ({
-            title: <span className="line-clamp-1 break-all">{name(project)}</span>,
-            subtitle: project.id,
-            status: usage(project),
-            facts: [
-              tests(project),
-              attributeText(project) && (
-                <span key="attributes" className="line-clamp-2">
-                  {attributeText(project)}
+      <Records
+        name="projects"
+        label={t("projects.title")}
+        rows={rows}
+        rowKey={(project) => project.id}
+        href={(project) => href("/", { project: project.id })}
+        columns={[
+          { key: "name", header: t("projects.name"), main: true, cell: name },
+          { key: "id", header: t("col.id"), cell: (project) => <Code className="text-muted">{project.id}</Code> },
+          { key: "status", header: t("projects.status"), cell: usage },
+          { key: "verify", header: t("projects.verifyColumn"), cell: (project) => t(verifies(project) ? "projects.verifyOn" : "projects.attributes.no") },
+          {
+            key: "attributes",
+            header: t("projects.attributes"),
+            cell: (project) => {
+              const text = attributeText(project);
+              return (
+                <span className="flex items-center gap-2">
+                  {tests(project)}
+                  {text && (
+                    <span className="block max-w-72 truncate 2xl:max-w-96" title={text}>
+                      {text}
+                    </span>
+                  )}
+                  {!text && !project.testsEnabled && <None />}
                 </span>
-              ),
-            ],
-          })}
-          actions={actions}
-          empty={
-            <Empty
-              title={t("common.noMatch")}
-              action={
-                <Button
-                  onClick={() => {
-                    setSearch("");
-                    setUsageShown("");
-                  }}
-                >
-                  {t("common.resetFilters")}
-                </Button>
-              }
-            />
-          }
-        />
-        {more}
-      </div>
+              );
+            },
+          },
+        ]}
+        item={(project) => ({
+          title: <span className="line-clamp-1 break-all">{name(project)}</span>,
+          subtitle: project.id,
+          status: usage(project),
+          facts: [tests(project), attributeText(project) && <span key="attributes" className="line-clamp-2">{attributeText(project)}</span>],
+        })}
+        actions={actions}
+        empty={
+          <Empty
+            title={t("common.noMatch")}
+            action={
+              <Button
+                onClick={() => {
+                  setSearch("");
+                  setUsageShown("");
+                }}
+              >
+                {t("common.resetFilters")}
+              </Button>
+            }
+          />
+        }
+      />
       {dialog}
     </>
   );
@@ -252,11 +182,7 @@ export default function ProjectsPage() {
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   return (
-    <Page
-      title={t("nav.projects")}
-      primary={{ label: t("projects.add"), icon: <Plus />, onSelect: () => setOpen({ kind: "add" }) }}
-      actions={[{ label: t("attrs.title"), href: "/project-attributes" }]}
-    >
+    <Page title={t("nav.projects")} primary={{ label: t("projects.add"), icon: <Plus />, onSelect: () => setOpen({ kind: "add" }) }} actions={[{ label: t("attrs.title"), href: "/project-attributes" }]}>
       <ProjectList open={setOpen} />
       <Dialog open={open?.kind === "add"} onClose={close} title={t("projects.add")} description={t("projects.modal.help")} side>
         <AddProjectForm onSaved={close} />

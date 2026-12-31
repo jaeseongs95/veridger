@@ -26,10 +26,10 @@ import org.springframework.web.server.ResponseStatusException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
-import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LedgerException;
@@ -64,7 +64,7 @@ class AttachmentTransferControllersTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6774")
     @Test
     void anUploadWithoutTheTicketOfThatUploadIsForbiddenBeforeAnythingIsRead() throws Exception {
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(new SignedTickets(clock, json, new SecureRandom()));
+        AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json, new SecureRandom());
         AttachmentChunkController controller = new AttachmentChunkController(flow, tickets);
         MultipartFile file = mock(MultipartFile.class);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
@@ -90,16 +90,14 @@ class AttachmentTransferControllersTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6775")
     @Test
     void aValidTicketReachesTheApplicationAsItsAuthor() throws Exception {
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(new SignedTickets(clock, json, new SecureRandom()));
+        AttachmentUploadTickets tickets = new AttachmentUploadTickets(clock, json, new SecureRandom());
         AttachmentChunkController controller = new AttachmentChunkController(flow, tickets);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
         MultipartFile file = mock(MultipartFile.class);
         byte[] bytes = {1, 2, 3, 4};
         when(file.getBytes()).thenReturn(bytes);
-        when(flow.ticketChunk(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD, 2L, bytes, SHA))
-                .thenReturn(new Received(2, 4));
-        when(flow.ticketUploadStatus(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD))
-                .thenReturn(new Status("upload", UPLOAD, ATTACHMENT,
+        when(flow.ticketChunk(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD, 2L, bytes, SHA)).thenReturn(new Received(2, 4));
+        when(flow.ticketUploadStatus(AuthorId.of(AUTHOR), new TicketBinding(ATTACHMENT, 4L, SHA), UPLOAD)).thenReturn(new Status("upload", UPLOAD, ATTACHMENT,
                 0, "STAGING", "a.bin", "application/octet-stream", 4L, SHA, clock.instant(), 4L, 3L, null));
 
         assertThat(controller.upload(ticket, VERSION, UPLOAD, 2, SHA, file)).isEqualTo(new Received(2, 4));
@@ -112,13 +110,12 @@ class AttachmentTransferControllersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6917")
     @Test
-    @DisplayName("a download without a ticket for downloads is forbidden, and a refusal of the application leaves before any header of "
-            + "the file")
+    @DisplayName("a download without a ticket for downloads is forbidden, and a refusal of the application leaves before any header of the file")
     void aDownloadWithoutTheTicketOfThisKindIsForbiddenAndTheApplicationRefusalsGoToTheAdviceBeforeAnyByte() {
-        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, new SignedTickets(clock, json, new SecureRandom()));
+        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, json, new SecureRandom());
         AttachmentDownloadController controller = new AttachmentDownloadController(flow, tickets);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, 0).value();
-        String foreign = new AttachmentUploadTickets(new SignedTickets(clock, json, new SecureRandom()))
+        String foreign = new AttachmentUploadTickets(clock, json, new SecureRandom())
                 .issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
         for (String refused : new @Nullable String[] {null, "garbage", foreign}) {

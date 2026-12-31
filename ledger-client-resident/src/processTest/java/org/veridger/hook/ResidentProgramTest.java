@@ -36,9 +36,7 @@ import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
-import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -196,9 +194,9 @@ class ResidentProgramTest {
             assertThat(host.waitFor(30, TimeUnit.SECONDS)).as("the call ended").isTrue();
             assertThat(host.exitValue()).as("exit code").isZero();
         } finally {
-            ChildProcesses.endIfRunning(host);
+            host.destroyForcibly();
             readers.shutdownNow();
-            readersEnded = readers.awaitTermination(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
+            readersEnded = readers.awaitTermination(5, TimeUnit.SECONDS);
         }
         // checked after the cleanup, so that a failure of the test itself is not hidden behind this one
         assertThat(readersEnded).as("the readers of the streams ended").isTrue();
@@ -345,14 +343,10 @@ class ResidentProgramTest {
         assertThat(run.out()).startsWith("{").doesNotContain("[error]").doesNotContain("[warning]");
 
         // the control: the same option without -Xlog:disable (what a command without it would do)
-        String controlOut;
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process control = children.start(
-                    new ProcessBuilder(HookJar.JAVA.toString(), "-XX:SharedArchiveFile=" + missingArchive,
-                    "-Xshare:auto", "-version").redirectError(ProcessBuilder.Redirect.DISCARD));
-            controlOut = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(control.getInputStream().readAllBytes())).toString();
-            control.waitFor(60, TimeUnit.SECONDS);
-        }
+        Process control = new ProcessBuilder(HookJar.JAVA.toString(), "-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto", "-version")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        String controlOut = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(control.getInputStream().readAllBytes())).toString();
+        control.waitFor(60, TimeUnit.SECONDS);
         assertThat(controlOut).as("without -Xlog:disable a JVM log line lands on stdout").contains("[error][cds]");
     }
 

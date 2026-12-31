@@ -56,8 +56,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6768")
     @Test
-    @DisplayName("WorkRuleOutputs reads a list that the JSON leaves out as empty, maps RuleChangePair, nullable draft/proposal enums, and "
-            + "empty notices/checks")
+    @DisplayName("WorkRuleOutputs reads a list that the JSON leaves out as empty, maps RuleChangePair, nullable draft/proposal enums, and empty notices/checks")
     void workRuleOutputsNullNormalizationAndMappings() {
         // The JSON of an answer leaves an empty list out: read back, the list is empty and not missing
         assertThat(MAPPER.readValue("{\"ver_no\":1,\"sort_order\":1}", WorkRuleOutputs.RuleItem.class).phases())
@@ -257,7 +256,6 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                         author, null, null),
                 new WriteOutputs.Batched(WriteStatus.COMMITTED, 3, author, null, List.of(
                         new WriteOutputs.MilestoneChanged("p1", "M1", "v1", true, 1L, 0L, 0, 0),
-                        new WriteOutputs.TestLinkChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, null, null, List.of(), List.of(),
-                                22L)), null));
+                        new WriteOutputs.TestLinkChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L)), null));
     }
 }

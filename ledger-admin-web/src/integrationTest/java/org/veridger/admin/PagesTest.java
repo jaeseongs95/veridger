@@ -14,11 +14,6 @@ import java.util.TimeZone;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -26,6 +21,11 @@ import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.admin.web.ViewModeService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * ADM-003, 006, 016, 017, 018, 039, 044: what the server tells the pages of a seeded project. The rows are made through the
@@ -119,11 +119,16 @@ class PagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7816")
     @Test
-    @DisplayName("ADM-017: the history of a project that is not registered is the not-found page")
+    @DisplayName("ADM-017: the history of a project that does not exist is an empty list with status 200")
     void adm017_unknownProjectHistory() throws Exception {
         Browser browser = Browser.signedIn(mvc);
 
-        browser.perform(browser.get("/history?project=nosuchproject")).andExpect(status().isNotFound());
+        Page history = browser.page("/history?project=nosuchproject");
+
+        assertThat(history.component()).isEqualTo("history");
+        assertThat(history.at("/page/items").isArray()).isTrue();
+        assertThat(history.at("/page/items").size()).isZero();
+        assertThat(history.flag("/hasFilters")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10324")

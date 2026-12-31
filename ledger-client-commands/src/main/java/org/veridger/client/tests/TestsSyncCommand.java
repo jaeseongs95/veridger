@@ -9,7 +9,7 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
@@ -17,7 +17,7 @@ import org.veridger.client.attachment.PreparedFile;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsSyncCommand implements LedgerCommand {
+public class TestsSyncCommand implements Command {
 
     static final String STAGING = "staging";
     static final String URL = "url";
@@ -57,8 +57,7 @@ public class TestsSyncCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         if (operands.isEmpty() || operands.size() == 1) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -68,13 +67,13 @@ public class TestsSyncCommand implements LedgerCommand {
         String mode = operands.getFirst();
         Path file = call.input(operands.get(1), ErrorCode.INVALID_OPTION_VALUE);
         if ("plan".equals(mode)) {
-            if (CliOptions.given(context, STAGING) || CliOptions.given(context, URL)) {
+            if (arguments.containsOption(STAGING) || arguments.containsOption(URL)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
             call.output().info(json.writeValueAsString(plan(file, call.messages())));
         } else if ("send".equals(mode)) {
-            TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(context, STAGING), json);
-            call.output().info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(context, URL))));
+            TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(arguments, STAGING), json);
+            call.output().info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }

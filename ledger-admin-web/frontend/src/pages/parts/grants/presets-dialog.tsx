@@ -20,11 +20,7 @@ type View = { kind: "list" } | { kind: "edit"; preset?: GrantPreset } | { kind: 
 
 function DeletePreset({ preset, back }: { preset: GrantPreset; back: () => void }) {
   const { returnTo } = useProps<GrantsProps>();
-  const form = usePageForm(
-    "/grants/presets/delete",
-    {},
-    { onSaved: back, hidden: { presetId: preset.id, version: String(preset.version), name: preset.name, returnTo } },
-  );
+  const form = usePageForm("/grants/presets/delete", {}, { onSaved: back, hidden: { presetId: preset.id, version: String(preset.version), name: preset.name, returnTo } });
   return (
     <Form form={form} save={t("grants.presets.delete.submit")} look="danger" extra={<LeaveButton then={back} />}>
       <Notice tone="bad" title={preset.name}>
@@ -47,11 +43,7 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
     </Button>
   );
   const title =
-    view.kind === "list"
-      ? t("grants.presets.title")
-      : view.kind === "delete"
-        ? t("grants.presets.delete.title")
-        : t(view.preset ? "grants.presets.editor.editTitle" : "grants.presets.editor.addTitle");
+    view.kind === "list" ? t("grants.presets.title") : view.kind === "delete" ? t("grants.presets.delete.title") : t(view.preset ? "grants.presets.editor.editTitle" : "grants.presets.editor.addTitle");
   return (
     <Dialog open onClose={onClose} title={title} description={view.kind === "list" ? t("grants.presets.subtitle") : undefined} wide>
       {view.kind === "edit" && <PresetForm preset={view.preset} onDone={back} onCancel={back} />}
@@ -73,28 +65,25 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
               {shown.map((preset) => (
                 <li key={preset.id} className="space-y-2 p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="max-w-full min-w-0 font-semibold wrap-anywhere">{preset.name}</h3>
+                    <h3 className="max-w-full min-w-0 truncate font-semibold" title={preset.name}>{preset.name}</h3>
                     <Badge>{t("grants.presets.scopeCount", preset.scopes.length)}</Badge>
                     {preset.defaultExpiryDays !== null && <Badge>{t("grants.presets.expiryDays", preset.defaultExpiryDays)}</Badge>}
                     {preset.hasSensitiveScopes && <Badge tone="warn">{t("grants.presets.sensitiveBadge")}</Badge>}
                   </div>
+                  {/* one line each: the whole texts are in the form that editing opens */}
                   {preset.description && (
-                    <p className="text-sm wrap-anywhere text-muted">
+                    <p className="truncate text-sm text-muted" title={preset.description}>
                       {preset.description}
                     </p>
                   )}
-                  <p className="text-sm">
+                  <p className="truncate text-sm" title={preset.scopes.map((name) => label("scope", name)).join(" · ")}>
                     {preset.scopes.map((name) => label("scope", name)).join(" · ")}
                   </p>
                   <div className="flex gap-2">
                     <Button aria-label={`${t("projects.action.edit")}: ${preset.name}`} onClick={() => setView({ kind: "edit", preset })}>
                       {t("projects.action.edit")}
                     </Button>
-                    <Button
-                      look="danger"
-                      aria-label={`${t("grants.presets.action.delete")}: ${preset.name}`}
-                      onClick={() => setView({ kind: "delete", preset })}
-                    >
+                    <Button look="danger" aria-label={`${t("grants.presets.action.delete")}: ${preset.name}`} onClick={() => setView({ kind: "delete", preset })}>
                       {t("grants.presets.action.delete")}
                     </Button>
                   </div>

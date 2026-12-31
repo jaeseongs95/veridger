@@ -7,8 +7,8 @@ import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
-import { anyOption, useFilters } from "@/records/filters";
 import { RecordLink, TextParts, textPart } from "@/records/item/sections";
+import { anyOption, useFilters } from "@/records/filters";
 import { Button, ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
@@ -98,8 +98,7 @@ function PhoneTexts({ texts }: { texts: { title: string; text: string }[] }) {
         if (!box) return;
         // details of one name close each other
         box.querySelectorAll(":scope > details").forEach((one) => one.setAttribute("name", "case-texts"));
-        // closing a long one above takes the opened one out of sight; the toggle of a details does not bubble, so it is caught on
-        // the way down
+        // closing a long one above takes the opened one out of sight; the toggle of a details does not bubble, so it is caught on the way down
         const toggled = (event: Event) => {
           const opened = event.target as HTMLDetailsElement;
           if (opened.open && opened.getBoundingClientRect().top < HEAD_HEIGHT) opened.scrollIntoView?.({ block: "start" });
@@ -133,16 +132,7 @@ function Results() {
   const narrowing = {
     path: `/tests/${encodeURIComponent(testCase.id)}`,
     keep: { from },
-    filters: [
-      {
-        type: "select" as const,
-        name: "outcome",
-        multiple: true,
-        label: t("tests.runs.outcome"),
-        value: chosen ?? null,
-        options: [anyOption(), ...(outcomes ?? []).map((one) => ({ value: one, label: label("testOutcome", one) }))],
-      },
-    ],
+    filters: [{ type: "select" as const, name: "outcome", multiple: true, label: t("tests.runs.outcome"), value: chosen ?? null, options: [anyOption(), ...(outcomes ?? []).map((one) => ({ value: one, label: label("testOutcome", one) }))] }],
   };
   const { narrowed, resetHref } = useFilters(narrowing);
   return (
@@ -167,34 +157,19 @@ function Results() {
             hidden: !resultsPage.items.some((one) => one.message),
             cell: (one) =>
               one.message && (
-                <span className="block w-max max-w-72 text-muted whitespace-normal break-words">
+                <span className="block max-w-72 truncate text-muted" title={one.message}>
                   {one.message}
                 </span>
               ),
           },
           // a column of ones says nothing
-          {
-            key: "attempts",
-            header: t("tests.runs.attempts"),
-            align: "end",
-            desktopOnly: true,
-            hidden: !resultsPage.items.some((one) => one.attempts > 1),
-            cell: (one) => one.attempts,
-          },
+          { key: "attempts", header: t("tests.runs.attempts"), align: "end", desktopOnly: true, hidden: !resultsPage.items.some((one) => one.attempts > 1), cell: (one) => one.attempts },
           { key: "at", header: t("col.at"), essential: true, cell: (one) => <Time at={one.runAt} full className="text-muted" /> },
         ]}
-        item={(one) => ({
-          title: one.milestoneName,
-          subtitle: one.runId,
-          status: outcome(one),
-          facts: [<Time key="at" at={one.runAt} full />, one.message],
-        })}
+        item={(one) => ({ title: one.milestoneName, subtitle: one.runId, status: outcome(one), facts: [<Time key="at" at={one.runAt} full />, one.message] })}
         empty={
           narrowed ? (
-            <Empty
-              title={t("tests.cases.noResultsOfOutcome")}
-              action={<ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>}
-            />
+            <Empty title={t("tests.cases.noResultsOfOutcome")} action={<ButtonLink href={resetHref}>{t("common.resetFilters")}</ButtonLink>} />
           ) : (
             <p className="text-muted">{t("tests.cases.noResults")}</p>
           )
@@ -236,12 +211,7 @@ export default function TestCasePage() {
             <Facts
               items={[
                 [t("col.id"), <CopyText key="id" text={testCase.id} />],
-                [
-                  t("common.project"),
-                  <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>
-                    {page.projectName}
-                  </TextLink>,
-                ],
+                [t("common.project"), <TextLink key="project" href={href("/tests", { project: page.testsNavProject })}>{page.projectName}</TextLink>],
                 [t("tests.cases.kind"), kind],
                 testCase.priority !== null && [t("tests.cases.priority"), label("testCasePriority", testCase.priority)],
                 testCase.tags.length > 0 && [
@@ -250,7 +220,7 @@ export default function TestCasePage() {
                     key="tags"
                     first={5}
                     items={testCase.tags.map((tag) => (
-                      <Badge key={tag} className="max-w-full min-w-0 whitespace-normal break-words">
+                      <Badge key={tag} className="max-w-full min-w-0 whitespace-normal wrap-anywhere">
                         {tag}
                       </Badge>
                     ))}

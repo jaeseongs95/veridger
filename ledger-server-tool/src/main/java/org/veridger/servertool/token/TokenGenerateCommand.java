@@ -10,12 +10,12 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.shell.core.command.CommandContext;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
-import org.veridger.commandline.LedgerCommand;
+import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -35,7 +35,7 @@ import org.veridger.servertool.secret.SecretVault;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TokenGenerateCommand implements LedgerCommand {
+public class TokenGenerateCommand implements Command {
 
     static final String PRINT = "print";
     /** A second name for the same token: the admin web has to know the token of the agents to refuse it. */
@@ -58,12 +58,11 @@ public class TokenGenerateCommand implements LedgerCommand {
     }
 
     @Override
-    public void run(CommandContext context, CommandCall call) {
-        List<String> operands = CliOptions.operands(context);
+    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String wanted = CliOptions.onlyOperand(operands);
-        boolean print = CliOptions.flag(context, PRINT);
+        boolean print = CliOptions.flag(arguments, PRINT);
         SecretName name = new SecretName(wanted);
-        Optional<SecretName> copy = CliOptions.value(context, COPY_TO).map(SecretName::new);
+        Optional<SecretName> copy = CliOptions.value(arguments, COPY_TO).map(SecretName::new);
         if (copy.filter(name::equals).isPresent()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }

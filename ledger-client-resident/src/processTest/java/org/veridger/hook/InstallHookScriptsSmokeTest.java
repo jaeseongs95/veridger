@@ -30,7 +30,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -163,14 +162,15 @@ class InstallHookScriptsSmokeTest {
         ChildEnvironment.put(builder.environment(), "TEMP", tempDir.toString());
         ChildEnvironment.put(builder.environment(), "TMP", tempDir.toString());
 
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process process = children.start(builder);
-            process.getOutputStream().close();
-            boolean finished = process.waitFor(60, TimeUnit.SECONDS);
-            String output = readLossyUtf8(outputFile);
-            assertThat(finished).as("script finished within timeout; output=%s", output).isTrue();
-            return new RunResult(process.exitValue(), output);
+        Process process = builder.start();
+        process.getOutputStream().close();
+        boolean finished = process.waitFor(60, TimeUnit.SECONDS);
+        if (!finished) {
+            process.destroyForcibly();
         }
+        String output = readLossyUtf8(outputFile);
+        assertThat(finished).as("script finished within timeout; output=%s", output).isTrue();
+        return new RunResult(process.exitValue(), output);
     }
 
     private static String readLossyUtf8(Path file) throws IOException {

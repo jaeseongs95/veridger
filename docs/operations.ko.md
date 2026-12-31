@@ -72,11 +72,6 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 
 1. 호환되는 실행 파일과 설정(`ledger.attachments.active-key-id`가 든 `local.yaml` 포함)을 갖춘 격리 인스턴스에 데이터 백업을 복구합니다.
 2. 별도 매체의 키 백업을 `ledger.attachments.key-directory`에 복구하고, 설치기가 그 폴더에 주는 것과 같은 권한을 둡니다([설치](installation.ko.md) 참고). 활성 키와 복구한 첨부가 쓰는 모든 키가 있어야 합니다.
-   Windows에서는 복원한 파일에 서비스의 권한이 따라오지 않습니다. 관리자 권한 창에서 설치 때의 옵션과 `application.yaml`의 계정에 맞는
-   `--service-account=<account>`(`VIRTUAL_SERVICE`면 `virtual`)에 `--regrant`를 더해 `prepare-host`를 실행하면 설치의 모든 파일 권한을 서비스
-   계정에 다시 줍니다. 두 서비스가 등록되어 있어야 합니다.
-   복원한 파일에 jar 폴더가 들어 있으면 시작하기 전에 설치기나 `prepare-host`를 실행합니다(Windows에서는 위의 명령이 그 일을 합니다).
-   서비스의 인자 파일이 복원한 jar를 가리키게 됩니다([설치](installation.ko.md#서버가-시작하는-방식) 참고).
 3. 두 서비스를 시작합니다. 키 파일이 없으면 시작이 `ARTIFACT_KEY_MISSING`으로 멈추고 키 id를 알립니다(키는 알리지 않습니다). 그 파일을 키 백업에서 복구하고 다시 시작합니다.
 4. `ledger-server-tool attachments-check`를 실행합니다.
 

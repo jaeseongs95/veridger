@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.testing.ChildProcesses;
 
 /**
  * A packaged jar of the product started as a separate Java process ({@code java -jar <jar> <arguments>}), with the Java of
@@ -106,15 +105,14 @@ final class JavaProcess {
         IOException inputNotTaken = writeInput(process, stdin);
         try {
             if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
                 throw new AssertionError("the process of " + jar.getFileName() + " did not end in " + seconds + " seconds",
                         inputNotTaken);
             }
         } catch (InterruptedException interrupted) {
+            process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while waiting for " + jar.getFileName(), interrupted);
-        } finally {
-            // a resident program that the command starts goes on; a command that hangs is ended with all it started
-            ChildProcesses.endIfRunning(process);
         }
         if (inputNotTaken != null && process.exitValue() == 0) {
             throw new IOException("the process of " + jar.getFileName() + " ended well without taking its input", inputNotTaken);
@@ -183,11 +181,13 @@ final class JavaProcess {
         }
         try {
             process.destroy();
-            process.waitFor(20, TimeUnit.SECONDS);
+            if (!process.waitFor(20, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor(20, TimeUnit.SECONDS);
+            }
         } catch (InterruptedException interrupted) {
+            process.destroyForcibly();
             Thread.currentThread().interrupt();
-        } finally {
-            ChildProcesses.endIfRunning(process);
         }
     }
 

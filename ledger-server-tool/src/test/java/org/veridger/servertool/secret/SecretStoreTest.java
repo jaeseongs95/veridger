@@ -9,8 +9,6 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.io.UncheckedIOException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -28,12 +26,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import java.util.Set;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.files.ServiceRole;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorKey;
@@ -59,7 +55,7 @@ class SecretStoreTest {
     }
 
     private static SecretStore store(Path directory, ProcessUser user) {
-        return new SecretStore(directory, directory.getParent(), user, Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
+        return new SecretStore(directory, directory.getParent(), user);
     }
 
     private static List<String> names(Path directory) throws IOException {
@@ -258,23 +254,17 @@ class SecretStoreTest {
         return ServicePrincipalAcl.principal(FileSystems.getDefault());
     }
 
-    /** The account of the host updater, which makes the AOT caches from the settings and secrets of the services. */
-    private static UserPrincipal updaterAccount() throws IOException {
-        return ServicePrincipalAcl.principal(FileSystems.getDefault(), WellKnownAccount.SYSTEM, WellKnownAccounts.host());
-    }
-
     /**
-     * PCS-030: the ACL of the path has exactly three entries, all ALLOW: the owner, which has the rights to read, write and delete,
-     * and the service account LocalService and the account of the host updater (SYSTEM) with nothing but the read rights (no write,
-     * no delete, no change of the ACL or the owner).
+     * PCS-030: the ACL of the path has exactly two entries, both ALLOW: the owner, which has the rights to read, write and delete,
+     * and the service account LocalService with nothing but the read rights (no write, no delete, no change of the ACL or the owner).
      */
     private static void assertOwnerAndServiceAcl(Path path) throws IOException {
         // the account of the process as the product looks it up (the store makes it the owner, SecretProtection.settle), not an assumption
         UserPrincipal owner = SystemProcessUser.create().current(FileSystems.getDefault());
         UserPrincipal service = serviceAccount();
         List<AclEntry> entries = acl(path);
-        assertThat(entries).as("the ACL of %s", path).hasSize(3).allSatisfy(entry -> assertThat(entry.type()).isEqualTo(AclEntryType.ALLOW));
-        assertThat(entries.stream().map(AclEntry::principal)).containsExactlyInAnyOrder(owner, service, updaterAccount());
+        assertThat(entries).as("the ACL of %s", path).hasSize(2).allSatisfy(entry -> assertThat(entry.type()).isEqualTo(AclEntryType.ALLOW));
+        assertThat(entries.stream().map(AclEntry::principal)).containsExactlyInAnyOrder(owner, service);
         AclEntry ownerEntry = entries.stream().filter(entry -> entry.principal().equals(owner)).findFirst().orElseThrow();
         AclEntry serviceEntry = entries.stream().filter(entry -> entry.principal().equals(service)).findFirst().orElseThrow();
         assertThat(ownerEntry.permissions()).contains(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA,
@@ -283,58 +273,6 @@ class SecretStoreTest {
                 AclEntryPermission.READ_ACL).doesNotContain(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA,
                 AclEntryPermission.DELETE, AclEntryPermission.DELETE_CHILD, AclEntryPermission.WRITE_ACL, AclEntryPermission.WRITE_OWNER);
         assertThat(ServicePrincipalAcl.READ_FOLDER).containsAll(serviceEntry.permissions());
-        UserPrincipal updater = updaterAccount();
-        AclEntry updaterEntry = entries.stream().filter(entry -> entry.principal().equals(updater)).findFirst().orElseThrow();
-        assertThat(updaterEntry.permissions()).isEqualTo(serviceEntry.permissions());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8799")
-    @Test
-    @DisplayName("a secret directory that a store makes on the way to the folder of a use does not let the host updater read it: "
-            + "only the folder of the use and its secrets do, as prepare-host makes them")
-    void theSecretDirectoryMadeOnTheWayDoesNotLetTheUpdaterRead() throws IOException {
-        assumeAclFileSystem();
-        Path etc = Files.createDirectory(tmp.resolve("etc"));
-        Path secrets = etc.resolve("secrets");
-        Path folder = secrets.resolve("common");
-        SecretStore store = new SecretStore(folder, etc, SystemProcessUser.create(), Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
-
-        Path file = store.store(NAME, "value".toCharArray());
-
-        UserPrincipal updater = updaterAccount();
-        assertThat(acl(secrets)).extracting(AclEntry::principal).doesNotContain(updater);
-        assertThat(acl(folder)).extracting(AclEntry::principal).contains(updater);
-        assertThat(acl(file)).extracting(AclEntry::principal).contains(updater);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8780")
-    @Test
-    @DisplayName("the check of a stored secret accepts the read of the account of the host updater and refuses more than that")
-    void theCheckAcceptsNoMoreThanAReadOfTheUpdater() throws IOException {
-        assumeAclFileSystem();
-        Path directory = tmp.resolve("secrets");
-        Path file = store(directory).store(NAME, "value".toCharArray());
-        SecretProtection protection = SecretProtection.of(directory, SystemProcessUser.create(),
-                Set.of(ServiceRole.MCP, ServiceRole.ADMIN));
-        AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
-        List<AclEntry> stored = view.getAcl();
-        List<AclEntry> read = new ArrayList<>(stored);
-        read.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(updaterAccount())
-                .setPermissions(ServicePrincipalAcl.READ_FILE).build());
-        view.setAcl(read);
-        assertThatCode(() -> protection.requireOwnerOnlyAccess(file)).doesNotThrowAnyException();
-
-        List<AclEntry> wider = new ArrayList<>(stored);
-        wider.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(updaterAccount())
-                .setPermissions(AclEntryPermission.WRITE_DATA).build());
-        view.setAcl(wider);
-        assertRefused(() -> {
-            try {
-                protection.requireOwnerOnlyAccess(file);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }, ServerErrorCode.LOOSE_PERMISSIONS, file.toString(), "an ACL that allows " + updaterAccount().getName());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6420")

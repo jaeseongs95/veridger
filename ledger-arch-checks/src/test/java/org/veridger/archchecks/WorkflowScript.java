@@ -12,7 +12,6 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Assumptions;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /** Runs a shell script of the workflows (.github/scripts) in the shell of this host. */
@@ -34,11 +33,9 @@ final class WorkflowScript {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(folder.toFile()).redirectErrorStream(true);
         ChildEnvironment.putAll(builder.environment(), environment);
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process process = children.start(builder);
-            process.getOutputStream().close();
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            return new Ran(process.waitFor(), output.lines().toList());
-        }
+        Process process = builder.start();
+        process.getOutputStream().close();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new Ran(process.waitFor(), output.lines().toList());
     }
 }

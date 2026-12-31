@@ -6,14 +6,6 @@ import java.time.Clock;
 import javax.sql.DataSource;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.springframework.aop.framework.ProxyFactory;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.transaction.TransactionManager;
-import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
-import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.HistoryMilestoneRepository;
@@ -24,13 +16,20 @@ import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.schema.UtcSessionCheck;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -96,8 +95,7 @@ public final class TestSchemaServices {
     }
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
-        return new SchemaVerifier(history(dataSource), new PathMatchingResourcePatternResolver(), properties,
-                GrantTemplate.packaged());
+        return new SchemaVerifier(history(dataSource), new PathMatchingResourcePatternResolver(), properties);
     }
 
     /** The step after the schema file that made the table of the milestones of the history rows. */
@@ -118,8 +116,7 @@ public final class TestSchemaServices {
 
     public static GrantApplier grants(DataSource dataSource) {
         ProxyFactory proxy = new ProxyFactory(
-                new GrantApplier(dataSource, new SchemaPlacementRepository(JdbcClient.create(dataSource)),
-                        GrantTemplate.packaged()));
+                new GrantApplier(dataSource, new SchemaPlacementRepository(JdbcClient.create(dataSource))));
         proxy.setProxyTargetClass(true);
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));

@@ -18,7 +18,6 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.EnumSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,17 +30,18 @@ import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import lombok.RequiredArgsConstructor;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.diagnostics.FailureAnalysis;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.stereotype.Component;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverDataSources;
 import org.veridger.database.driver.DriverLoader;
@@ -50,11 +50,7 @@ import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.settings.SettingsFileLoader;
-import org.veridger.database.settings.UnreadableSettingsException;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.files.InstalledServices;
-import org.veridger.files.ServiceRole;
 import org.veridger.files.AclAccess;
 import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
@@ -66,14 +62,14 @@ import org.veridger.servertool.TemporaryFile;
 import org.veridger.servertool.secret.SecretInput;
 import org.veridger.servertool.Utf8Text;
 import org.veridger.servertool.setup.AttachmentKeySetup;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /**
  * The work of {@code host-update} ({@link HostUpdateCommand}), the steps of the privileged host installers and updaters. The web
  * service cannot read the migration files.
  */
-@Component
-@RequiredArgsConstructor
-public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class HostDatabaseUpdate {
     private static final String POSTGRES_DRIVER = "org.postgresql.Driver";
     private static final String MARKER = ".schema-updates";
     private static final String PRIVATE_DIR = "schema-update";
@@ -86,7 +82,6 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     private static final String ATTACHMENT_DIR_KEY = "ledger.attachments.directory";
     private static final String ATTACHMENT_KEY_DIR_KEY = "ledger.attachments.key-directory";
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
-    private static final String SERVICE_NAME_KEY = "ledger.service.name";
     private static final String ATTACHMENT_ALLOWED_DIRS = "ledger.attachments.allowed-directories";
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
@@ -94,9 +89,6 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     /** The most the credentials file of the owner account may hold: one password and a line end. */
     private static final int MAX_SECRET_BYTES = 64 * 1024;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
-
-    private final DriverLoader drivers;
-    private final DatabaseVersionFailureAnalyzer versionRefusals;
 
     private record Database(String url, String appAccount, String schema) {
         private Database {
@@ -122,39 +114,29 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
      * Whether the jars in {@code candidate} need a schema migration; when they do, the host must be provisioned for it and the
      * database settings in {@code etc} must still be the ones it was provisioned with.
      */
-    Plan migrationPlan(Path lib, Path candidate, Path etc) throws IOException {
+    static HostUpdateDatabaseOperations.Plan plan(Path lib, Path candidate, Path etc) throws IOException {
         if (!UpdateMigrationCatalog.requiresMigration(lib, candidate)) {
-            return Plan.JARS_ONLY;
+            return HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         }
         requireDatabaseMatch(load(lib).database(), readDatabase(etc));
-        return Plan.MIGRATE;
-    }
-
-    /** The plan of an update that goes on: where it migrates, the database server is checked too ({@link #requireServer}). */
-    @Override
-    public Plan plan(Path lib, Path candidate, Path etc) throws IOException {
-        Plan plan = migrationPlan(lib, candidate, etc);
-        if (plan == Plan.MIGRATE) {
-            requireServer(lib);
-        }
-        return plan;
+        return HostUpdateDatabaseOperations.Plan.MIGRATE;
     }
 
     /**
      * Refuses the database server that the {@code migrate} of an update would refuse (too old, another product, or no connection),
      * with the text of that refusal, while the services still run and nothing of the installation is changed.
      */
-    void requireServer(Path lib) throws IOException {
+    static void requireServer(Path lib) throws IOException {
         Configuration config = load(lib);
         DriverRegistration driver = new DriverRegistration(config.directory().resolve(DRIVER_JAR), POSTGRES_DRIVER,
                 config.driverHash(), null);
         LedgerJdbcProperties account = new LedgerJdbcProperties(config.database().url(), config.owner(), ownerPassword(config), 1,
                 driver, 30_000L, 600_000L, 0L, null);
-        try (RegisteredDriver registered = drivers.load(driver)) {
+        try (RegisteredDriver registered = new DriverLoader().load(driver)) {
             // the pool that migrate makes, for the checks it makes with it
             DriverDataSources.create(registered, account, config.database().schema()).close();
         } catch (InfrastructureException refused) {
-            FailureAnalysis tooOld = versionRefusals.analyze(refused);
+            FailureAnalysis tooOld = new DatabaseVersionFailureAnalyzer().analyze(refused);
             throw new IOException(tooOld == null
                     ? "The database server cannot be checked with the driver and the owner account of the host" : tooOld.getDescription(),
                     refused);
@@ -162,18 +144,16 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     }
 
     /** Writes a pg_dump of the database the host was provisioned for into {@code backup}. */
-    @Override
-    public void backup(Path lib, Path backup) throws IOException, InterruptedException {
+    static void backup(Path lib, Path backup) throws IOException, InterruptedException {
         backup(load(lib), backup);
     }
 
     /** Applies the schema files of the jars in {@code candidate} as the provisioned owner account; the log goes to {@code backup}. */
-    @Override
-    public void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
+    static void migrate(Path lib, Path candidate, Path backup) throws IOException, InterruptedException {
         migrate(load(lib), candidate, backup);
     }
 
-    void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
+    static void provision(Path lib, Path etc, Path driver, Path pgDump, String owner, String expectedUrl,
             String expectedApp, SecretInput input) throws IOException {
         Database database = readDatabase(etc);
         if (!Objects.equals(expectedUrl, database.url()) || !Objects.equals(expectedApp, database.appAccount())) {
@@ -356,12 +336,12 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
      * service account ({@link DeployLayout#windowsServiceAccount}) reads them. Idempotent: does nothing when an active key id is
      * already set or when attachments are not configured.
      */
-    @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
             @Nullable PosixFileWriter posix) throws IOException {
         return initAttachmentKey(etc, serviceAccount, isPosix, accounts, posix, HostDatabaseUpdate::randomKeyId);
     }
 
-    @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
             @Nullable PosixFileWriter posix, Supplier<String> keyIdGenerator) throws IOException {
         if (serviceAccount.isBlank()) {
             throw new IllegalArgumentException("Service account name is required");
@@ -395,9 +375,7 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         if (Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Attachment key target already exists");
         }
-        InstalledServices services = isPosix ? null : new InstalledServices(DeployLayout.windowsServiceAccount(serviceAccount),
-                readSettingsProperties(etc, List.of(SERVICE_NAME_KEY)).getProperty(SERVICE_NAME_KEY, ""));
-        writeAttachmentKeyFile(keyDir, keyId, services, serviceUser, serviceGroup, posix);
+        writeAttachmentKeyFile(keyDir, keyId, serviceAccount, isPosix, serviceUser, serviceGroup, posix);
         writeLocalYamlActiveKey(etc, keyId, isPosix, serviceGroup, posix);
         return keyId;
     }
@@ -432,8 +410,8 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     }
 
     /** The absolute entries of {@code allowed-directories}, bound as the services bind them: a later file replaces the list. */
-    static List<Path> selectableDirectories(Path etc) throws IOException {
-        var loader = new SettingsFileLoader();
+    private static List<Path> selectableDirectories(Path etc) throws IOException {
+        var loader = new YamlPropertySourceLoader();
         var documents = new ArrayList<PropertySource<?>>();
         for (String name : List.of("application.yaml", LOCAL_YAML)) {
             Path file = etc.resolve(name);
@@ -493,18 +471,17 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         }
     }
 
-    /** Writes the key: for the service user where {@code services} is null (POSIX), else for the accounts of both services. */
-    private static void writeAttachmentKeyFile(Path keyDir, String keyId, @Nullable InstalledServices services,
+    private static void writeAttachmentKeyFile(Path keyDir, String keyId, String serviceAccount, boolean isPosix,
             @Nullable UserPrincipal serviceUser, @Nullable GroupPrincipal serviceGroup, @Nullable PosixFileWriter posix)
             throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
         try {
-            if (services == null) {
+            if (isPosix) {
                 Objects.requireNonNull(posix).write(keyDir, keyId, NewFile.of(NewFileMode.PRIVATE)
                         .ownedBy(serviceUser, serviceGroup).over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             } else {
-                writePinned(keyDir, keyId, NewFile.ownerAndServices(keyDir, services, EnumSet.allOf(ServiceRole.class))
+                writePinned(keyDir, keyId, NewFile.ownerAndService(keyDir, DeployLayout.windowsServiceAccount(serviceAccount))
                         .over(NewFile.Existing.NOTHING), out -> out.write(keyBytes));
             }
         } finally {
@@ -542,7 +519,7 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
 
     /** The values of {@code keys} in the files {@code names} of the settings folder, a later file over an earlier one. */
     static Properties readSettingsProperties(Path settings, List<String> names, List<String> keys) throws IOException {
-        var loader = new SettingsFileLoader();
+        var loader = new YamlPropertySourceLoader();
         var properties = new Properties();
         for (String name : names) {
             Path file = settings.resolve(name);
@@ -563,12 +540,12 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
         return properties;
     }
 
-    private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, SettingsFileLoader loader)
+    private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, YamlPropertySourceLoader loader)
             throws IOException {
         try {
             return loader.load(name, new ByteArrayResource(readSettings(file, "Refused unsafe database settings file"), name));
-        } catch (UnreadableSettingsException invalid) {
-            throw new IOException("Invalid YAML syntax in " + name + (invalid.line() == 0 ? "" : ", line " + invalid.line())
+        } catch (YAMLException invalid) {
+            throw new IOException("Invalid YAML syntax in " + name
                     + "; fix the YAML settings file before running automatic schema updates", invalid);
         }
     }

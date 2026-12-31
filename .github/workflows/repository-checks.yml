@@ -1,24 +1,14 @@
 name: Repository checks
-# diagnosis only, never merged: installs published releases on a throwaway Windows runner
+# diagnosis only, never merged: the installation test of the hotfix on a throwaway Windows runner
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  released:
-    name: install ${{ matrix.version }} on Windows
+  hotfix:
+    name: hotfix installation on Windows
     runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { version: v18.0.0, next: v18.0.0 }
-          - { version: v18.1.1, next: v18.1.1 }
-          - { version: v18.2.0, next: v18.3.0 }
-          - { version: v18.3.0, next: v18.3.0 }
-    env:
-      PGPORT: "55432"
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,8 +21,15 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      - name: Install and start PostgreSQL 18 (UTC)
-        id: database
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+
+      - name: Install and start PostgreSQL 18 on port 55432 (UTC)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -47,10 +44,8 @@ jobs:
           $pgBin = Join-Path $pgRoot 'pgsql\bin'
           $archive = Join-Path $env:RUNNER_TEMP 'postgresql-18.7-2-windows-x64-binaries.zip'
           $expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'
-          if (-not (Test-Path -LiteralPath $archive)) {
-            curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
-            if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
-          }
+          curl.exe -fsSL --proto '=https' --tlsv1.2 -o $archive 'https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip'
+          if ($LASTEXITCODE -ne 0) { throw "curl failed to download the PostgreSQL archive with exit code $LASTEXITCODE" }
           try {
             $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actualSha256 -ne $expectedSha256) {
@@ -61,8 +56,7 @@ jobs:
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)
           } finally {
-            # an archive that is not the pinned one is not kept
-            if ($actualSha256 -ne $expectedSha256) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
           }
           $pgData = Join-Path $env:RUNNER_TEMP 'pgdata'
           if (Test-Path $pgData) { Remove-Item -Recurse -Force $pgData }
@@ -85,7 +79,7 @@ jobs:
             ""
             "# Ephemeral CI test cluster settings"
             "listen_addresses = '127.0.0.1'"
-            "port = $env:PGPORT"
+            "port = 55432"
             "max_connections = 200"
             "shared_buffers = 256MB"
             "fsync = off"
@@ -110,82 +104,45 @@ jobs:
             if (Test-Path $pgLog) { Get-Content $pgLog }
             throw "pg_ctl start failed with exit code $($pgCtlProc.ExitCode)"
           }
-          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -U postgres
-          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:$env:PGPORT (exit code $LASTEXITCODE)" }
+          & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
+          if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:55432 (exit code $LASTEXITCODE)" }
           $env:PGPASSWORD = $rootPw
-          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_owner LOGIN PASSWORD '$ownerPw';" -c "CREATE ROLE ledger_app LOGIN PASSWORD '$appPw';"
-          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the roles with exit code $LASTEXITCODE" }
-          & "$pgBin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE veridger OWNER ledger_owner ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
-          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database with exit code $LASTEXITCODE" }
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\stdin.pw", "$appPw`n$ownerPw`n", $utf8NoBom)
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\stdin-owner.pw", "$ownerPw`n", $utf8NoBom)
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '$ownerPw';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "GRANT ledger_test TO ledger_test_app WITH INHERIT FALSE, SET FALSE;"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to make ledger_test_app a member of ledger_test with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_owner NOLOGIN;" -c "GRANT ledger_test_owner TO ledger_test;"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to make the role ledger_test_owner with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to create the database ledger_test with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test SET timezone = 'UTC';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test with exit code $LASTEXITCODE" }
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
+          if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
-      - name: Get WinSW and the JDBC driver
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
-          curl --fail --silent --show-error --proto '=https' --tlsv1.2 --output "$RUNNER_TEMP/postgresql.jar" https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar
-          echo "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881  $RUNNER_TEMP/postgresql.jar" | sed 's/\\/\//g' | sha256sum -c -
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: true
 
-      - name: Get the published installer and check it against SHA256SUMS
+      - name: Download WinSW
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($version in @('${{ matrix.version }}', '${{ matrix.next }}') | Select-Object -Unique) {
-            $folder = Join-Path $env:RUNNER_TEMP "release-$version"
-            gh release download $version -R $env:GITHUB_REPOSITORY -D $folder -p install.cmd -p SHA256SUMS
-            if ($LASTEXITCODE -ne 0) { throw "download of $version failed" }
-            $listed = (Get-Content "$folder\SHA256SUMS" | Where-Object { $_ -match '\sinstall\.cmd$' }) -split '\s+' | Select-Object -First 1
-            $actual = (Get-FileHash "$folder\install.cmd" -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($listed -ne $actual) { throw "install.cmd of $version does not match SHA256SUMS" }
-            Write-Host "$version install.cmd $actual matches SHA256SUMS"
-          }
+          $winsw = Join-Path $env:RUNNER_TEMP 'winsw.exe'
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o $winsw https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw "download failed" }
+          if ((Get-FileHash $winsw -Algorithm SHA256).Hash.ToLowerInvariant() -ne '05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da') { throw "not the pinned WinSW" }
 
-      - name: Install, look, grant the listing of the home, install again
+      - name: Install the built product
         shell: pwsh
+        env:
+          VERIDGER_DISPOSABLE_HOST: "true"
         run: |
-          $ErrorActionPreference = 'Continue'
-          $home_ = 'C:\ProgramData\veridger'
-          function Install-Release($version, $passwords) {
-            $script = Join-Path $env:RUNNER_TEMP "release-$version\run.cmd"
-            $line = "@call `"$env:RUNNER_TEMP\release-$version\install.cmd`" `"--java=$env:JAVA_HOME\bin\java.exe`" --download $version " +
-              "`"--winsw=$env:RUNNER_TEMP\winsw.exe`" `"--driver-jar=$env:RUNNER_TEMP\postgresql.jar`" `"--driver-class=org.postgresql.Driver`" " +
-              "`"--owner-account=ledger_owner`" `"--app-account=ledger_app`" `"--jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/veridger`" " +
-              "--stdin --non-interactive < `"$env:RUNNER_TEMP\$passwords`""
-            Set-Content -LiteralPath $script -Value $line -Encoding ascii
-            Write-Host "=================== install $version"
-            & cmd.exe /d /c $script 2>&1 | ForEach-Object { "$_" -replace '(shown only now.*?: ).*', '$1(hidden)' }
-            Write-Host "=================== install $version exit $LASTEXITCODE"
-          }
-          function Show-State($title) {
-            Write-Host "=================== $title"
-            foreach ($service in 'veridger', 'veridger-admin') { sc.exe query $service | Select-String 'SERVICE_NAME|STATE' }
-            foreach ($port in 8765, 8865) {
-              $up = 'no answer'
-              for ($i = 0; $i -lt 20; $i++) {
-                try { $up = (Invoke-WebRequest "http://127.0.0.1:$port/healthz" -TimeoutSec 3).Content; break } catch { Start-Sleep -Seconds 3 }
-              }
-              Write-Host "healthz ${port}: $up"
-            }
-            icacls.exe $home_
-            foreach ($log in Get-ChildItem "$home_\logs\*.out.log" -ErrorAction SilentlyContinue) {
-              Write-Host "---- $($log.Name)"
-              Get-Content $log | Select-String 'Application run failed|AccessDeniedException|Caused by|Started Ledger|PrivateFiles|PathGuards|AttachmentStartCheck' | Select-Object -Last 14
-            }
-          }
-          Install-Release '${{ matrix.version }}' 'stdin.pw'
-          Show-State 'as installed by ${{ matrix.version }}'
-          icacls.exe $home_ /grant '*S-1-5-19:(RX)'
-          Remove-Item "$home_\logs\*.log" -Force -ErrorAction SilentlyContinue
-          foreach ($service in 'veridger', 'veridger-admin') { sc.exe stop $service | Out-Null }
-          Start-Sleep -Seconds 10
-          Remove-Item "$home_\logs\*.log" -Force -ErrorAction SilentlyContinue
-          foreach ($service in 'veridger', 'veridger-admin') { sc.exe start $service | Out-Null }
-          Show-State 'after icacls /grant *S-1-5-19:(RX) on the home'
-          Remove-Item "$home_\logs\*.log" -Force -ErrorAction SilentlyContinue
-          Install-Release '${{ matrix.next }}' 'stdin-owner.pw'
-          Show-State 'after the installer of ${{ matrix.next }} ran again'
-          exit 0
+          $env:VERIDGER_WINSW = Join-Path $env:RUNNER_TEMP 'winsw.exe'
+          $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
+          $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
+          .\gradlew.bat --no-daemon :ledger-system-test:systemTest --tests '*WindowsInstallSystemTest' "-Pledger.test.jdbc-password-file=$ownerPwFile" "-Pledger.test.app-password-file=$appPwFile"
+          exit $LASTEXITCODE

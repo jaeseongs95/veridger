@@ -36,6 +36,7 @@ import veridger_pytest as vp
 import veridger_sdk
 
 DEFAULT_TOOL = "veridger-pytest-discover"
+MAX_FILE_BYTES = 2 * 1024 * 1024
 _UNITTEST_BASES = frozenset({"TestCase", "IsolatedAsyncioTestCase"})
 _CASE = "veridger_case"
 _KIND = "veridger_kind"
@@ -94,25 +95,6 @@ def _marker_name(callee: str) -> str | None:
     if len(parts) >= 2 and parts[-2] == "mark":
         return parts[-1]
     return None
-
-
-# a value that the source writes out, which is an object of its own and so neither pytest nor its mark
-_OWN_VALUES = (ast.Constant, ast.JoinedStr, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp,
-               ast.GeneratorExp, ast.Lambda)
-
-
-def _may_be_pytest(value: ast.expr) -> bool:
-    """Whether a value that a name is given can be pytest or its mark. Only what the source shows to be an object of its own
-    cannot; what only a run can tell, such as a subscript or an unknown call, can."""
-    while isinstance(value, ast.NamedExpr):
-        value = value.value
-    if isinstance(value, ast.IfExp):
-        return _may_be_pytest(value.body) or _may_be_pytest(value.orelse)
-    if isinstance(value, ast.BoolOp):
-        return any(_may_be_pytest(part) for part in value.values)
-    if isinstance(value, ast.Call):
-        return _last_name(value.func) != "SimpleNamespace"
-    return not isinstance(value, _OWN_VALUES)
 
 
 def is_mark(node: ast.expr) -> bool:
@@ -308,8 +290,6 @@ class _Scope:
         self.names = names
         self.bindings = bindings
         self.declared = declared
-        # the names that were last given a value that is shown not to be pytest
-        self.foreign: set[str] = set()
         # a class with a base, a keyword or a decorator, whose methods may be called without being named
         self.hooked = hooked
 
@@ -324,8 +304,6 @@ class _NameRun:
         self.tree = tree
         self.aliases: dict[ast.AST, ast.expr] = {}
         self.cases: set[ast.AST] = set()
-        # the places where a name is one that the source shows not to be the one of pytest
-        self.foreign: set[ast.AST] = set()
         self.imported_cases = {alias for node in ast.walk(tree)
                                if isinstance(node, ast.ImportFrom) and node.module == "unittest" and not node.level
                                for alias in node.names if alias.name == "case"}
@@ -349,11 +327,10 @@ class _NameRun:
     def _value(self, scope: _Scope, name: str) -> ast.expr | None:
         return (scope.names if name in scope.names else self.module.names).get(name)
 
-    def _bind(self, scope: _Scope, name: str, mark: ast.expr | None, *, foreign: bool = False) -> None:
+    def _bind(self, scope: _Scope, name: str, mark: ast.expr | None) -> None:
         holder = self.module if name in scope.declared else scope
         # the value of pytestmark is read by PytestmarkReader and is no name of one mark
         holder.names[name] = None if name == "pytestmark" else mark
-        (holder.foreign.add if foreign else holder.foreign.discard)(name)
 
     def _spoil(self, scope: _Scope, stmt: ast.AST) -> None:
         """Every name that ``stmt`` binds or deletes in its scope stands for no mark from here on."""
@@ -414,7 +391,7 @@ class _NameRun:
 
     def _assign_one(self, scope: _Scope, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Name):
-            self._bind(scope, target.id, self._mark_of(scope, value), foreign=not _may_be_pytest(value))
+            self._bind(scope, target.id, self._mark_of(scope, value))
             return
         pairs = self._unpacked(target, value)
         if pairs is None:
@@ -425,7 +402,7 @@ class _NameRun:
         marks = [self._mark_of(scope, source) for _, source in pairs]
         for (element, source), mark in zip(pairs, marks):
             if isinstance(element, ast.Name):
-                self._bind(scope, element.id, mark, foreign=not _may_be_pytest(source))
+                self._bind(scope, element.id, mark)
             else:
                 self._assign_one(scope, element, source)
 
@@ -457,8 +434,7 @@ class _NameRun:
             declared = {name for node in nodes if isinstance(node, ast.Global) for name in node.names}
             for name in declared.intersection(_bound_name(node) for node in nodes):
                 self.module.names[name] = None
-                self.module.foreign.discard(name)
-        self._bind(scope, func.name, None, foreign=True)
+        self._bind(scope, func.name, None)
 
     def _may_run(self, scope: _Scope, func: TestFunction) -> bool:
         """Whether something may call a function while the module is loaded: its name is read, or it is called without that."""
@@ -475,12 +451,12 @@ class _NameRun:
         # a class inside does not see the names of this one: it has a scope of its own over the module
         for stmt in cls.body:
             self._execute(body, stmt)
-        self._bind(scope, cls.name, None, foreign=True)
+        self._bind(scope, cls.name, None)
 
     def _evaluate(self, scope: _Scope, node: ast.AST) -> None:
         if isinstance(node, ast.NamedExpr):
             self._evaluate(scope, node.value)
-            self._bind(scope, node.target.id, self._mark_of(scope, node.value), foreign=not _may_be_pytest(node.value))
+            self._bind(scope, node.target.id, self._mark_of(scope, node.value))
         elif isinstance(node, ast.Lambda):
             self._evaluate(scope, node.args)
         elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
@@ -514,23 +490,20 @@ class _NameRun:
             self.aliases[node] = mark
         elif not self._has_value(scope, node.id):
             self.early.append(node)
-        holder = scope if node.id in scope.names else self.module
-        bound_by = holder.bindings.get(node.id, ())
-        if node.id == "case" and bound_by and all(bound in self.imported_cases for bound in bound_by):
-            self.cases.add(node)
-        if node.id in holder.foreign:
-            self.foreign.add(node)
+        if node.id == "case":
+            bound_by = (scope if node.id in scope.names else self.module).bindings.get(node.id, ())
+            if bound_by and all(bound in self.imported_cases for bound in bound_by):
+                self.cases.add(node)
 
 
-def mark_aliases(tree: ast.Module, rel: str) -> tuple[dict[ast.AST, ast.expr], set[ast.AST], set[ast.AST]]:
-    """The mark that each name stands for where a module or the body of a class reads it, the places where the name ``case``
-    is the module of unittest, and those where a name is shown not to be the one of pytest: the module or the class gave it a value of
-    its own outright, and neither an import nor an alias. A name that the class has given a value above that place is its own; any other one is that of the
+def mark_aliases(tree: ast.Module, rel: str) -> tuple[dict[ast.AST, ast.expr], set[ast.AST]]:
+    """The mark that each name stands for where a module or the body of a class reads it, and the places where the name ``case``
+    is the module of unittest. A name that the class has given a value above that place is its own; any other one is that of the
     module, and never that of a class around it. A mark whose definition reads its own name before that has a value stops the
     discovery, as it stops a run."""
     names = _NameRun(rel, tree)
     names.run()
-    return names.aliases, names.cases, names.foreign
+    return names.aliases, names.cases
 
 
 class MarkReader:
@@ -538,7 +511,7 @@ class MarkReader:
 
     def __init__(self, rel: str, tree: ast.Module):
         self.rel = rel
-        self.aliases, self.unittest_cases, self.foreign = mark_aliases(tree, rel)
+        self.aliases, self.unittest_cases = mark_aliases(tree, rel)
         # the names of the SDK in the calls that were read; any other one would be lost without a word
         self.read_names: set[ast.expr] = set()
 
@@ -604,10 +577,6 @@ class MarkReader:
                 kinds.append(self._kind(call, node))
                 self.read_names.add(callee_node)
             elif (marker := _marker_name(callee)) is not None:
-                # only where the root itself is pytest or mark: in ``module.pytest.mark.x`` it is a module that holds pytest
-                if len(callee.split(".")) <= 3 and _root_name(callee_node) in self.foreign:
-                    raise DiscoveryError(f"{self.rel}:{node.lineno}: {callee} reads a name that is not the one of pytest, "
-                                         "so the source does not tell what it does")
                 skipped = skipped or _marker_skips(marker, call)
             else:
                 unittest_skipped = unittest_skipped or _unittest_skips(
@@ -990,7 +959,7 @@ def checked_root(raw: str) -> Path:
 
 def _read_plain_file(path: Path, rel: str) -> bytes:
     try:
-        return vp.read_plain_file(path)
+        return vp.read_plain_file(path, MAX_FILE_BYTES)
     except FileNotFoundError as missing:
         raise DiscoveryError(f"{rel}: the file does not exist") from missing
     except OSError as refused:

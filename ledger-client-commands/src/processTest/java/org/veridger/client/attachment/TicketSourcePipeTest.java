@@ -19,7 +19,6 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
-import org.veridger.testing.ChildProcesses;
 
 /** The file of a ticket on a file system with named pipes, which only a program of the host can make. */
 @VeridgerKind("CLI")
@@ -37,11 +36,9 @@ class TicketSourcePipeTest {
     @DisplayName("a named pipe is refused as no regular file at once, and is not waited for; a link to a file with a ticket is read")
     void aPipeIsRefusedInsteadOfWaitedFor() throws Exception {
         Path pipe = folder.resolve("ticket.pipe");
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process made = children.start(new ProcessBuilder("mkfifo", pipe.toString()).inheritIO());
-            assertThat(made.waitFor(60, TimeUnit.SECONDS)).isTrue();
-            assertThat(made.exitValue()).isZero();
-        }
+        Process made = new ProcessBuilder("mkfifo", pipe.toString()).inheritIO().start();
+        assertThat(made.waitFor(60, TimeUnit.SECONDS)).isTrue();
+        assertThat(made.exitValue()).isZero();
         Path link = Files.createSymbolicLink(folder.resolve("ticket.link"), Files.writeString(folder.resolve("ticket.txt"), "a.b\n"));
 
         assertTimeoutPreemptively(HANG, () -> assertThatThrownBy(() -> TicketSource.read(Calls.silent(), pipe.toString()))

@@ -23,7 +23,7 @@ OAuth is off in every installation until you turn it on. Every setting named her
 
 ## 1. Turn on OAuth on the MCP server
 
-1. Prepare the folder of the signing key. Only the account of the MCP server uses it; keep it outside the attachment directory and outside
+1. Prepare the folder of the signing key. Only the service account uses it; keep it outside the attachment directory and outside
    the secret directory.
    - On Linux, the MCP service may write only the paths of its `ReadWritePaths`, so create the folder and add it there with a
      drop-in file, which an installer run leaves in place:
@@ -35,7 +35,7 @@ OAuth is off in every installation until you turn it on. Every setting named her
      sudo systemctl daemon-reload
      ```
 
-   - On Windows, choose a folder that the account of the MCP server (`NT SERVICE\<name>` with virtual accounts) can write, for example below the data folder of the installation.
+   - On Windows, choose a folder that the service account can write, for example below the data folder of the installation.
 2. Add these settings to `local.yaml` in the settings folder of the installation (`/etc/veridger` on Linux,
    `C:\ProgramData\veridger\etc` on Windows):
 

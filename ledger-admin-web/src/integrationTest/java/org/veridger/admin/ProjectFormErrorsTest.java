@@ -13,12 +13,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.util.MultiValueMap;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -30,6 +24,12 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -60,15 +60,13 @@ class ProjectFormErrorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7839")
     @Test
-    @DisplayName("a code that is not in the format is marked on the code input with a sentence of the rule, in English, and the value is "
-            + "kept as typed")
+    @DisplayName("a code that is not in the format is marked on the code input with a sentence of the rule, in English, and the value is kept as typed")
     void codeFormatMarksTheCodeInput() throws Exception {
         Page page = submitInvalid(Form.of("id", "SONAR-KOR", "code", "sonarqube-ko-translator", "title", "A title",
                 "displayName", "Translator"), "en");
 
         assertThat(page.fieldErrors()).containsExactly(Map.entry("code",
-                "The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 "
-                        + "characters in all. Example: PG_LEDGER."));
+                "The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 characters in all. Example: PG_LEDGER."));
         assertThat(page.refusal()).contains("Some entries need a change. Check the marked fields below.");
         assertThat(page.text("/projectForm/code")).isEqualTo("sonarqube-ko-translator");
         assertThat(page.text("/projectForm/id")).isEqualTo("SONAR-KOR");
@@ -176,8 +174,7 @@ class ProjectFormErrorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7848")
     @Test
-    @DisplayName("a project is turned inactive and active again with /projects/active and /projects/edit, and the list says which state "
-            + "it is in")
+    @DisplayName("a project is turned inactive and active again with /projects/active and /projects/edit, and the list says which state it is in")
     void projectsPageTogglesActiveState() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
@@ -207,8 +204,7 @@ class ProjectFormErrorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7849")
     @Test
-    @DisplayName("Inactive projects are excluded from console filter, version, and grant-add dropdowns while kept for direct URLs, "
-            + "revocation, and /projects")
+    @DisplayName("Inactive projects are excluded from console filter, version, and grant-add dropdowns while kept for direct URLs, revocation, and /projects")
     void inactiveProjectsExcludedFromFilterAndGrantAddDropdowns() throws Exception {
         Seeded activeSeed = seeds.project();
         Seeded otherActiveSeed = seeds.project();
@@ -266,7 +262,9 @@ class ProjectFormErrorsTest {
         assertThat(browser.page("/?project=" + inactiveSeed.project()).text("/overview/project"))
                 .isEqualTo(inactiveSeed.project());
 
-        browser.perform(browser.get("/issues?project=no-such-project")).andExpect(status().isNotFound());
+        Page unknown = browser.page("/issues?project=no-such-project");
+        assertThat(unknown.text("/choice/selected")).isEqualTo("no-such-project");
+        assertThat(unknown.flag("/choice/selectedInactive")).isFalse();
 
         // 3. Grants page excludes inactive from the projects to grant and the session's available projects;
         // the project filter and the permissions of a session keep them

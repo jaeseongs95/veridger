@@ -14,7 +14,6 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -162,14 +161,14 @@ enum MavenWrapper {
                 .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
         prepare(builder.environment());
         ChildEnvironment.putAll(builder.environment(), settings);
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process process = children.start(builder);
-            if (!process.waitFor(RUN_MINUTES, TimeUnit.MINUTES)) {
-                throw new AssertionError("the wrapper did not end in " + RUN_MINUTES + " minutes:\n"
-                        + Files.readString(console, outputCharset()));
-            }
-            return new Run(process.exitValue(), Files.readString(console, outputCharset()));
+        Process process = builder.start();
+        if (!process.waitFor(RUN_MINUTES, TimeUnit.MINUTES)) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.destroyForcibly().waitFor();
+            throw new AssertionError("the wrapper did not end in " + RUN_MINUTES + " minutes:\n"
+                    + Files.readString(console, outputCharset()));
         }
+        return new Run(process.exitValue(), Files.readString(console, outputCharset()));
     }
 
     private static Path script(String name) {

@@ -154,15 +154,10 @@ public final class ErrorSubjects {
     }
 
     private static Object[] phrases(String scope, List<String> args) {
-        return args.stream().map(argument -> phrase(scope, argument)).toArray();
-    }
-
-    /** The argument as the phrase it is, with the values in it read the same way; a list of reasons nests them. */
-    private static Object phrase(String scope, String argument) {
-        return ErrorPhrase.match(scope, argument)
+        return args.stream().map(argument -> ErrorPhrase.match(scope, argument)
                 .<Object>map(phrase -> new DefaultMessageSourceResolvable(new String[] {phrase.messageKey()},
-                        phrases(scope, phrase.arguments()), argument))
-                .orElse(argument);
+                        phrase.arguments().toArray(), argument))
+                .orElse(argument)).toArray();
     }
 
     /** The subject that {@code name} is, or the name as it is when no subject has it. */

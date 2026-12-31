@@ -33,7 +33,7 @@ class ClosedSetsTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2246")
     void dom020_enumsCoverAllUniversalLedgerStates() {
-        assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "ACTIVE", "RESOLVED", "VERIFIED",
+        assertThat(names(IssueStatus.class)).containsExactlyInAnyOrder("OPEN", "RESOLVED", "VERIFIED",
                 "NOT_AN_ISSUE", "DISPUTED", "MERGED");
         assertThat(names(SpecStatus.class)).containsExactlyInAnyOrder("DRAFT", "PLANNED", "ACTIVE", "BLOCKED",
                 "COMPLETED", "VERIFIED", "CANCELLED");
@@ -123,8 +123,7 @@ class ClosedSetsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7769")
     @Test
-    @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or "
-            + "format "
+    @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or format "
             + "character makes an unknown value")
     void closedSetsFollowTheVisibleTextPolicy() {
         String filler = Character.toString(0x3164);

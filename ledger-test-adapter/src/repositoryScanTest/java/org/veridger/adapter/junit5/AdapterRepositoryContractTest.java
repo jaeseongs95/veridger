@@ -33,7 +33,6 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.ChildProcesses;
 import org.w3c.dom.Document;
 
 /**
@@ -486,12 +485,10 @@ class AdapterRepositoryContractTest {
 
     /** Runs the suite to its end: how long it takes is a matter of the machine and says nothing about the adapters. */
     private static ProcessResult runToEnd(ProcessBuilder pb) throws IOException, InterruptedException {
-        try (ChildProcesses children = new ChildProcesses()) {
-            Process proc = children.start(pb);
-            proc.getOutputStream().close();
-            String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            return new ProcessResult(proc.waitFor(), output);
-        }
+        Process proc = pb.start();
+        proc.getOutputStream().close();
+        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new ProcessResult(proc.waitFor(), output);
     }
 
     private static boolean isOutsideSkippedDirs(Path base, Path file) {

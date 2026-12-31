@@ -31,13 +31,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -52,13 +50,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
-import org.springframework.util.backoff.BackOff;
-import org.springframework.util.backoff.BackOffExecution;
-import org.veridger.commandline.CommandLines;
-import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
-import org.veridger.files.AclAccess;
-import org.veridger.files.WindowsServiceAccount;
-import org.veridger.files.InstalledServices;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -77,10 +68,7 @@ import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceFileText;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerCommand;
-import org.veridger.servertool.deploy.ServiceAccess;
-import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
-import org.veridger.servertool.deploy.HealthPolling;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
@@ -92,10 +80,6 @@ import org.w3c.dom.Document;
 @VeridgerKind("UNIT")
 @ResourceLock("the log of org.veridger.servertool.install.SystemInstallPlatform")
 class InstallPlatformAndMetadataTest {
-
-    /** For a run that changes no account: nothing is given to another one. */
-    private static final ServiceAccess NO_ACCESS = (_, _, _) -> () -> {
-    };
 
     @TempDir
     Path tempDir;
@@ -141,7 +125,7 @@ class InstallPlatformAndMetadataTest {
 
         SystemInstallPlatform platform = new SystemInstallPlatform(
                 InstallPlatform.Kind.WINDOWS, _ -> new CommandResult(0, "", "", false),
-                tempDir.resolve("sys32"), List.of(), NO_ACCESS);
+                tempDir.resolve("sys32"), List.of());
         platform.writeUpdaterMetadata(plan, "17.0.2");
         platform.writeSchemaUpdatesMarker(plan);
 
@@ -191,7 +175,7 @@ class InstallPlatformAndMetadataTest {
                     }
                     return new CommandResult(0, "", "", false);
                 },
-                sys32, List.of(), NO_ACCESS);
+                sys32, List.of());
 
         platform.installUpdater(plan, updater);
 
@@ -341,8 +325,7 @@ class InstallPlatformAndMetadataTest {
         InstallPlan plan = windowsPlan();
         String wrapper = createFile(plan.lib().resolve("acme.exe"), "wrapper").toString();
         String sc = tempDir.resolve("sys32").resolve("sc.exe").toString();
-        // the account of the settings in place: they name none here, which is the account of an installation before virtual ones
-        List<String> config = List.of(sc, "config", "acme", "obj=", DeployLayout.WINDOWS_SERVICE_ACCOUNT);
+        List<String> config = List.of(sc, "config", "acme", "obj=", plan.serviceAccount());
         List<List<String>> calls = new ArrayList<>();
         windowsPlatform(spec -> {
             calls.add(spec.arguments());
@@ -436,7 +419,7 @@ class InstallPlatformAndMetadataTest {
                     capturedXmlBytes.add(Files.readAllBytes(xmlPath));
                     return new CommandResult(5, "", "access denied", false);
                 },
-                sys32, List.of(), NO_ACCESS);
+                sys32, List.of());
 
         assertThatThrownBy(() -> platform.installUpdater(plan, updater))
                 .isInstanceOf(IOException.class)
@@ -474,7 +457,7 @@ class InstallPlatformAndMetadataTest {
                 spec -> spec.arguments().contains("acme")
                         ? new CommandResult(0, "SERVICE_NAME: acme\n        STATE              : 4  RUNNING\n", "", false)
                         : new CommandResult(0, "SERVICE_NAME: acme-admin\n        STATE              : 1  STOPPED\n", "", false),
-                sys32, List.of(), NO_ACCESS);
+                sys32, List.of());
 
         Set<String> running = winPlatform.queryRunningServices(winPlan);
         assertThat(running).containsExactly("acme");
@@ -488,7 +471,7 @@ class InstallPlatformAndMetadataTest {
                 "jdbc:postgresql://127.0.0.1:5432/acme", null, 9123, 9223, null, null,
                 null, "jaeseongs95/veridger", null, null, null, root, false, true));
         SystemInstallPlatform linuxPlatform = new SystemInstallPlatform(
-                InstallPlatform.Kind.LINUX, _ -> new CommandResult(0, "", "", false), null, List.of(), NO_ACCESS);
+                InstallPlatform.Kind.LINUX, _ -> new CommandResult(0, "", "", false), null, List.of());
         assertThat(linuxPlatform.mcpCheckHint(linuxPlan))
                 .contains("runuser -u acme -- /opt/jdk-25/bin/java", " -Duser.home=/var/lib/acme -jar ")
                 .contains("--ledger.secrets.instance=acme mcp-check --url=http://127.0.0.1:9123/mcp");
@@ -604,11 +587,11 @@ class InstallPlatformAndMetadataTest {
         Path windows = Files.createDirectory(tempDir.resolve("Win dows"));
         Path sc = createFile(windows.resolve("System32").resolve("sc.exe"), "sc");
         MockEnvironment environment = new MockEnvironment().withProperty("SystemRoot", windows.toString());
-        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.WINDOWS, _ -> ok(""), environment, NO_ACCESS)
+        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.WINDOWS, _ -> ok(""), environment)
                 .requireWindowsTool("sc.exe")).isEqualTo(sc);
 
         MockEnvironment missing = new MockEnvironment();
-        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.LINUX, _ -> ok(""), missing, NO_ACCESS).requiresServiceUser())
+        assertThat(SystemInstallPlatform.ofHost(InstallPlatform.Kind.LINUX, _ -> ok(""), missing).requiresServiceUser())
                 .isTrue();
         for (String refused : List.of("", " ", "Windows", "..\\Windows")) {
             assertSystemRootRefused(new MockEnvironment().withProperty("SystemRoot", refused));
@@ -617,7 +600,7 @@ class InstallPlatformAndMetadataTest {
     }
 
     private static void assertSystemRootRefused(MockEnvironment environment) {
-        assertThatThrownBy(() -> SystemInstallPlatform.ofHost(InstallPlatform.Kind.WINDOWS, _ -> ok(""), environment, NO_ACCESS))
+        assertThatThrownBy(() -> SystemInstallPlatform.ofHost(InstallPlatform.Kind.WINDOWS, _ -> ok(""), environment))
                 .isInstanceOfSatisfying(FailureException.class,
                         refused -> assertThat(refused.arguments().getFirst()).contains("SystemRoot"));
     }
@@ -765,198 +748,18 @@ class InstallPlatformAndMetadataTest {
                 second -> assertThat(second).contains("systemctl daemon-reload timed out"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8732")
-    @Test
-    @DisplayName("a first Windows installation registers both services without starting them under their virtual accounts, and "
-            + "taking that back removes them")
-    void virtualAccountsAreRegisteredBeforeTheFilesAreGiven() throws IOException, InterruptedException {
-        InstallPlan plan = windowsPlan();
-        List<String> calls = new ArrayList<>();
-        Set<String> registered = new HashSet<>();
-        SystemInstallPlatform platform = windowsPlatform(serviceManager(calls, registered));
-
-        AttachmentKeyRelocation.Reversal accounts = platform.ensureServiceUser(plan);
-
-        assertThat(calls).filteredOn(call -> call.startsWith("create")).satisfiesExactly(
-                mcp -> assertThat(mcp).startsWith("create acme ").endsWith("start= demand obj= NT SERVICE\\acme"),
-                admin -> assertThat(admin).startsWith("create acme-admin ").endsWith("obj= NT SERVICE\\acme-admin"));
-        accounts.run();
-        assertThat(registered).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8733")
-    @Test
-    @DisplayName("the change of an installation to virtual accounts gives the files to them, and taking it back returns the "
-            + "registered services to LocalService")
-    void aChangeOfAccountsIsTakenBack() throws IOException, InterruptedException {
-        Path root = Files.createDirectories(tempDir.resolve("root"));
-        InstallPlan first = windowsPlan(root);
-        Files.createDirectories(first.etc());
-        Files.writeString(first.etc().resolve("application.yaml"),
-                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
-        InstallPlan plan = InstallOptions.buildPlan(windowsOptions(root, "virtual"));
-        List<String> calls = new ArrayList<>();
-        Set<String> registered = new HashSet<>(List.of("acme", "acme-admin"));
-        List<InstalledServices> former = new ArrayList<>();
-        SystemInstallPlatform platform = windowsPlatform(serviceManager(calls, registered), (_, _, accounts) -> {
-            former.add(accounts);
-            return () -> calls.add("access back");
-        });
-
-        platform.ensureServiceUser(plan).run();
-
-        assertThat(former).extracting(InstalledServices::account).containsExactly(WindowsServiceAccount.LOCAL_SERVICE);
-        assertThat(calls).filteredOn(call -> !call.startsWith("query")).containsExactly("access back",
-                "config acme obj= NT AUTHORITY\\LocalService", "config acme-admin obj= NT AUTHORITY\\LocalService");
-        assertThat(registered).containsExactlyInAnyOrder("acme", "acme-admin");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWY04")
-    @Test
-    @DisplayName("when taking the change of accounts back fails, the failure names the path that stayed as it was")
-    void aFailedReversalNamesThePath() throws IOException, InterruptedException {
-        Path root = Files.createDirectories(tempDir.resolve("root"));
-        InstallPlan first = windowsPlan(root);
-        Files.createDirectories(first.etc());
-        Files.writeString(first.etc().resolve("application.yaml"),
-                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
-        InstallPlan plan = InstallOptions.buildPlan(windowsOptions(root, "virtual"));
-        SystemInstallPlatform platform = windowsPlatform(serviceManager(new ArrayList<>(), new HashSet<>()),
-                (_, _, _) -> () -> {
-                    throw new IOException("not put back: C:/keys");
-                });
-        AttachmentKeyRelocation.Reversal reversal = platform.ensureServiceUser(plan);
-
-        assertThatThrownBy(reversal::run).isInstanceOf(IOException.class).hasMessageContaining("not put back: C:/keys");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8734")
-    @Test
-    @DisplayName("without --service-account a new Windows installation gets virtual accounts and an installed one keeps its own")
-    void theAccountWithoutTheOptionIsThatOfTheInstallation() throws IOException {
-        Path root = Files.createDirectories(tempDir.resolve("root"));
-        InstallPlan first = windowsPlan(root);
-        assertThat(first.serviceAccount()).isEqualTo("virtual");
-        assertThat(first.renderArguments()).contains("--service-account=virtual");
-        Files.createDirectories(first.etc());
-        Files.writeString(first.etc().resolve("application.yaml"),
-                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
-
-        assertThat(windowsPlan(root).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8735")
-    @Test
-    @DisplayName("a second service that cannot be registered leaves the first one unregistered again")
-    void aRegistrationThatFailsIsTakenBack() throws IOException {
-        InstallPlan plan = windowsPlan();
-        Set<String> registered = new HashSet<>();
-        HostCommands manager = serviceManager(new ArrayList<>(), registered);
-        SystemInstallPlatform platform = windowsPlatform(spec -> spec.arguments().contains("create")
-                && spec.arguments().contains("acme-admin") ? new CommandResult(5, "", "denied", false) : manager.run(spec));
-
-        assertThatThrownBy(() -> platform.ensureServiceUser(plan)).isInstanceOf(IOException.class)
-                .hasMessageContaining("acme-admin");
-        assertThat(registered).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8768")
-    @Test
-    @DisplayName("an interrupt while the services are registered leaves none that this run registered, and is passed on")
-    void anInterruptedRegistrationIsTakenBack() throws IOException {
-        InstallPlan plan = windowsPlan();
-        Set<String> registered = new HashSet<>();
-        HostCommands manager = serviceManager(new ArrayList<>(), registered);
-        SystemInstallPlatform platform = windowsPlatform(spec -> {
-            CommandResult result = manager.run(spec);
-            // the interrupt arrives after the service was registered, before its tool is seen to end
-            if (spec.arguments().contains("create") && spec.arguments().contains("acme-admin")) {
-                throw new InterruptedException("stopped");
-            }
-            return result;
-        });
-
-        assertThatThrownBy(() -> platform.ensureServiceUser(plan)).isInstanceOf(InterruptedException.class);
-        assertThat(registered).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8769")
-    @Test
-    @RequiresNonPosixFileSystem
-    @DisplayName("a change to virtual accounts that stopped before the settings said so is finished by a run without the option")
-    void anUnfinishedChangeOfAccountsIsFinished() throws IOException {
-        Path root = Files.createDirectories(tempDir.resolve("root"));
-        // the virtual account of a service that every Windows has stands for the one of the MCP server
-        InstallOptions options = windowsOptions(root, null, "trustedinstaller");
-        Path home = root.resolve("C/ProgramData/trustedinstaller");
-        Path etc = Files.createDirectories(home.resolve("etc"));
-        Path lib = Files.createDirectories(home.resolve("lib"));
-        Files.writeString(etc.resolve("application.yaml"),
-                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
-        assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
-        List<AclEntry> acl = new ArrayList<>(AclAccess.read(lib));
-        acl.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPermissions(AclEntryPermission.READ_DATA)
-                .setPrincipal(lib.getFileSystem().getUserPrincipalLookupService()
-                        .lookupPrincipalByName("NT SERVICE\\TrustedInstaller"))
-                .build());
-        AclAccess.set(lib, acl);
-
-        assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("virtual");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8771")
-    @Test
-    @DisplayName("an installation whose settings lost the line that says the installer wrote them keeps its account")
-    void settingsWithoutTheMarkOfTheInstallerKeepTheAccount() throws IOException {
-        Path root = Files.createDirectories(tempDir.resolve("root"));
-        Path etc = Files.createDirectories(windowsPlan(root).etc());
-        Files.writeString(etc.resolve("application.yaml"), "ledger:\n  jdbc:\n    pool-size: 4\n");
-
-        assertThat(windowsPlan(root).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
-    }
-
-    /** A service manager that knows the services of {@code registered}; every change of it is recorded. */
-    private static HostCommands serviceManager(List<String> calls, Set<String> registered) {
-        return spec -> {
-            List<String> arguments = spec.arguments().subList(1, spec.arguments().size());
-            calls.add(String.join(" ", arguments));
-            String service = arguments.get(1);
-            return switch (arguments.getFirst()) {
-                case "query" -> registered.contains(service) ? ok("        STATE              : 1  STOPPED")
-                        : new CommandResult(1060, "", "", false);
-                case "create" -> {
-                    registered.add(service);
-                    yield ok("");
-                }
-                case "delete" -> {
-                    registered.remove(service);
-                    yield ok("");
-                }
-                default -> ok("");
-            };
-        };
-    }
-
     private InstallPlan windowsPlan() throws IOException {
         return windowsPlan(Files.createDirectories(tempDir.resolve("root")));
     }
 
     private InstallPlan windowsPlan(Path root) throws IOException {
-        return InstallOptions.buildPlan(windowsOptions(root, null));
-    }
-
-    private InstallOptions windowsOptions(Path root, @Nullable String serviceAccount) throws IOException {
-        return windowsOptions(root, serviceAccount, "acme");
-    }
-
-    private InstallOptions windowsOptions(Path root, @Nullable String serviceAccount, String name) throws IOException {
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
-        return new InstallOptions(
-                name, InstallPlatform.Kind.WINDOWS, "C:/ProgramData/" + name,
+        return InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
                 "C:/Java/bin/java.exe", Files.createDirectories(tempDir.resolve("jars")), winsw,
                 createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
                 "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
-                9123, 9223, null, null, null, "jaeseongs95/veridger", serviceAccount, null, null, root, false, true);
+                9123, 9223, null, null, null, "jaeseongs95/veridger", null, null, null, root, false, true));
     }
 
     private InstallPlan linuxPlan() throws IOException {
@@ -970,20 +773,16 @@ class InstallPlatformAndMetadataTest {
     }
 
     private SystemInstallPlatform windowsPlatform(HostCommands commands) throws IOException {
-        return windowsPlatform(commands, NO_ACCESS);
-    }
-
-    private SystemInstallPlatform windowsPlatform(HostCommands commands, ServiceAccess access) throws IOException {
         Path system = Files.createDirectories(tempDir.resolve("sys32"));
         createFile(system.resolve("sc.exe"), "sc");
-        return new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, system, List.of(), access);
+        return new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, system, List.of());
     }
 
     private SystemInstallPlatform linuxPlatform(HostCommands commands) throws IOException {
         Path bin = Files.createDirectories(tempDir.resolve("bin"));
         Path systemctl = createFile(bin.resolve("systemctl"), "systemctl");
         FileModes.apply(systemctl, "rwxr-xr-x");
-        return new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(bin), NO_ACCESS);
+        return new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(bin));
     }
 
     private static boolean isFor(CommandSpec spec, String service) {
@@ -1043,10 +842,9 @@ class InstallPlatformAndMetadataTest {
         };
         SecretInput fakeSecret = _ -> "top-secret-pw".toCharArray();
         SystemInstallPlatform platform = new SystemInstallPlatform(
-                InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of(), NO_ACCESS);
+                InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of());
         SystemInstallStepRunner runner = new SystemInstallStepRunner(
                 commands, platform, _ -> fakeSecret, () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
-                NO_WAITS,
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ofSeconds(5));
 
@@ -1072,36 +870,6 @@ class InstallPlatformAndMetadataTest {
             assertThat(spec.stdinFile()).isNull();
             assertThat(spec.arguments()).doesNotContain("--stdin");
         });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8767")
-    @Test
-    @DisplayName("the installer tells the commands that write the settings that a change of the accounts is its own")
-    void theInstallerNamesItsOwnChangeOfTheAccounts() throws IOException, InterruptedException {
-        InstallPlan plan = windowsPlan();
-        List<CommandSpec> specs = new ArrayList<>();
-        HostCommands commands = spec -> {
-            specs.add(spec);
-            return ok("");
-        };
-        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
-
-        runner.renderDeployCheck(plan);
-        runner.prepareHost(plan);
-
-        assertThat(specs).hasSize(2).allSatisfy(spec ->
-                assertThat(spec.arguments()).contains("--ledger.install.change-service-account=true"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8786")
-    @Test
-    @DisplayName("the warnings of prepare-host are what the step returns, not what it prints")
-    void theStepReturnsTheWarningsOfPrepareHost() throws IOException, InterruptedException {
-        InstallPlan plan = windowsPlan();
-        HostCommands commands = _ -> new CommandResult(0, "Wrote a file", "left a folder", false);
-        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
-
-        assertThat(runner.prepareHost(plan)).isEqualTo("left a folder");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8141")
@@ -1143,9 +911,8 @@ class InstallPlatformAndMetadataTest {
             return new CommandResult(0, "", "", false);
         };
         return new SystemInstallStepRunner(commands,
-                new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of(), NO_ACCESS),
+                new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of()),
                 _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
-                NO_WAITS,
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
@@ -1192,9 +959,8 @@ class InstallPlatformAndMetadataTest {
             return new CommandResult(0, "", "", false);
         };
         return new SystemInstallStepRunner(commands,
-                new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(tools), NO_ACCESS),
+                new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(tools)),
                 _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
-                NO_WAITS,
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
@@ -1214,7 +980,7 @@ class InstallPlatformAndMetadataTest {
 
         SystemInstallPlatform platform = new SystemInstallPlatform(
                 InstallPlatform.Kind.WINDOWS, _ -> new CommandResult(0, "", "", false),
-                tempDir.resolve("sys32"), List.of(), NO_ACCESS);
+                tempDir.resolve("sys32"), List.of());
         List<Integer> probed = new ArrayList<>();
         AtomicInteger opened = new AtomicInteger();
         AtomicInteger closed = new AtomicInteger();
@@ -1237,7 +1003,6 @@ class InstallPlatformAndMetadataTest {
                         }
                     };
                 },
-                NO_WAITS,
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ofSeconds(10));
         healthy.verifyHealth(plan);
@@ -1250,7 +1015,6 @@ class InstallPlatformAndMetadataTest {
                 platform,
                 _ -> _ -> new char[0],
                 () -> _ -> new HostUpdateHealthProbe.ProbeResult(false, "no answer (ConnectException)"),
-                NO_WAITS,
                 Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC),
                 Duration.ZERO);
         assertThatThrownBy(() -> timedOut.verifyHealth(plan))
@@ -1271,7 +1035,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(ServerCommand.INSTALL.usesDatabase()).isFalse();
         assertThat(command.options()).containsAll(InstallOptions.NAMES);
 
-        assertThatThrownBy(() -> CommandLines.run(command, List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected"), Calls.silent()))
+        assertThatThrownBy(() -> command.run(List.of("unexpected"), new DefaultApplicationArguments("install", "unexpected"), Calls.silent()))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.TOO_MANY_ARGUMENTS);
@@ -1284,9 +1048,9 @@ class InstallPlatformAndMetadataTest {
                 PACKAGED_DEFAULTS,
                 new InstallPrompts(output, () -> new ByteArrayInputStream(new byte[0]), () -> false),
                 kind -> {
-                    SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of(), NO_ACCESS);
+                    SystemInstallPlatform platform = new SystemInstallPlatform(kind, _ -> ok(""), null, List.of());
                     return new InstallWorkflow(platform, stepRunner(_ -> ok(""), platform), output, InstallBackup::capture,
-                            InstallFiles::readManifestVersion, new AttachmentKeyRelocation());
+                            InstallFiles::readManifestVersion);
                 });
     }
 
@@ -1299,7 +1063,6 @@ class InstallPlatformAndMetadataTest {
                 () -> _ -> {
                     throw new AssertionError("the health was checked");
                 },
-                NO_WAITS,
                 Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
@@ -1391,10 +1154,4 @@ class InstallPlatformAndMetadataTest {
             }
         }
     }
-
-    /** The waits of the product, none of them waited. */
-    private static final Function<Duration, BackOff> NO_WAITS = ceiling -> () -> {
-        BackOffExecution product = HealthPolling.waits(ceiling).start();
-        return () -> product.nextBackOff() == BackOffExecution.STOP ? BackOffExecution.STOP : 0;
-    };
 }

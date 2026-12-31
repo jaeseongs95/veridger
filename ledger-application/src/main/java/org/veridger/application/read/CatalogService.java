@@ -15,9 +15,6 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -36,13 +33,14 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** The projects and the common codes, in pages. Both lists are short; the page is cut from the ordered list. */
 @Service
@@ -125,13 +123,11 @@ public class CatalogService {
     /**
      * A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first.
      * {@code version} is what a change of the milestone names as the version it was decided on. {@code openEarlier} counts the
-     * open items of earlier milestones that neither this milestone nor a later one holds. {@code readinessState},
-     * {@code testsUnmet} and {@code uncheckedRecords} are the verdict that the change of its status is decided on.
+     * open items of earlier milestones that neither this milestone nor a later one holds.
      */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
-            long totalTasks, long closedUnverified, long version, long openEarlier, MilestoneReadinessState readinessState,
-            long testsUnmet, long uncheckedRecords) {}
+            long totalTasks, long closedUnverified, long version, long openEarlier) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -174,7 +170,6 @@ public class CatalogService {
     private final ProjectAttrRepository attributes;
     private final WorkRuleReadRepository workRules;
     private final DefaultProjectRepository defaultProject;
-    private final MilestoneVerdicts verdicts;
 
     /** The definitions of the project attributes, in the order of display. */
     public List<ProjectAttrDef> attributeDefinitions() {
@@ -185,14 +180,13 @@ public class CatalogService {
         return milestones.readinessForProjects(projects.stream().map(ProjectView::id).toList(), includeInactive)
                 .entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey,
-                        e -> verdicts.of(e.getKey(), e.getValue()).stream().map(CatalogService::milestoneView).toList()));
-    }
-
-    private static MilestoneView milestoneView(MilestoneVerdicts.Verdict verdict) {
-        MilestoneRepository.Readiness r = verdict.row();
-        return new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(), r.status().name(), r.openIssues(),
-                r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(), r.closedUnverified(),
-                r.version(), r.openEarlier(), verdict.state(), r.testsUnmet(), verdict.unchecked().size());
+                        e -> e.getValue().stream()
+                                .map(r -> new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(),
+                                        r.status().name(),
+                                        r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
+                                        r.openTasks(), r.totalTasks(), r.closedUnverified(), r.version(),
+                                        r.openEarlier()))
+                                .toList()));
     }
 
     public Page<ProjectListing> projectListing(ProjectsQuery q, @Nullable Boolean includeMilestones) {

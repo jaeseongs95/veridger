@@ -48,7 +48,7 @@ class SdkPublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8312")
     @Test
-    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the SDK uploads, apart from the one that holds the signing key, on the commit that it verified, and reads no secret: GitHub Packages takes the token of the run")
+    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the SDK uploads, apart from the one that holds the signing key, on the commit that it verified, and uploads to the mirror with a login of its own")
     void theSignedPackagesOfAPublishedReleaseAreUploaded() {
         // YAML 1.1 reads the key "on" as true
         Map<?, ?> events = map(root().get(Boolean.TRUE));
@@ -56,7 +56,7 @@ class SdkPublishWorkflowTest {
         assertThat(map(events.get("release")).get("types")).isEqualTo(List.of("published"));
         assertThat(map(root().get("permissions"))).isEmpty();
         assertThat(map(root().get("jobs")).keySet().stream().map(String::valueOf))
-                .containsExactly("take", "github-packages");
+                .containsExactly("take", "github-packages", "package-mirror");
 
         Map<?, ?> take = job("take");
         assertThat(take.get("permissions")).isEqualTo(Map.of("contents", "read"));
@@ -69,8 +69,9 @@ class SdkPublishWorkflowTest {
         assertThat(map(take.get("outputs"))).isEqualTo(Map.of("commit", "${{ steps.commit.outputs.commit }}"));
 
         assertThat(job("github-packages").get("permissions")).isEqualTo(Map.of("contents", "read", "packages", "write"));
-        // GitHub Packages has no registry for Python packages: the wheel is an asset of the release alone
-        Map<String, List<String>> packages = Map.of("github-packages", List.of("maven", "npm"));
+        assertThat(job("package-mirror").get("permissions")).isEqualTo(Map.of("contents", "read"));
+        Map<String, List<String>> packages = Map.of("github-packages", List.of("maven", "npm"),
+                "package-mirror", List.of("maven", "npm", "pypi"));
         packages.forEach((name, kinds) -> {
             Map<?, ?> upload = job(name);
             assertThat(upload.get("needs")).as(name).isEqualTo("take");
@@ -90,8 +91,9 @@ class SdkPublishWorkflowTest {
                     .singleElement().asString().matches("actions/setup-node@[0-9a-f]{40}");
         });
 
-        assertThat(SECRET.matcher(WORKFLOW).results()).as("no job has a secret").isEmpty();
-        // the script of a tag is what uploads, and those of earlier releases take the name of the registry first
-        assertThat(commands(job("github-packages"))).contains("publish-test-sdk.sh github \"$PACKAGE\"");
+        // the login that uploads to the mirror is not the one that reads it in every other workflow
+        assertThat(SECRET.matcher(job("package-mirror").toString()).results().map(secret -> secret.group(1)))
+                .containsExactlyInAnyOrder("NEXUS_MIRROR_URL", "NEXUS_PUBLISH_USER", "NEXUS_PUBLISH_PASSWORD");
+        assertThat(SECRET.matcher(WORKFLOW).results().count()).as("no other job has a secret").isEqualTo(3);
     }
 }

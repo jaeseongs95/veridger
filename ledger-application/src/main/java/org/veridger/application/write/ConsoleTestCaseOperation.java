@@ -49,7 +49,6 @@ public class ConsoleTestCaseOperation {
     public static final String REASON_EDIT = "Test case updated by the owner at the admin console";
     public static final String REASON_LINK = "Test case milestone link updated by the owner at the admin console";
     public static final String REASON_SPEC_LINK = "Test case specification link updated by the owner at the admin console";
-    public static final String REASON_MOVE = "Test scope moved by the owner at the admin console";
     public static final String REASON_BULK_LINK = "Bulk test case milestone link performed by the owner at the admin console";
 
     /** Input for creating a test case from {@code /tests/new}. */
@@ -127,18 +126,6 @@ public class ConsoleTestCaseOperation {
         Objects.requireNonNull(owner);
         linkOp.runAsConsole(owner, new LinkCommand(operationKey, "test_case_milestone",
                 VisibleText.token(rawCaseId), VisibleText.token(rawMilestoneId), REASON_LINK, remove));
-    }
-
-    /**
-     * Moves the whole test scope of an issue or a task to another milestone from the owner console, with the same operation as
-     * {@code ledger_batch op=test_link action=move}.
-     */
-    public void moveScope(OwnerIdentity owner, HistoryEntity entity, String id, @Nullable String projectId,
-            @Nullable String milestoneId, @Nullable String reason, String operationKey) {
-        Objects.requireNonNull(owner);
-        testLinks.runAsConsole(owner, new TestLinkCommand(operationKey, ProjectId.of(projectId).value(), entity.token(),
-                VisibleText.token(id), TestLinkAction.MOVE.token(), VisibleText.token(milestoneId), null, null, null, null,
-                null, null, Objects.requireNonNullElse(VisibleText.text("reason", reason, true, true), REASON_MOVE)));
     }
 
     /**

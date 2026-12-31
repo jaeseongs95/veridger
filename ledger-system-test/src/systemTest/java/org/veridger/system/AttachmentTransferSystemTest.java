@@ -43,7 +43,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.purpose.Ledger;
 import org.veridger.system.purpose.Session;
 import org.veridger.system.purpose.SharedInstallation;
-import org.veridger.testing.Waits;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -157,7 +156,7 @@ class AttachmentTransferSystemTest {
 
         try (HttpClient http = HttpClient.newHttpClient()) {
             HttpRequest.Builder bare = HttpRequest.newBuilder(product.mcpAddress().resolve("/attachments/upload-chunk"))
-                    .timeout(Waits.STUCK).PUT(HttpRequest.BodyPublishers.ofByteArray(file));
+                    .timeout(Duration.ofSeconds(10)).PUT(HttpRequest.BodyPublishers.ofByteArray(file));
             assertThat(http.send(bare.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
             assertThat(http.send(TransferHeader.UPLOAD.on(bare.copy(), ticket)
                     .PUT(HttpRequest.BodyPublishers.ofByteArray(file, 0, file.length - 1)).build(),
@@ -186,7 +185,7 @@ class AttachmentTransferSystemTest {
                 + "Content-Type: application/octet-stream\r\n\r\n";
         HttpRequest.Builder request = HttpRequest.newBuilder(product.mcpAddress().resolve("/attachments/upload-chunk"))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .timeout(Waits.STUCK)
+                .timeout(Duration.ofSeconds(10))
                 .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(requestData),
                         HttpRequest.BodyPublishers.ofByteArray(part),
                         HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n")));

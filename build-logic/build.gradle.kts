@@ -114,6 +114,9 @@ tasks.withType<Test>().configureEach {
         showStandardStreams = false
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+    // PackageMirrorTest runs the init script that this one writes
+    inputs.file("../.github/scripts/configure-nexus-gradle-mirror.sh").withPropertyName("mirrorScript")
+        .withPathSensitivity(PathSensitivity.NONE)
 }
 
 gradlePlugin {
