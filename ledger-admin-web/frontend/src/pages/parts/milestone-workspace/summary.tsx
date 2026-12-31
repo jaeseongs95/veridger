@@ -6,12 +6,13 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
-import { Meter } from "@/ui/layout";
 import { Markdown } from "@/ui/markdown";
 import { TextToggle } from "@/ui/more";
 import { TextLink } from "@/ui/text";
 import { coverageHref, workspaceHref } from "../milestones/model";
+import { MilestoneProgress } from "../milestones/progress";
 import { ReleaseChecks } from "./checks";
+import { ProgressTerms } from "./progress-terms";
 import type { WorkspaceProps } from "./types";
 
 /** About as many characters as one line of the device holds. */
@@ -85,16 +86,11 @@ export function Summary() {
           </p>
         )}
         {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
-        {m.total > 0 && (
-          <div className="flex items-center gap-3">
-            <Meter done={m.done} total={m.total} className="min-w-0 flex-1" />
-            <span className="shrink-0 text-xs text-muted tabular-nums">{t("milestones.doneLabel", m.done, m.total)}</span>
-          </div>
-        )}
+        {(m.items > 0 || m.testsTotal > 0) && <MilestoneProgress m={m} excluded={false} className="text-sm" />}
         {m.closedUnverified > 0 && (
           // the kinds are what the number is made of, so they stand in its brackets
           <p className="flex flex-wrap items-center text-xs text-muted">
-            <span>{t("milestones.unverified.short", m.closedUnverified)}</span>
+            <span>{t("milestones.excluded", m.closedUnverified)}</span>
             <span aria-hidden="true">(</span>
             {unverified.map((one, index) => (
               <span key={one.kind} className="flex items-center">
@@ -111,6 +107,7 @@ export function Summary() {
             <span aria-hidden="true">)</span>
           </p>
         )}
+        {(m.items > 0 || m.testsTotal > 0) && <ProgressTerms milestone={m} />}
         {/* a phone puts the button last, so that the bar stays under the number it draws */}
         {phone && <ReleaseChecks />}
       </div>

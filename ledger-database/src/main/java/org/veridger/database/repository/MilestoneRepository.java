@@ -69,7 +69,8 @@ public class MilestoneRepository {
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long sortOrder, long testsUnmet, long testsTotal, long unverifiedIssues, long unverifiedSpecs,
-            long unverifiedTasks, long version, long openEarlier) {
+            long unverifiedTasks, long version, long openEarlier, long reportedIssues, long reportedSpecs,
+            long reportedTasks) {
 
         /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
         public long closedUnverified() {
@@ -127,12 +128,16 @@ public class MilestoneRepository {
                    COALESCE(ik.unverified_issues, 0) AS unverified_issues,
                    COALESCE(ik.unverified_specs, 0) AS unverified_specs,
                    COALESCE(ik.unverified_tasks, 0) AS unverified_tasks,
-                   COALESCE(ik.open_earlier, 0) AS open_earlier
+                   COALESCE(ik.open_earlier, 0) AS open_earlier,
+                   COALESCE(ik.reported_issues, 0) AS reported_issues,
+                   COALESCE(ik.reported_specs, 0) AS reported_specs,
+                   COALESCE(ik.reported_tasks, 0) AS reported_tasks
             FROM milestone m
             LEFT JOIN (
                 SELECT om.project_id, om.id AS milestone_id,
                        c.open_issues, c.total_issues, c.unverified_issues, c.open_specs, c.total_specs, c.unverified_specs,
                        c.open_tasks, c.total_tasks, c.unverified_tasks,
+                       c.reported_issues, c.reported_specs, c.reported_tasks,
                        SUM(c.last_open_n) OVER (PARTITION BY om.project_id ORDER BY om.sort_order
                            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS open_earlier
                 FROM milestone om
@@ -147,6 +152,9 @@ public class MilestoneRepository {
                            COUNT(CASE WHEN r.item_kind = %4$s AND r.open_flag = 1 THEN 1 END) AS open_tasks,
                            COUNT(CASE WHEN r.item_kind = %4$s THEN 1 END) AS total_tasks,
                            COUNT(CASE WHEN r.item_kind = %4$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_tasks,
+                           COUNT(CASE WHEN r.item_kind = %2$s AND r.reported_flag = 1 THEN 1 END) AS reported_issues,
+                           COUNT(CASE WHEN r.item_kind = %3$s AND r.reported_flag = 1 THEN 1 END) AS reported_specs,
+                           COUNT(CASE WHEN r.item_kind = %4$s AND r.reported_flag = 1 THEN 1 END) AS reported_tasks,
                            COUNT(CASE WHEN r.open_flag = 1 AND r.sort_order = r.last_sort_order THEN 1 END) AS last_open_n
                     FROM (
                         SELECT ref.milestone_id, ref.item_kind, h.sort_order,
@@ -154,6 +162,8 @@ public class MilestoneRepository {
                                    THEN 1 ELSE 0 END AS open_flag,
                                CASE WHEN i.status IN (%9$s) OR s.status IN (%10$s) OR t.state IN (%11$s)
                                    THEN 1 ELSE 0 END AS unverified_flag,
+                               CASE WHEN i.status = %12$s OR s.status = %13$s OR t.state = %14$s
+                                   THEN 1 ELSE 0 END AS reported_flag,
                                MAX(h.sort_order) OVER (PARTITION BY ref.project_id, ref.item_kind, ref.item_id)
                                    AS last_sort_order
                         FROM milestone_item ref
@@ -179,7 +189,9 @@ public class MilestoneRepository {
             StateParameters.flag(ProjectAttrDef.TEST_CASES), StateParameters.flag(ProjectAttrDef.TEST_GATE),
             ITEM_JOINS,
             StateParameters.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED), StateParameters.of(SpecStatus.CANCELLED),
-            StateParameters.of(TaskState.CANCELLED));
+            StateParameters.of(TaskState.CANCELLED),
+            StateParameters.of(IssueStatus.RESOLVED), StateParameters.of(SpecStatus.COMPLETED),
+            StateParameters.of(TaskState.COMPLETED));
     private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
             + " AND m.status = :active ORDER BY m.project_id, m.sort_order";
@@ -247,7 +259,8 @@ public class MilestoneRepository {
                             rs.getLong("sort_order"), rs.getLong("tests_unmet"),
                             rs.getLong("tests_total"), rs.getLong("unverified_issues"),
                             rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"),
-                            rs.getLong("version"), rs.getLong("open_earlier"))))
+                            rs.getLong("version"), rs.getLong("open_earlier"), rs.getLong("reported_issues"),
+                            rs.getLong("reported_specs"), rs.getLong("reported_tasks"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));

@@ -322,7 +322,8 @@ class AdminServicesBranchTest {
         org.veridger.database.repository.TestRunRepository testRuns = mock(
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = TestBeans.assemble(MilestoneService.class, List.of(projectPinner, milestones, lookup, saves,
-                audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), uncoveredVerdicts()));
+                audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), uncoveredVerdicts(),
+                mock(org.veridger.application.tests.MilestoneItemTests.class)));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -330,7 +331,7 @@ class AdminServicesBranchTest {
         when(milestones.list(List.of("p1"), false))
                 .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
         assertThat(service.readiness("p1", false)).hasSize(1);
 
@@ -401,7 +402,7 @@ class AdminServicesBranchTest {
                     .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE, 1L, 0L)));
         }
         when(milestones.readiness("p1", true)).thenReturn(sixIds.stream().map(id -> new MilestoneRepository.Readiness(
-                id, "M-" + id, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)).toList());
+                id, "M-" + id, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)).toList());
         assertThatThrownBy(() -> service.changeStatuses("p1", sixIds.stream().map(AdminServicesBranchTest::read).toList(),
                 MilestoneStatus.CLOSED, OWNER))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
@@ -411,7 +412,7 @@ class AdminServicesBranchTest {
 
         // Ready milestone transitions and records batched owner audit
         when(milestones.readiness("p1", true)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
         when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
         assertThat(service.changeStatus("p1", read("mid-1"), MilestoneStatus.CLOSED, OWNER)).isTrue();
         verify(audit).recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of("1.0.0"));
@@ -522,7 +523,8 @@ class AdminServicesBranchTest {
         MilestoneService service = TestBeans.assemble(MilestoneService.class, List.of(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class), uncoveredVerdicts()));
+                mock(ReopenedMilestones.class), uncoveredVerdicts(),
+                mock(org.veridger.application.tests.MilestoneItemTests.class)));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
