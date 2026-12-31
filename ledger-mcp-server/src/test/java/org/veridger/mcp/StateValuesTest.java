@@ -55,7 +55,7 @@ class StateValuesTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWM601")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8847")
     @Test
     @DisplayName("ledger_codes lists every value of every state enumeration with its names and meanings in two languages")
     void everyStateIsListed() {
@@ -75,7 +75,7 @@ class StateValuesTest {
         });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWM602")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8848")
     @Test
     @DisplayName("one state group alone is answered, an active issue is not closed, and later pages carry no states")
     void oneGroupAndTheNextStates() {
