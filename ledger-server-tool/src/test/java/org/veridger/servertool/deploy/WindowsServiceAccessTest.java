@@ -97,7 +97,7 @@ class WindowsServiceAccessTest {
     private WindowsServiceAccess access() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of());
-        return new WindowsServiceAccess(accounts, commands(), environment());
+        return new WindowsServiceAccess(accounts, new WindowsTools(commands(), environment()));
     }
 
     /** An installation whose files name LocalService, with an attachment folder outside the home. */
@@ -144,8 +144,8 @@ class WindowsServiceAccessTest {
         UserPrincipal self = Files.getOwner(tmp);
         return new WindowsServiceAccess(new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of(),
-                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)), commands,
-                environment());
+                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)),
+                new WindowsTools(commands, environment()));
     }
 
     /**
@@ -336,6 +336,10 @@ class WindowsServiceAccessTest {
         assertThat(rights(made, mcp())).isEmpty();
     }
 
+    private static boolean takesOwnership(CommandSpec spec) {
+        return spec.arguments().getFirst().endsWith("takeown.exe");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY01")
     @Test
     @DisplayName("taking the change back succeeds where a folder is closed to the administrators, which a service does with "
@@ -351,10 +355,12 @@ class WindowsServiceAccessTest {
             UserPrincipal self = Files.getOwner(tmp);
             HostCommands takeown = mock(HostCommands.class);
             // what taking the ownership gives the administrators, whom the test account plays: the right to set an owner
-            when(takeown.run(any())).thenAnswer(_ -> {
-                List<AclEntry> opened = new ArrayList<>(AclAccess.read(closed));
-                opened.add(WindowsAccess.allow(self, Set.of(AclEntryPermission.WRITE_OWNER), true));
-                AclAccess.set(closed, opened);
+            when(takeown.run(any())).thenAnswer(call -> {
+                if (takesOwnership(call.getArgument(0))) {
+                    List<AclEntry> opened = new ArrayList<>(AclAccess.read(closed));
+                    opened.add(WindowsAccess.allow(self, Set.of(AclEntryPermission.WRITE_OWNER), true));
+                    AclAccess.set(closed, opened);
+                }
                 return new CommandResult(0, "", "", false);
             });
             AttachmentKeyRelocation.Reversal change = accessFromTheTestAccount(takeown).apply(separated, host,
@@ -364,8 +370,8 @@ class WindowsServiceAccessTest {
 
             ArgumentCaptor<CommandSpec> taken = ArgumentCaptor.forClass(CommandSpec.class);
             verify(takeown, atLeastOnce()).run(taken.capture());
-            assertThat(taken.getValue().arguments()).endsWith("/f", closed.toString(), "/a")
-                    .first().asString().endsWith("takeown.exe");
+            assertThat(taken.getAllValues()).filteredOn(WindowsServiceAccessTest::takesOwnership).last()
+                    .satisfies(spec -> assertThat(spec.arguments()).endsWith("/f", closed.toString(), "/a"));
             assertThat(AclAccess.read(closed)).isEqualTo(before);
             assertThat(AclAccess.read(stored)).isEqualTo(beforeStored);
         } finally {

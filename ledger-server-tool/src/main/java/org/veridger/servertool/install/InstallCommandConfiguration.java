@@ -20,6 +20,7 @@ import org.veridger.servertool.deploy.ServiceAccess;
 import org.veridger.servertool.deploy.SystemHostAccounts;
 import org.veridger.servertool.deploy.SystemHostCommands;
 import org.veridger.servertool.deploy.WindowsServiceAccess;
+import org.veridger.servertool.deploy.WindowsTools;
 import org.veridger.servertool.secret.ConsoleSecretInput;
 import org.veridger.servertool.secret.StdinSecretInput;
 
@@ -30,7 +31,7 @@ import org.veridger.servertool.secret.StdinSecretInput;
 @Configuration(proxyBeanMethods = false)
 @Import({ InstallCommand.class, InstallOptions.PackagedDefaultsSource.class, SystemHostCommands.class, HostCommandThreads.class,
         HostUpdateHealthProbes.class, AttachmentKeyRelocation.class, SystemHostAccounts.class, WindowsServiceAccess.class,
-        ConsoleSecretInput.class, CliClockConfiguration.class })
+        WindowsTools.class, ConsoleSecretInput.class, CliClockConfiguration.class })
 public class InstallCommandConfiguration {
 
     /** A {@code @Bean} method because the input and the terminal are those of the process. */

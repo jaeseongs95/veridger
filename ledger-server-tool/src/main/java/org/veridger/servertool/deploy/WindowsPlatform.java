@@ -70,6 +70,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     private final HostAccounts accounts;
     private final ProcessUser processUser;
     private final WindowsAccess access;
+    private final WindowsTools tools;
     private final HostFiles host;
     private final DeployFiles files;
     private final CliOutput output;
@@ -185,6 +186,7 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
             Files.createDirectories(home);
             access.set(home, WindowsAccess.closedWith(system, administrators,
                     ServiceGrants.entries(granted.getFirst(), services, true, true)));
+            tools.keepOutInherited(home);
             for (ServiceGrants.Grant folder : folders) {
                 Files.createDirectories(folder.folder());
                 access.set(folder.folder(), WindowsAccess.closedWith(system, administrators,

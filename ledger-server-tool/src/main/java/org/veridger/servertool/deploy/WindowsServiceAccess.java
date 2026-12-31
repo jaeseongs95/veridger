@@ -3,7 +3,6 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
@@ -17,7 +16,6 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -32,7 +30,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.veridger.files.AclAccess;
 import org.veridger.files.InstalledServices;
@@ -41,8 +38,6 @@ import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WindowsServiceAccount;
-import org.veridger.servertool.deploy.HostCommands.CommandResult;
-import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 
 /**
  * {@link ServiceAccess} by the table of {@link ServiceGrants}. The file system propagates nothing by itself, so every path below
@@ -60,12 +55,9 @@ public final class WindowsServiceAccess implements ServiceAccess {
     private static final String ATTACHMENT_KEYS = "ledger.attachments.key-directory";
     private static final String SIGNING_KEYS = "ledger.mcp.oauth.key-directory";
     private static final List<String> SETTINGS = List.of("application.yaml", "mcp.yaml", "local.yaml");
-    private static final Duration TAKEOWN_TIMEOUT = Duration.ofMinutes(1);
-    private static final long TAKEOWN_OUTPUT_BYTES = 4096;
 
     private final HostAccounts accounts;
-    private final HostCommands commands;
-    private final Environment environment;
+    private final WindowsTools tools;
 
     /** What a path had before it was changed. */
     private record Saved(Path path, UserPrincipal owner, List<AclEntry> acl) {
@@ -103,7 +95,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
         } catch (IOException failure) {
             // the services are stopped and the change did not end: nothing was made that names the new accounts
             try {
-                putBack(saved, principals.administrators());
+                putBack(saved, principals.administrators(), home);
             } catch (IOException notRestored) {
                 // only the message is shown to the operator
                 IOException both = new IOException(reason(failure) + "; " + reason(notRestored), failure);
@@ -113,7 +105,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
             throw failure;
         } catch (RuntimeException failure) {
             try {
-                putBack(saved, principals.administrators());
+                putBack(saved, principals.administrators(), home);
             } catch (IOException notRestored) {
                 failure.addSuppressed(notRestored);
             }
@@ -244,6 +236,9 @@ public final class WindowsServiceAccess implements ServiceAccess {
             }
             if (!Objects.equals(changed, before.acl())) {
                 AclAccess.set(path, changed);
+                if (Objects.equals(path, lib.getParent())) {
+                    tools.keepOutInherited(path);
+                }
             }
             if (ours && Objects.equals(path, grants.signingKeys())) {
                 // after the ACL, which the administrators may change as the owner they just became
@@ -336,7 +331,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
             failures.add(notRestored);
         }
         try {
-            putBack(saved, administrators);
+            putBack(saved, administrators, host.apply(layout.lib()).getParent());
         } catch (IOException notRestored) {
             failures.add(notRestored);
         }
@@ -369,7 +364,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
         try {
             AclAccess.setOwner(path, owner);
         } catch (AccessDeniedException closed) {
-            takeOwnership(path);
+            tools.takeOwnership(path);
             if (!Objects.equals(owner, administrators)) {
                 List<AclEntry> acl = AclAccess.read(path);
                 List<AclEntry> open = new ArrayList<>(acl);
@@ -381,23 +376,8 @@ public final class WindowsServiceAccess implements ServiceAccess {
         }
     }
 
-    private void takeOwnership(Path path) throws IOException {
-        String windows = environment.getRequiredProperty("SystemRoot");
-        List<String> command = List.of(Path.of(windows, "System32", "takeown.exe").toString(), "/f", path.toString(), "/a");
-        try {
-            CommandResult result = commands.run(new CommandSpec(command, path.toAbsolutePath().getParent(), Map.of(),
-                    CommandSpec.INJECTION_PREFIXES, TAKEOWN_TIMEOUT, TAKEOWN_OUTPUT_BYTES, null, null));
-            if (!result.succeeded()) {
-                throw new AccessDeniedException(path.toString(), null, result.stderr().strip());
-            }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException("interrupted while " + path + " was taken over");
-        }
-    }
-
     /** Puts every saved path back, a path before its folder. */
-    private void putBack(List<Saved> saved, UserPrincipal administrators) throws IOException {
+    private void putBack(List<Saved> saved, UserPrincipal administrators, Path home) throws IOException {
         List<IOException> failures = new ArrayList<>();
         for (Saved before : saved.reversed()) {
             try {
@@ -411,6 +391,9 @@ public final class WindowsServiceAccess implements ServiceAccess {
                     // a service that ran as the new account closed it to the administrators
                     setOwner(before.path(), administrators, administrators);
                     AclAccess.restore(before.path(), before.acl());
+                }
+                if (Objects.equals(before.path(), home)) {
+                    tools.keepOutInherited(home);
                 }
                 restoreOwner(before, administrators);
             } catch (IOException notRestored) {

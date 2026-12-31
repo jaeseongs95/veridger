@@ -64,7 +64,8 @@ class ServicePlatformTest {
                 .withBean(CliOutput.class, RecordingOutput::new)
                 .withBean(CliMessages.class, () -> CliMessages.of(List.of("server-messages")))
                 .withUserConfiguration(ServicePlatforms.class, DeployRenderer.class, DeployFiles.class, HostFiles.class,
-                        WindowsAccess.class, SystemHostAccounts.class);
+                        WindowsAccess.class, SystemHostAccounts.class)
+                .withBean(WindowsTools.class, DeployTestBeans::tools);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9206")
