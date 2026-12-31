@@ -12,7 +12,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class HealthPollingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8729")
