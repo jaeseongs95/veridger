@@ -79,14 +79,16 @@ test(
       throw new DOMException("blocked", "SecurityError");
     };
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+    const columns = columnsOf("adrs");
     try {
-      const columns = columnsOf("adrs");
       act(() => columns.current.move("owner", 0));
       expect(columns.current.order).toEqual(["owner", "title", "id", "status"]);
       expect(told).toHaveBeenCalled();
     } finally {
       set.mockRestore();
       told.mockRestore();
+      // what the storage did not take stays with the module: a write that it takes ends that for the tests after this one
+      act(() => columns.current.reset());
     }
   }),
 );

@@ -371,7 +371,7 @@ test(
 
     await user.click(screen.getByRole("button", { name: (name) => name.startsWith(start) }));
     const finder = await dialog();
-    await user.type(within(finder).getByRole("searchbox"), "abc");
+    fireEvent.change(within(finder).getByRole("searchbox"), { target: { value: "abc" } });
     await waitFor(() => expect(signals).toHaveLength(1));
     // from here the test moves the time: whatever the search would ask later has been asked when it has passed
     vi.useFakeTimers();
@@ -444,9 +444,9 @@ test(
     const box = within(await dialog(t("ui.find")));
     const input = box.getByRole("combobox", { name: t("ui.find") });
 
-  await user.type(input, "old");
+  fireEvent.change(input, { target: { value: "old" } });
   await waitFor(() => expect(read).toHaveLength(1));
-  await user.type(input, "er");
+  fireEvent.change(input, { target: { value: "older" } });
   await waitFor(() => expect(read).toHaveLength(2));
   await act(async () => read[1]!([hit("the newer answer")]));
   await box.findByRole("option", { name: /the newer answer/ });

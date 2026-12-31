@@ -33,6 +33,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["test/setup.ts"],
+    // a spy of one test never reaches the next one
+    restoreMocks: true,
     // whole pages are drawn and used in them, while the build runs its other tests on the same processors: half are left to those
     maxWorkers: "50%",
     testTimeout: 30_000,
