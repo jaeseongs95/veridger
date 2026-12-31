@@ -425,7 +425,8 @@ If an update fails after migration begins, the recovery marker `.schema-update-i
 
 Everything lives in `C:\ProgramData\<name>`. Both services run as LocalService (or the account of `--service-account=<account>`, which then takes its place in this section), restart after a failure (the WinSW
 configuration), and write their logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and
-Administrators and gives LocalService its access in the same step (Java, with ACLs, no `icacls`): it reads and runs the jars and
+Administrators and gives LocalService its access in the same step (Java, with ACLs, no `icacls`): it reads only the listing of the installation
+folder itself (no file or folder below inherits this), reads and runs the jars and
 changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` of the home and each secret made in
 them are created with an ACL for the installing user (everything) and for LocalService (read only), and for nobody else, so the
 services read them and the accounts the agents run as cannot. Nothing is handed over to LocalService (the installing user stays the owner and
