@@ -1415,14 +1415,11 @@ class InstallPlatformAndMetadataTest {
     void refusesAPortThatIsInUse() throws IOException {
         HostCommands commands = _ -> ok("");
         SystemInstallStepRunner runner = stepRunner(commands, linuxPlatform(commands));
-        InstallPlan plan;
-        try (ServerSocket holder = listenBelowTheEphemeralPorts()) {
-            int held = holder.getLocalPort();
-            int free;
-            try (ServerSocket released = listenBelowTheEphemeralPorts()) {
-                free = released.getLocalPort();
-            }
-            plan = InstallOptions.buildPlan(new InstallOptions(
+        try (ServerSocket heldClaim = claimPortBelowTheEphemeralPorts();
+                ServerSocket freeClaim = claimPortBelowTheEphemeralPorts()) {
+            int held = heldClaim.getLocalPort() - 1;
+            int free = freeClaim.getLocalPort() - 1;
+            InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
                     "acme", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
                     Files.createDirectories(tempDir.resolve("jars")), null, createFile(tempDir.resolve("pg.jar"), "drv"),
                     "org.postgresql.Driver", "ledger_owner", "ledger_app",
@@ -1430,22 +1427,37 @@ class InstallPlatformAndMetadataTest {
                     null, "jaeseongs95/veridger", null, null, null,
                     Files.createDirectories(tempDir.resolve("root")), false, true));
 
-            assertThatThrownBy(() -> runner.requireFreePorts(plan)).isInstanceOf(IOException.class)
-                    .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
+            try (ServerSocket holder = listen(held)) {
+                assertThatThrownBy(() -> runner.requireFreePorts(plan)).isInstanceOf(IOException.class)
+                        .hasMessage("port " + held + " (--admin-port) is in use by another program or reserved by the system");
+            }
+            assertThatCode(() -> runner.requireFreePorts(plan)).doesNotThrowAnyException();
         }
-        assertThatCode(() -> runner.requireFreePorts(plan)).doesNotThrowAnyException();
     }
 
-    /** Listens on a port that no other program gets from the system while this test needs it to be free again. */
-    private static ServerSocket listenBelowTheEphemeralPorts() throws IOException {
-        int port = 20_000;
-        while (true) {
+    /**
+     * Claims a port that no other program gets from the system and no other test chooses: the claim is the port after it, bound until
+     * the caller closes it, the same way as the ports of the system tests are claimed. The claimed port is free at the time.
+     */
+    private static ServerSocket claimPortBelowTheEphemeralPorts() throws IOException {
+        for (int port = 20_000; port < 32_000; port += 2) {
+            ServerSocket claim;
             try {
-                return new ServerSocket(port, 1, InetAddress.getLoopbackAddress());
+                claim = listen(port + 1);
             } catch (BindException taken) {
-                port++;
+                continue;
+            }
+            try (ServerSocket _ = listen(port)) {
+                return claim;
+            } catch (BindException taken) {
+                claim.close();
             }
         }
+        throw new IOException("no port of the loopback address is free below 32000");
+    }
+
+    private static ServerSocket listen(int port) throws IOException {
+        return new ServerSocket(port, 1, InetAddress.getLoopbackAddress());
     }
 
     /** The waits of the product, none of them waited. */
