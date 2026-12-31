@@ -3,7 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { messages } from "./vite-messages.ts";
 
 /**
@@ -38,6 +38,14 @@ export default defineConfig({
     testTimeout: 30_000,
     // it writes the results of the numbered tests where VERIDGER_RESULTS_OUT says, and nothing without it
     reporters: ["default", "@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js"],
+    // the rules of use walk every screen of a device, which takes minutes: a project for each device runs them side by side
+    projects: [
+      { extends: true, test: { name: "pages", exclude: [...configDefaults.exclude, "test/ux-rules.test.tsx"] } },
+      ...["phone", "tablet", "desktop"].map((device) => ({
+        extends: true as const,
+        test: { name: device, include: ["test/ux-rules.test.tsx"], env: { UX_DEVICE: device } },
+      })),
+    ],
     coverage: { provider: "v8", reporter: [["lcov", { projectRoot: ".." }], "text-summary"], reportsDirectory: "../build/reports/frontend-coverage", include: ["src/**"] },
   },
 });

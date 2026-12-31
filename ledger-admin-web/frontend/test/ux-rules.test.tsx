@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The rules of use that hold on every screen. The screens are the ones of the page registry (src/pages), each opened with the
-// samples of its data, so that a new page is looked at without being named here. A device is walked through in a test file of its
-// own (ux-rules.<device>.test.tsx), so that the walks run at the same time.
+// samples of its data, so that a new page is looked at without being named here. Each device has a test project of its own
+// (vite.config.ts) that runs this file, so that the walks of the devices run at the same time.
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { veridgerCase } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import type { Device } from "@/lib/types";
@@ -95,12 +95,22 @@ function headControls(selector: string): HTMLElement[] {
 /** What can be pressed where the reader is: in the open dialog, or on the page with the actions of its head. */
 const controls = <T extends HTMLElement>(selector: string): T[] => [...(headControls(selector) as T[]), ...shown<T>(main(), selector)];
 /**
- * jsdom gives a frame every 16 ms, and a walk waits for thousands of them. Here a frame is the next timer: what asked for one
+ * jsdom gives a frame every 16 ms, and a walk waits for thousands of them. Here a frame is the next turn of the event loop: what asked for one
  * still runs in the order in which it asked.
  */
 function quickFrames() {
-  window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 0);
-  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  let last = 0;
+  const cancelled = new Set<number>();
+  window.requestAnimationFrame = (callback) => {
+    const id = (last += 1);
+    setImmediate(() => {
+      if (!cancelled.delete(id)) callback(performance.now());
+    });
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    cancelled.add(id);
+  };
 }
 const frames = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
@@ -547,117 +557,119 @@ function told(element: Element): string {
   return [by, element.getAttribute("aria-label"), hidden, element.getAttribute("title")].join(" ").trim();
 }
 
-/** The rules of use on every screen of one device. */
-export function rulesOfUse(device: Device) {
-  quickFrames();
-  test.each([device])(
-    "on every screen of a %s a control that destroys something asks first: pressing it opens a question and writes nothing",
-    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8684", async (device: Device) => {
-      const looked = await walk(device);
-      expect([...looked.destroying]).toEqual(
-        expect.arrayContaining(["sessions", "passkeys", "grants", "grants-session", "oauth-connections", "oauth-clients", "oauth-ci", "project-ci", "rules", "rule-set", "ms-issues", "verification", "codes"]),
-      );
-      expect(looked.destroyed).toEqual([]);
-    }),
-    LONG,
-  );
+veridgerKind("UNIT");
 
-  test.each([device])(
-    "on every screen of a %s leaving a form with typed input asks first: a dialog closed with Escape or Cancel, and a form of a page that is cancelled",
-    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8686", async (device: Device) => {
-      const looked = await walk(device);
-      expect(looked.dialogForms).toBeGreaterThan(0);
-      expect(looked.pageForms).toBeGreaterThan(0);
-      expect(looked.left).toEqual([]);
-    }),
-    LONG,
-  );
+/** The device of the test project that runs this file. */
+const device = import.meta.env.UX_DEVICE as Device;
+quickFrames();
 
-  test.each([device])(
-    "on every screen of a %s a filtered list that is empty says so and offers to reset the filters, whether the server or the browser filters it",
-    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8685", async (device: Device) => {
-      const wrong: string[] = [];
-      const server = new Set<string>();
+test.each([device])(
+  "on every screen of a %s a control that destroys something asks first: pressing it opens a question and writes nothing",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8684", async (device: Device) => {
+    const looked = await walk(device);
+    expect([...looked.destroying]).toEqual(
+      expect.arrayContaining(["sessions", "passkeys", "grants", "grants-session", "oauth-connections", "oauth-clients", "oauth-ci", "project-ci", "rules", "rule-set", "ms-issues", "verification", "codes"]),
+    );
+    expect(looked.destroyed).toEqual([]);
+  }),
+  LONG,
+);
+
+test.each([device])(
+  "on every screen of a %s leaving a form with typed input asks first: a dialog closed with Escape or Cancel, and a form of a page that is cancelled",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8686", async (device: Device) => {
+    const looked = await walk(device);
+    expect(looked.dialogForms).toBeGreaterThan(0);
+    expect(looked.pageForms).toBeGreaterThan(0);
+    expect(looked.left).toEqual([]);
+  }),
+  LONG,
+);
+
+test.each([device])(
+  "on every screen of a %s a filtered list that is empty says so and offers to reset the filters, whether the server or the browser filters it",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8685", async (device: Device) => {
+    const wrong: string[] = [];
+    const server = new Set<string>();
+    for (const one of await screens()) {
+      if (!serverFiltered(one.page)) continue;
+      const { user } = await openPage(filteredOut(one.page, await textParameters(one.page)), { device });
+      await eachPart(user, () => {
+        // the filters say that they narrow by offering the way back: a part without it has no filter that is set
+        if (resetsIn(main()).length === 0) return;
+        server.add(one.name);
+        const empties = shown<HTMLElement>(main(), "[data-empty]");
+        if (empties.length === 0) wrong.push(`${one.name} (${device}): the narrowed list is empty without an empty state`);
+        if (empties.some((empty) => resetsIn(empty).length === 0)) wrong.push(`${one.name} (${device}): the filtered empty list offers no reset`);
+      });
+    }
+    const looked = await walk(device);
+    expect([...server]).toEqual(
+      expect.arrayContaining(["issues", "tasks", "specs", "adrs", "verifications", "reviews", "deliverables", "history", "tests", "test-run", "grants", "oauth-audit", "oauth-connections", "ms-issues", "ms-specs", "ms-tasks", "ms-cases", "ms-runs", "rules"]),
+    );
+    expect([...looked.searched]).toEqual(expect.arrayContaining(["codes", "projects", "milestones", "grants", "grants-session", ...Object.keys(LONG_LISTS)]));
+    expect([...wrong, ...looked.narrowed]).toEqual([]);
+  }),
+  LONG,
+);
+
+test.each([device])(
+  "on no screen of a %s a tab and an item of the menu with the same name are two ways to the same thing, in both languages",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8687", async (device: Device) => {
+    const wrong: string[] = [];
+    const bare = new Set<string>();
+    let compared = 0;
+    for (const locale of ["en", "ko"] as const) {
       for (const one of await screens()) {
-        if (!serverFiltered(one.page)) continue;
-        const { user } = await openPage(filteredOut(one.page, await textParameters(one.page)), { device });
-        await eachPart(user, () => {
-          // the filters say that they narrow by offering the way back: a part without it has no filter that is set
-          if (resetsIn(main()).length === 0) return;
-          server.add(one.name);
-          const empties = shown<HTMLElement>(main(), "[data-empty]");
-          if (empties.length === 0) wrong.push(`${one.name} (${device}): the narrowed list is empty without an empty state`);
-          if (empties.some((empty) => resetsIn(empty).length === 0)) wrong.push(`${one.name} (${device}): the filtered empty list offers no reset`);
-        });
-      }
-      const looked = await walk(device);
-      expect([...server]).toEqual(
-        expect.arrayContaining(["issues", "tasks", "specs", "adrs", "verifications", "reviews", "deliverables", "history", "tests", "test-run", "grants", "oauth-audit", "oauth-connections", "ms-issues", "ms-specs", "ms-tasks", "ms-cases", "ms-runs", "rules"]),
-      );
-      expect([...looked.searched]).toEqual(expect.arrayContaining(["codes", "projects", "milestones", "grants", "grants-session", ...Object.keys(LONG_LISTS)]));
-      expect([...wrong, ...looked.narrowed]).toEqual([]);
-    }),
-    LONG,
-  );
-
-  test.each([device])(
-    "on no screen of a %s a tab and an item of the menu with the same name are two ways to the same thing, in both languages",
-    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8687", async (device: Device) => {
-      const wrong: string[] = [];
-      const bare = new Set<string>();
-      let compared = 0;
-      for (const locale of ["en", "ko"] as const) {
-        for (const one of await screens()) {
-          // the menu of a desktop stands open and names every place; the other devices lead to the same ones
-          await openPage(one.page, { app: { locale } });
-          const menu = screen.queryByRole("navigation", { name: t("nav.label") });
-          if (!menu) {
-            bare.add(one.page.component);
-            continue;
-          }
-          const items = within(menu)
-            .getAllByRole("link")
-            .map((link) => ({ name: (link.textContent ?? "").replace(/[\d,]+$/, "").trim(), path: pathOf(link) }))
-            .filter((item) => item.name !== "");
-          const { user } = await openPage(one.page, { device, app: { locale } });
-          await eachPart(user, () => {
-            // a tab that shows a part of this screen in place leads nowhere; a tab that is a link is a second way when it leads where
-            // the menu item of its name leads. The place of the screen above its title leads back up and is no tab.
-            for (const tab of shown(main(), "nav a[href], a[role=tab][href]").filter((one) => !one.closest(`nav[aria-label="${t("nav.location")}"]`))) {
-              compared += 1;
-              const item = items.find((entry) => named(entry.name).test((tab.textContent ?? "").trim()));
-              if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${device}, ${locale}): the tab "${tab.textContent}" leads where the menu item does`);
-            }
-          });
+        // the menu of a desktop stands open and names every place; the other devices lead to the same ones
+        await openPage(one.page, { app: { locale } });
+        const menu = screen.queryByRole("navigation", { name: t("nav.label") });
+        if (!menu) {
+          bare.add(one.page.component);
+          continue;
         }
-      }
-      // only the pages before the console have no menu
-      expect([...bare].sort()).toEqual(["login", "oauth-consent", "oauth-entry", "oauth-ready"]);
-      expect(compared).toBeGreaterThan(0);
-      expect(wrong).toEqual([]);
-    }),
-    LONG,
-  );
-
-  test(
-    "on every screen a button or link that shows only a sign has a name for a screen reader",
-    veridgerCase("PG_LEDGER_MCP-TC-UNIT-8688", async () => {
-      const wrong: string[] = [];
-      let signs = 0;
-      for (const one of await screens()) {
-        const { user } = await openPage(one.page, { device });
+        const items = within(menu)
+          .getAllByRole("link")
+          .map((link) => ({ name: (link.textContent ?? "").replace(/[\d,]+$/, "").trim(), path: pathOf(link) }))
+          .filter((item) => item.name !== "");
+        const { user } = await openPage(one.page, { device, app: { locale } });
         await eachPart(user, () => {
-          // the whole document: the bars and the menu of the frame stand outside the main part
-          for (const control of shown(document.body, "button, a[href], summary, [role=button]")) {
-            if (control.closest('[aria-hidden="true"]') || seen(control) !== "") continue;
-            signs += 1;
-            if (told(control) === "") wrong.push(`${one.name} (${device}): ${control.outerHTML.slice(0, 160)}`);
+          // a tab that shows a part of this screen in place leads nowhere; a tab that is a link is a second way when it leads where
+          // the menu item of its name leads. The place of the screen above its title leads back up and is no tab.
+          for (const tab of shown(main(), "nav a[href], a[role=tab][href]").filter((one) => !one.closest(`nav[aria-label="${t("nav.location")}"]`))) {
+            compared += 1;
+            const item = items.find((entry) => named(entry.name).test((tab.textContent ?? "").trim()));
+            if (item && pathOf(tab) === item.path) wrong.push(`${one.name} (${device}, ${locale}): the tab "${tab.textContent}" leads where the menu item does`);
           }
         });
       }
-      expect(signs).toBeGreaterThan(0);
-      expect(wrong).toEqual([]);
-    }),
-    LONG,
-  );
-}
+    }
+    // only the pages before the console have no menu
+    expect([...bare].sort()).toEqual(["login", "oauth-consent", "oauth-entry", "oauth-ready"]);
+    expect(compared).toBeGreaterThan(0);
+    expect(wrong).toEqual([]);
+  }),
+  LONG,
+);
+
+test(
+  "on every screen a button or link that shows only a sign has a name for a screen reader",
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8688", async () => {
+    const wrong: string[] = [];
+    let signs = 0;
+    for (const one of await screens()) {
+      const { user } = await openPage(one.page, { device });
+      await eachPart(user, () => {
+        // the whole document: the bars and the menu of the frame stand outside the main part
+        for (const control of shown(document.body, "button, a[href], summary, [role=button]")) {
+          if (control.closest('[aria-hidden="true"]') || seen(control) !== "") continue;
+          signs += 1;
+          if (told(control) === "") wrong.push(`${one.name} (${device}): ${control.outerHTML.slice(0, 160)}`);
+        }
+      });
+    }
+    expect(signs).toBeGreaterThan(0);
+    expect(wrong).toEqual([]);
+  }),
+  LONG,
+);
