@@ -71,7 +71,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts.css?v=1a868886">
 <link rel="stylesheet" href="base.css?v=59e90264">
-<link rel="stylesheet" href="page.css?v=b7aab77d">
+<link rel="stylesheet" href="page.css?v=5d4673c7">
 <script>
 // Before the first paint: one of the three templates. Each language has its own address; #en and #ko are what the links of the first edition used.
 {
@@ -104,7 +104,15 @@
     </div>
     <span class="lang" role="group" aria-label="언어"><span aria-current="true">한국어</span><a id="other" href="en/" hreflang="en" lang="en">English</a></span>
     <a class="cta" href="try/">체험하기</a>
-</nav></header>
+</nav>
+<nav class="tabs" aria-label="구역">
+  <a href="#hero">소개</a>
+  <a href="#rules">기능</a>
+  <a href="#screens">화면</a>
+  <a href="#design">설계</a>
+  <a href="#start">시작</a>
+</nav>
+</header>
 
 <div class="top"><div class="wrap part" id="hero">
   <div class="intro">
@@ -234,15 +242,8 @@
 </div></footer>
 
 <div class="teeth" id="teeth" aria-hidden="true" hidden></div>
-<nav class="tabs" aria-label="구역">
-  <a href="#hero"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500V14h5v6.500"/></svg><span>소개</span></a>
-  <a href="#rules"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>기능</span></a>
-  <a href="#screens"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span>화면</span></a>
-  <a href="#design"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="4" width="7" height="6" rx="1.5"/><rect x="8.5" y="15" width="7" height="6" rx="1.5"/><path d="M6.500 10v2.500h11V10M12 12.500V15"/></svg><span>설계</span></a>
-  <a href="#start"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 20h14"/></svg><span>시작</span></a>
-</nav>
-<button class="onward" id="onward" type="button" hidden></button>
+
 <dialog id="large" aria-label="크게 본 화면"><button id="shut" type="button">닫기</button><div><img id="large-img" alt=""></div><nav class="walk" id="walk" hidden><button id="back" type="button">이전</button><p aria-live="polite"><b id="walk-name"></b><span id="walk-text"></span></p><button id="forth" type="button">다음</button></nav></dialog>
-<script src="page.js?v=6a32ac77"></script>
+<script src="page.js?v=e7277de5"></script>
 </body>
 </html>

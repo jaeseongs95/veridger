@@ -51,7 +51,6 @@ dialog div{overflow:auto;text-align:center}dialog img{display:block;margin-inlin
 .turn{display:flex;gap:10px;margin-top:10px}.turn button{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 20px;min-height:48px}
 
 
-.tabs a{display:grid;justify-items:center;gap:3px;padding:8px 0 9px;font-size:13px;line-height:1.2;color:var(--muted);text-decoration:none}.tabs a[aria-current]{color:var(--accent);font-weight:650}.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* A scene is one window high below the bar, and its content stands in the middle of it. Without motion the sections simply follow each other. */
 :root{--view:calc(100vh - var(--bar,60px))}
@@ -179,16 +178,16 @@ html.moves{scroll-behavior:smooth}
 
 /* ---- Phone. One hand and a small window: every section has its own ground, what belongs together stands in one card, and the next thing always shows at the lower edge.
    The page scrolls freely. Steps of 8 px; reading text 16 px, labels 14 px; everything to press is at least 48 px high. */
-:root[data-device=phone]{--bg:light-dark(#f7f7fa,#0e0e11);--soft:light-dark(#e4e6ee,#1b1b22);--card:light-dark(#fff,#202028);--edge:light-dark(#d0d2dc,#3b3b47);--muted:light-dark(#53535c,#bcbcc6);--accent:light-dark(#2050cc,#9fbcff);--dock:56px}
+:root[data-device=phone]{--bg:light-dark(#f7f7fa,#0e0e11);--soft:light-dark(#e4e6ee,#1b1b22);--card:light-dark(#fff,#202028);--edge:light-dark(#d0d2dc,#3b3b47);--muted:light-dark(#53535c,#bcbcc6);--accent:light-dark(#2050cc,#9fbcff)}
 [data-device=phone] .soft{--card:light-dark(#fff,#2a2a33);--edge:light-dark(#c6c8d4,#454552)}
-html[data-device=phone]{scroll-padding-bottom:var(--dock)}
-[data-device=phone] body{padding-bottom:var(--dock);line-height:1.5}
+[data-device=phone] body{line-height:1.5}
 [data-device=phone] :is(.links,.names,.pairs figure,.pairs .no){display:none}
-/* The two fixed bars: thin, and not of the colour of any section */
+/* The bar, and in it the five signposts: where the page stands, and how far it is through each part */
 [data-device=phone] :is(.top,.head){padding:0}[data-device=phone] .bar{flex-wrap:nowrap;gap:0;padding:0 6px 0 16px}[data-device=phone] .bar>b{font-size:17px}[data-device=phone] .bar img{width:26px;height:26px}
 [data-device=phone] .bar .lang a{min-height:48px;padding-inline:12px}[data-device=phone] .head .cta{min-height:48px;padding:0 12px;font-size:15px;border:6px solid transparent;border-radius:16px;background-clip:padding-box}
-[data-device=phone] .tabs{position:fixed;inset:auto 0 0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:light-dark(#fff,#1c2150);border-top:1px solid light-dark(#b4b6c4,#4c5494)}
-[data-device=phone] .tabs a{min-height:calc(var(--dock) - 1px);padding:0;gap:1px;align-content:center;font-size:14px;color:light-dark(#53535c,#c9cff5)}[data-device=phone] .tabs a[aria-current]{color:light-dark(#2050cc,#fff)}
+[data-device=phone] .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0 8px}
+[data-device=phone] .tabs a{--p:0;position:relative;display:grid;place-content:center;min-height:46px;padding:0 0 6px;font-size:15px;line-height:20px;color:var(--on-2);text-decoration:none}[data-device=phone] .tabs a[aria-current]{--p:1;color:#fff;font-weight:680}
+[data-device=phone] .tabs a::after{content:"";position:absolute;inset:auto 4px 6px;height:3px;border-radius:2px;background:linear-gradient(90deg,#fff calc(var(--p)*100%),rgb(255 255 255/.3) 0)}
 /* Sections */
 [data-device=phone] :is(.band,.scene){padding:32px 16px}[data-device=phone] main>section+section{border-top:1px solid var(--edge)}
 [data-device=phone] h2{font-size:24px;line-height:1.3}[data-device=phone] .lead{font-size:16px;margin-top:8px}[data-device=phone] .part+.part{margin-top:32px}
@@ -208,7 +207,7 @@ html[data-device=phone]{scroll-padding-bottom:var(--dock)}
 [data-device=phone] .pairs .wrap>div>*{margin-top:4px}[data-device=phone] .pairs .wrap>div>h3{margin:0;letter-spacing:0}[data-device=phone] .pairs h3::before{content:counter(rule);color:var(--accent);margin-inline-end:8px;font-variant-numeric:tabular-nums}
 [data-device=phone] .pairs p{font-size:16px}[data-device=phone] .pairs small{font-size:14px}
 /* The three layouts: the capture leaves room for the start of the next section */
-[data-device=phone] .scene{--box:clamp(340px,calc(var(--view) - var(--dock) - 250px),540px)}[data-device=phone] .scene figure{height:auto}[data-device=phone] .scene figure img{width:100%;max-height:none}[data-device=phone] #panel-phone img{width:calc(var(--box)*.462)}
+[data-device=phone] .scene{--box:clamp(340px,calc(var(--view) - 250px),540px)}[data-device=phone] .scene figure{height:auto}[data-device=phone] .scene figure img{width:100%;max-height:none}[data-device=phone] #panel-phone img{width:calc(var(--box)*.462)}
 [data-device=phone] .kinds{display:flex}[data-device=phone] .kinds button{flex:1;min-width:0;min-height:48px;padding:0 4px}[data-device=phone] .scene figcaption{margin:8px 0}
 /* The ten screens: cards to choose from, each with the top of its capture, in place of a strip to swipe through */
 [data-device=phone] .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}[data-device=phone] .tiles button{display:block;padding:0;overflow:hidden;text-align:start;font-weight:600;line-height:24px}[data-device=phone] .tiles span{display:block;padding:8px 10px;border-top:1px solid var(--edge)}
@@ -228,46 +227,40 @@ html[data-device=phone]{scroll-padding-bottom:var(--dock)}
 [data-device=phone] dialog{width:100vw;height:100vh;height:100dvh;max-height:none;border-radius:0}[data-device=phone] dialog div{flex:1;overscroll-behavior:contain}[data-device=phone] dialog button{min-height:48px;outline-offset:-4px}[data-device=phone] dialog img[width="390"]{width:100%;height:auto}
 .walk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;border-top:1px solid var(--edge);text-align:center;line-height:20px}.walk button{align-self:center}.walk p{min-height:80px;align-content:center;padding:8px 0;font-size:14px;color:var(--muted)}.walk b{display:block;font-size:16px;line-height:24px;color:var(--ink)}
 /* On its side the phone is low and wide */
-@media(max-height:480px){:root[data-device=phone]{--dock:49px}[data-device=phone] .tabs a{grid-auto-flow:column;justify-content:center;align-items:center;gap:6px}}
+@media(min-width:560px) and (max-height:480px){[data-device=phone] .head{display:flex;align-items:center;padding:0 6px 0 16px}[data-device=phone] .bar{display:contents}[data-device=phone] .bar>b{margin-inline-end:4px}[data-device=phone] .tabs{order:1;flex:1}[data-device=phone] .head .lang{order:2}[data-device=phone] .head .cta{order:3}}
 @media(min-width:560px){[data-device=phone] .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* ---- Phone, held upright: one thing to a leaf, one leaf to the window, and the page moves on like a gear. page.js cuts the page into the leaves; the snapping is the browser's own.
-   A leaf is as high as the small viewport leaves between the two bars, so it keeps its height while the address bar folds away. The room that this frees goes to the row above the tabs:
-   nothing on the leaf moves, and nothing of the next leaf shows. A leaf that needs more than the window (large type) scrolls freely inside, as the snap rules have it. */
-:root{--small:100vh;--freed:0px}
-@supports(height:1svh){:root{--small:100svh;--freed:calc(100dvh - 100svh)}}
-.probe{position:fixed;top:0;left:0;width:0;height:var(--small);visibility:hidden;pointer-events:none}
+   A leaf fills the window below the bar once the address bar has folded away. What stands on it ends where the window ends with the address bar out, and the room below (--spare) stays empty:
+   nothing on the leaf moves while that bar folds, and nothing of the next leaf shows. A leaf that needs more than the window (large type) scrolls freely inside.
+   Boxes are as high as their text. Room that is left over stays empty. */
+:root{--small:100vh;--spare:0px}
+@supports(height:1svh){:root{--small:100svh;--spare:calc(100lvh - 100svh)}}
+.probe{position:fixed;top:0;left:0;width:var(--spare);height:var(--small);visibility:hidden;pointer-events:none}
 /* The class stands three times so that these rules come before those of the scrolling phone layout above, whatever its selectors weigh. */
-html.paged.paged.paged{--next:32px;--dock:calc(var(--tabs,56px) + var(--next));--leaf:calc(var(--small) - var(--bar,48px) - var(--dock));--t:clamp(16px,2.45vmax,19px);--h:clamp(20px,3.5vmax,28px);scroll-padding-bottom:calc(var(--dock) + var(--freed))}
+html.paged.paged.paged{--leaf:calc(var(--small) + var(--spare) - var(--bar,94px));--t:clamp(16px,2.45vmax,19px);--h:clamp(20px,3.5vmax,28px)}
 @supports(height:1svh){html.paged.paged.paged{--t:clamp(16px,2.45svh,19px);--h:clamp(20px,3.5svh,28px)}}
 html.paged.paged.paged.moves{scroll-snap-type:y mandatory}
-html.paged.paged.paged .leaf.leaf{scroll-snap-align:start;scroll-snap-stop:always;min-height:var(--leaf);display:flex;flex-direction:column;padding:12px 16px 16px;margin:0;border:0;border-radius:0;background:none}
-.paged.paged.paged body{padding-bottom:calc(var(--dock) + var(--freed))}
-.paged.paged.paged .tabs a{min-height:55px}
+html.paged.paged.paged .leaf.leaf{scroll-snap-align:start;scroll-snap-stop:always;min-height:var(--leaf);display:flex;flex-direction:column;padding:12px 16px calc(16px + var(--spare));margin:0;border:0;border-radius:0;background:none}
 .paged.paged.paged :is(.band,.top){padding:0}.paged.paged.paged main>section+section{border-top:0}.paged.paged.paged .part,.paged.paged.paged .part+.part{margin:0}
-html.paged.paged.paged :is(.cases,.rules.pairs,.choices){display:block;margin:0;padding:0;border:0;border-radius:0;background:none}
+html.paged.paged.paged :is(.rules.pairs,.choices){display:block;margin:0;padding:0;border:0;border-radius:0;background:none}
 .paged.paged.paged #rules>.part{display:none}
 /* Where the leaf stands in its section, and the section's name once its heading is gone */
 .paged.paged.paged .at{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;font-size:14px;line-height:20px;color:var(--muted)}.paged.paged.paged .at b{flex:none;margin:0;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--accent)}
 .paged.paged.paged h2{font-size:clamp(24px,3.9vmax,31px)}.paged.paged.paged .lead{font-size:var(--t);line-height:1.5;margin-top:8px}
 @supports(height:1svh){.paged.paged.paged h2{font-size:clamp(24px,3.9svh,31px)}}
 .paged.paged.paged .leaf h3{font-size:var(--h);line-height:1.35;letter-spacing:-.01em}
-/* What comes next: a row above the tabs. It takes in the height of the folded address bar, and shows there how far down the page the reader is. */
-.onward{display:none}
-.paged.paged.paged .onward{position:fixed;inset:auto 0 var(--tabs,56px);z-index:20;height:calc(var(--next) + var(--freed));min-height:0;display:block;padding:0 16px;border:0;border-top:1px solid light-dark(#b4b6c4,#4c5494);border-radius:0;background:light-dark(#eef0fb,#1c2150);color:var(--ink);font-size:14px;line-height:20px}
-.paged.paged.paged .onward::before{content:"";position:absolute;inset:-16px 0 0}
-.paged.paged.paged .onward div{height:calc(var(--next) - 1px);display:flex;align-items:center;justify-content:center;gap:8px}.paged.paged.paged .onward b{flex:none;color:var(--accent);font-weight:650}.paged.paged.paged .onward span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.paged.paged.paged .onward div::after{content:"";flex:none;width:8px;height:8px;margin:-4px 2px 0;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.paged.paged.paged .onward.up div::after{margin-top:4px;transform:rotate(225deg)}
-.paged.paged.paged .onward>i{display:block;height:min(6px,var(--freed));margin-top:calc((var(--freed) - min(6px,var(--freed)))/2 - 2px);border-radius:3px;overflow:hidden;background:light-dark(#c9cde8,#363d78)}.paged.paged.paged .onward i i{display:block;height:100%;background:var(--accent)}
-.paged.paged.paged .onward:focus-visible{outline-offset:-3px}
 /* First leaf */
 .paged.paged.paged #hero{flex:1;display:flex;flex-direction:column;padding:16px 0 0;width:100%}html.paged.paged.paged .top.leaf.leaf{padding-top:0;background:var(--band)}
 .paged.paged.paged #hero h1{font-size:clamp(26px,4.1vmax,34px)}@supports(height:1svh){.paged.paged.paged #hero h1{font-size:clamp(26px,4.1svh,34px)}}
 .paged.paged.paged #hero .intro p{font-size:var(--t);line-height:1.5}
 .paged.paged.paged .peek{position:relative;width:100%;flex:1 1 0;min-height:112px;margin-top:16px}.paged.paged.paged .peek button{position:absolute;inset:0;width:100%;height:100%;border-radius:12px;overflow:hidden}.paged.paged.paged .peek img{width:100%;height:100%;max-height:none;object-fit:cover;object-position:0 0}
-/* The word of an agent, and below it what the ledger adds */
-.paged.paged.paged .cases li{gap:0}.paged.paged.paged .cases h3{flex:none;margin:12px 0}
-.paged.paged.paged .cases li>p:not(.lead){flex:1;display:flex;flex-direction:column;justify-content:center;padding:12px 16px;font-size:calc(var(--t) + 1px);line-height:1.5;background:var(--card);border:1px solid var(--edge);border-radius:12px}.paged.paged.paged .cases li>.with:not(.lead){margin-top:8px;border-width:2px;border-color:var(--accent)}
+/* The word of an agent and what the ledger adds, side by side, all three cases on one leaf. page.js sets .slim, then .slimmer, where they need it to fit. */
+html.paged.paged.paged .cases{display:grid;gap:16px;margin-top:16px}.paged.paged.paged .cases li{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px;padding:0;border:0;border-radius:0;background:none}
+.paged.paged.paged .leaf .cases h3{grid-column:1/-1;margin:0;font-size:20px}
+.paged.paged.paged .cases p,.paged.paged.paged .cases .with{padding:10px 12px;font-size:16px;line-height:1.45;background:var(--card);border:1px solid var(--edge);border-radius:12px}.paged.paged.paged .cases .with{border:2px solid var(--accent);padding:9px 11px}.paged.paged.paged .cases b{margin:0;line-height:20px}
+.paged.paged.paged .slim.slim h2{font-size:22px}.paged.paged.paged .slim .lead{font-size:16px;margin-top:6px}.paged.paged.paged .slim .cases{gap:12px;margin-top:12px}.paged.paged.paged .slim .cases h3{font-size:18px}.paged.paged.paged .slim .cases p{padding:8px 10px}.paged.paged.paged .slim .cases .with{padding:7px 9px}.paged.paged.paged .slim .cases b{line-height:18px}
+.paged.paged.paged .slimmer .lead{font-size:15px}.paged.paged.paged .slimmer .cases{gap:9px;margin-top:10px}.paged.paged.paged .slimmer .cases li{gap:4px 8px}.paged.paged.paged .slimmer .cases h3{font-size:17px}.paged.paged.paged .slimmer .cases p{padding:7px 9px;font-size:15px}.paged.paged.paged .slimmer .cases .with{padding:6px 8px}html.paged.paged.paged .slimmer.leaf{padding:8px 16px calc(10px + var(--spare))}
 /* The rules, each with its capture */
 .paged.paged.paged .pairs li+li{border:0}.paged.paged.paged .pairs h3::before{content:none}
 .paged.paged.paged .pairs li>.wrap{flex:1;display:flex;flex-direction:column;width:100%}.paged.paged.paged .pairs .wrap>div>h3{margin-top:4px}.paged.paged.paged .pairs .lead+.wrap>div>h3{margin-top:12px}.paged.paged.paged .pairs p{font-size:var(--t);line-height:1.5}
@@ -277,30 +270,37 @@ html.paged.paged.paged :is(.cases,.rules.pairs,.choices){display:block;margin:0;
 .paged.paged.paged .pairs figure.tall img{margin-top:calc(-100%*57/390)}.paged.paged.paged .pairs figure.wide img{width:calc(100%*1180/410);margin:calc(-100%*118/410) 0 0 calc(-100%*90/410)}
 /* The three layouts */
 html.paged.paged.paged .scene.leaf{background:light-dark(#12163a,#0f1336);padding-top:16px}.paged.paged.paged .scene .part{flex:1;display:flex;flex-direction:column;width:100%}
-.paged.paged.paged .kinds{align-self:stretch;margin-top:12px}.paged.paged.paged .scene figure{flex:1;display:flex;flex-direction:column;height:auto;min-height:220px}.paged.paged.paged .scene figcaption{font-size:var(--t)}
+/* One finger moves them sideways, and the edge of the neighbour shows that there is one. The end of the row holds the swipe, so the browser does not take it for its own way back. */
+.swipe{flex:1;display:flex;gap:10px;margin-inline:-16px;padding-inline:28px;scroll-padding-inline:28px;overflow:auto hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}.swipe::-webkit-scrollbar{display:none}.swipe figure{scroll-snap-align:start;scroll-snap-stop:always}
+.swipe figcaption{transition:opacity .15s}.swipe [inert] figcaption{opacity:0}
+.paged.paged.paged .kinds{align-self:stretch;margin-top:12px}.paged.paged.paged .scene figure{flex:0 0 100%;display:flex;flex-direction:column;height:auto;min-height:220px}.paged.paged.paged .scene figcaption{font-size:var(--t)}
 .paged.paged.paged .scene figure button{position:relative;flex:1;width:100%}.paged.paged.paged .scene figure img,.paged.paged.paged .scene #panel-phone img{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:100%;max-height:100%}
 /* The ten screens, by what belongs together */
 .paged.paged.paged .shots{display:contents}.paged.paged.paged .shots .tiles{flex:1;margin-top:0;grid-auto-rows:minmax(0,1fr)}.paged.paged.paged .lead+.tiles{margin-top:16px}
+/* no taller than the whole capture, or its right edge is cut off */
+.paged.paged.paged .lead+.tiles{max-height:calc((50vw - 22px)*844/390 + 43px)}
 .paged.paged.paged .tiles button{display:flex;flex-direction:column;min-height:120px}.paged.paged.paged .tiles img{flex:1 1 0;min-height:0;height:0;aspect-ratio:auto}.paged.paged.paged .tiles span{flex:none}
 /* The design choices: one card with three rows */
 .paged.paged.paged .choices h3{margin:4px 0 12px}.paged.paged.paged .choices h2+h3{margin-top:12px}
-.paged.paged.paged .choices dl{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(3,auto 1fr);gap:0;margin:0;padding:0 16px;background:var(--card);border:1px solid var(--edge);border-radius:12px}
+.paged.paged.paged .choices dl{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;padding:0 16px;background:var(--card);border:1px solid var(--edge);border-radius:12px}
 .paged.paged.paged .choices dt{margin:0;padding-top:12px;font-size:14px;line-height:20px}.paged.paged.paged .choices dt+dd~dt{border-top:1px solid var(--edge)}.paged.paged.paged .choices dd{padding:2px 0 12px;font-size:var(--t);line-height:1.5}
-/* The structure in one window: the boxes and the arrows share what room there is */
+/* The structure in one window: the arrows take a little of the room that is left, the boxes none */
 .paged.paged.paged .leaf .title{font-size:clamp(18px,3vmax,24px)}@supports(height:1svh){.paged.paged.paged .leaf .title{font-size:clamp(18px,3svh,24px)}}
-.paged.paged.paged .flow{flex:1;margin-top:12px;grid-template-rows:repeat(7,auto);align-content:stretch}.paged.paged.paged .to{min-height:20px}.paged.paged.paged :is(.f-signed,.f-browser){min-height:32px}.paged.paged.paged .to{white-space:nowrap}
+.paged.paged.paged .flow{flex:1;margin-top:12px;grid-template-rows:auto minmax(32px,52px) auto minmax(20px,40px) auto minmax(20px,40px) auto;align-content:start}.paged.paged.paged .to{white-space:nowrap}
 .paged.paged.paged .flow .box{justify-content:center;padding:6px 10px}.paged.paged.paged .flow .box h3{font-size:16px;line-height:22px;letter-spacing:0}.paged.paged.paged .flow .box p{line-height:19px}
-/* How it is made */
-.paged.paged.paged .steps .path{flex:1;display:flex;flex-direction:column;margin-top:16px;padding:0;background:none;border:0}.paged.paged.paged .at+.path{margin-top:4px}
-.paged.paged.paged .path li{flex:1;padding-bottom:14px}.paged.paged.paged .path li:last-child{flex:0 1 auto}.paged.paged.paged .path h3{font-size:18px;line-height:24px}.paged.paged.paged .path p{font-size:var(--t);line-height:1.5}
-.paged.paged.paged .proof.leaf h3{margin-top:auto;font-size:calc(var(--h) + 2px)}.paged.paged.paged .proof.leaf p{font-size:calc(var(--t) + 1px);line-height:1.6;margin-top:12px}.paged.paged.paged .proof.leaf p:last-child{margin-bottom:auto}.paged.paged.paged .proof.leaf .at{margin-top:0;font-size:14px;line-height:20px}
-/* Two steps to a leaf: larger, and in the middle of the room */
-.paged.paged.paged .half .path{justify-content:center}.paged.paged.paged .half .path li:not(:last-child){flex:0 1 auto;padding-bottom:clamp(20px,8vmax,64px)}.paged.paged.paged .half .path h3{font-size:var(--h);line-height:1.35}.paged.paged.paged .half .path p{font-size:calc(var(--t) + 1px);margin-top:4px}
+/* How it is made: four boxes, two by two, in the order of their numbers */
+.paged.paged.paged .path{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px;padding:0;background:none;border:0}.paged.paged.paged .at+.path{margin-top:4px}
+.paged.paged.paged .path li,.paged.paged.paged .path li:last-child{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;align-items:center;gap:6px 8px;padding:12px;background:var(--card);border:1px solid var(--edge);border-radius:12px}
+.paged.paged.paged .path li:nth-child(n)::before,.paged.paged.paged .path li:nth-child(n)::after{content:none}
+.paged.paged.paged .path b{position:static;width:28px;height:28px}.paged.paged.paged .leaf .path h3{font-size:18px;line-height:24px}.paged.paged.paged .path p{grid-column:1/-1;margin:0;font-size:16px;line-height:1.45}
+.paged.paged.paged .proof{margin:16px 0 0;padding:0;border:0;border-radius:0;background:none}.paged.paged.paged .at+.proof{margin-top:4px}.paged.paged.paged .proof p{font-size:var(--t);line-height:1.5;margin-top:8px}.paged.paged.paged .path+.proof h3{font-size:19px}
+.paged.paged.paged .slim .path{margin-top:12px}.paged.paged.paged .slim .path li:nth-child(n){padding:10px}.paged.paged.paged .slim .path h3{font-size:17px}.paged.paged.paged .slim .proof p{font-size:16px;margin-top:4px}
+.paged.paged.paged .slimmer .path{margin-top:10px}.paged.paged.paged .slimmer .path li:nth-child(n){gap:4px 8px}.paged.paged.paged .slimmer .path p{font-size:15px;line-height:1.42}
 /* Getting started, down to the last line of the page */
-.paged.paged.paged #start.leaf{background:var(--band-2);padding:0}.paged.paged.paged #start .part{flex:1;padding:20px 16px 12px;width:100%}.paged.paged.paged #start footer{padding:4px 16px;background:var(--bg)}.paged.paged.paged #start footer a{color:var(--accent)}.paged.paged.paged #start footer :focus-visible{outline-color:var(--accent)}
+.paged.paged.paged #start.leaf{background:var(--band-2);padding:0}.paged.paged.paged #start .part{flex:1;padding:20px 16px 12px;width:100%}.paged.paged.paged #start footer{padding:4px 16px calc(4px + var(--spare));background:var(--bg)}.paged.paged.paged #start footer a{color:var(--accent)}.paged.paged.paged #start footer :focus-visible{outline-color:var(--accent)}
 .paged.paged.paged .docs a{padding:12px 0}
+.paged.paged.paged #start.slim .part{padding:12px 16px 4px}.paged.paged.paged #start.slim :is(.get,.docs){margin-top:12px}.paged.paged.paged #start.slim footer{padding-block:0 var(--spare)}
 /* Where a leaf is longer than the window, the same things stand closer together: page.js measures it and sets the class */
-html.tight.tight.tight.tight{--t:16px;--h:20px}html.tight.tight.tight .leaf.leaf{padding-top:8px;padding-bottom:10px}.tight.tight.tight .leaf h2{font-size:24px}.tight.tight.tight .at{margin-bottom:4px}
-.tight.tight.tight .choices dl{grid-template-columns:auto minmax(0,1fr);grid-template-rows:repeat(3,1fr);gap:0 12px;padding:0 14px}.tight.tight.tight .choices dt,.tight.tight.tight .choices dd{padding:6px 0;align-content:center;line-height:1.45}.tight.tight.tight .choices dt+dd~dd{border-top:1px solid var(--edge)}.tight.tight.tight .choices h2+h3,.tight.tight.tight .choices h3{margin:6px 0 8px}
-.tight.tight.tight .cases li>p:not(.lead){padding:6px 14px;font-size:var(--t)}.tight.tight.tight .cases h3{margin:8px 0}
-.paged.paged.paged .snug .title{font-size:18px}.paged.paged.paged .snug .flow{margin-top:8px}.paged.paged.paged .snug .flow .box{padding:3px 10px}.paged.paged.paged .snug .flow .box h3{line-height:20px}.paged.paged.paged .snug .flow .box p{line-height:18px}.paged.paged.paged .snug .to{min-height:16px}.paged.paged.paged .snug :is(.f-signed,.f-browser){min-height:26px}
+html.tight.tight.tight.tight{--t:16px;--h:20px}html.tight.tight.tight .leaf.leaf{padding-top:8px;padding-bottom:calc(10px + var(--spare))}.tight.tight.tight .leaf h2{font-size:24px}.tight.tight.tight .at{margin-bottom:4px}
+.tight.tight.tight .choices dl{grid-template-columns:auto minmax(0,1fr);gap:0 12px;padding:0 14px}.tight.tight.tight .choices dt,.tight.tight.tight .choices dd{padding:6px 0;align-content:center;line-height:1.45}.tight.tight.tight .choices dt+dd~dd{border-top:1px solid var(--edge)}.tight.tight.tight .choices h2+h3,.tight.tight.tight .choices h3{margin:6px 0 8px}
+.paged.paged.paged .snug .title{font-size:18px}.paged.paged.paged .snug .flow{margin-top:8px}.paged.paged.paged .snug .flow .box{padding:3px 10px}.paged.paged.paged .snug .flow .box h3{line-height:20px}.paged.paged.paged .snug .flow .box p{line-height:18px}.paged.paged.paged .snug .flow{grid-template-rows:auto minmax(26px,44px) auto minmax(16px,32px) auto minmax(16px,32px) auto}

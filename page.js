@@ -76,23 +76,39 @@ $('shots').onkeydown = e => { if (e.target.classList.contains('reel') && /^Arrow
 $('shut').onclick = () => $('large').close();
 $('large').onclick = e => { if (e.target === $('large')) $('large').close(); };
 
-// ---- The three layouts, one tab each: click, or the arrow keys, Home and End
+// ---- The three layouts, one tab each: click, or the arrow keys, Home and End. On a phone held upright they also stand side by side for the finger (swipe), and the tabs follow it.
 const kinds = [...$('kinds').children];
-let layout = null;
-function tab(d, focus) {
+let layout = null, swipe = null, aim = -1;
+function lit(d) {
   layout = d;
   for (const b of kinds) {
-    const on = b.dataset.d === d;
+    const on = b.dataset.d === d, panel = $('panel-' + b.dataset.d);
     b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
-    $('panel-' + b.dataset.d).hidden = !on;
-    if (on && focus) b.focus({ preventScroll: true });
+    panel.hidden = !on && !swipe; panel.inert = !on && !!swipe;
   }
 }
+const slide = () => Math.round(swipe.scrollLeft / pace(swipe));
+function tab(d, focus, glide) {
+  lit(d);
+  const i = kinds.findIndex(b => b.dataset.d === d);
+  if (focus) kinds[i].focus({ preventScroll: true });
+  if (!swipe) return;
+  aim = slide() === i ? -1 : i; // on the way there the tabs stay as they are
+  swipe.scrollTo({ left: i * pace(swipe), behavior: glide && moves() ? 'smooth' : 'instant' });
+}
+function sideways() {
+  swipe = add($('screens').firstElementChild, null, 'div', 'swipe');
+  undo.push(() => { swipe = null; });
+  put(swipe, null, ...kinds.map(b => $('panel-' + b.dataset.d)));
+  for (const i of swipe.querySelectorAll('img')) i.loading = 'eager'; // the neighbour is there when the finger brings it in
+  swipe.onscroll = () => { const i = slide(); if (i === aim) aim = -1; if (aim < 0 && kinds[i] && kinds[i].dataset.d !== layout) lit(kinds[i].dataset.d); };
+  swipe.ontouchstart = () => { aim = -1; };
+}
 $('rule-list').onclick = e => { const b = e.target.closest('button'); if (b) enlarge(b.firstChild); };
-$('kinds').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.d); };
+$('kinds').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.d, false, true); };
 $('kinds').onkeydown = e => {
   const n = kinds.length, i = kinds.findIndex(b => b.dataset.d === layout), to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
-  if (to !== undefined) { e.preventDefault(); tab(kinds[to].dataset.d, true); }
+  if (to !== undefined) { e.preventDefault(); tab(kinds[to].dataset.d, true, true); }
 };
 for (const b of document.querySelectorAll('.peek button, .scene figure button')) b.onclick = () => enlarge(b.firstChild);
 
@@ -273,79 +289,93 @@ function parts(id, els, head) {
     leaf(e);
   });
 }
+// Longer than the window: the same things stand closer together, in one step or two
+const view = () => probe.offsetHeight + probe.offsetWidth - bar.offsetHeight; // the leaf with its spare room (page.css)
+const long = (e, more = 0) => { e.style.minHeight = '0'; const h = e.offsetHeight + more; e.style.minHeight = ''; return h > view() + 1; };
+const fits = (e, more, ...steps) => ['', ...steps].some(s => { e.classList.remove('slim', 'slimmer'); if (s) e.classList.add(...s.split(' ')); return !long(e, more); });
+const LINE = 28; // the line that says which part of its section a leaf is
+// A second leaf for what the first one of a section has no room for
+const rest = (id, tag, name, ...nodes) => { const e = add($(id), null, 'div', 'part more'); put(tag ? add(e, null, tag, name) : e, null, ...nodes); return e; };
 function leafOut() {
   watch?.disconnect();
   for (const f of undo.reverse()) f();
   undo = []; leaves = []; now = 0;
+  for (const a of posts) a.style.removeProperty('--p');
 }
+const ENDS = { reviews: .97, verification: 1.42, grants: 1.55, tests: 1.4, history: 1.55, rules: 1.18 };
 function leafUp() {
   const all = (id, q) => [...$(id).querySelectorAll(q)];
   leaf($('hero').parentElement);
-  parts('problem', all('problem', '.cases > li'), true);
+  // The three cases on one leaf, or on two where the window is too small for them
+  const cases = $('problem').firstElementChild;
+  mark(cases, 'leaf'); undo.push(() => cases.classList.remove('slim', 'slimmer'));
+  if (fits(cases, 0, 'slim', 'slim slimmer')) leaves.push(cases);
+  else {
+    const more = rest('problem', 'ul', 'cases', ...all('problem', '.cases > li').slice(1));
+    parts('problem', [cases, more], false);
+    fits(cases, 0, 'slim', 'slim slimmer'); fits(more, 0, 'slim', 'slim slimmer');
+  }
   // Each rule brings its capture: the phone layout, or for the work rules, which have none, the part of the tablet layout that says it
   for (const img of all('rule-list', 'figure img')) {
     const id = img.src.match(/shots\/([\w-]+)-tablet-/)[1], was = ['src', 'width', 'height'].map(n => [n, img.getAttribute(n)]), figure = img.closest('figure');
     mark(figure, id === 'rules' ? 'wide' : 'tall');
+    // The picture ends where the capture has nothing more to show
+    figure.style.maxHeight = `calc((100vw - 32px)*${ENDS[id]})`; undo.push(() => figure.removeAttribute('style'));
     if (id === 'rules') continue;
     undo.push(() => { for (const [n, v] of was) img.setAttribute(n, v); });
     img.src = `${base}shots/${id}-phone-${lang()}.webp`; img.width = 390; img.height = 844;
   }
   parts('rules', all('rule-list', ':scope > li'), true);
-  leaf($('screens'));
+  leaf($('screens')); sideways();
   parts('all', [...$('shots').children], true);
   parts('design', all('design', '.choices > li'), true);
   const picture = $('design').lastElementChild;
   named(picture, 'structure'); leaf(picture);
-  // Longer than the window: first the same things stand closer together, and what is still longer scrolls inside its leaf
-  const view = probe.offsetHeight - bar.offsetHeight - document.querySelector('.tabs').offsetHeight - 32, long = e => e.offsetHeight > view + 1;
-  if (leaves.some(e => e.matches('li') && long(e))) root.classList.add('tight');
+  if (leaves.some(e => e.matches('.choices li, .pairs li') && long(e))) root.classList.add('tight');
   if (long(picture)) mark(picture, 'snug');
-  // How it is made: the four steps stay together where they fit, and part in the middle where they don't
-  const path = $('making').querySelector('.path'), proof = $('making').querySelector('.proof'), steps = add(path.parentElement, path.parentElement.firstChild, 'div', 'steps'), rest = [...path.children].slice(2);
-  put(steps, null, ...all('making', 'h2, .lead'), path);
-  const made = [steps];
-  steps.classList.add('leaf');
-  if (steps.scrollHeight + 28 > view + 1 && (steps.style.minHeight = 0, steps.offsetHeight + 28 > view + 1)) {
-    const more = add(path.parentElement.parentElement, proof, 'div', 'steps');
-    put(add(more, null, 'ol', 'path'), null, ...rest);
-    made.push(more);
-    made.forEach(e => mark(e, 'half'));
+  // How it is made: all of it on one leaf, or the four steps and then the tests. Only where not even the steps fit do they part, two and two.
+  const made = $('making').firstElementChild;
+  mark(made, 'leaf'); undo.push(() => made.classList.remove('slim', 'slimmer'));
+  if (fits(made, 0, 'slim')) leaves.push(made);
+  else {
+    const proof = rest('making', '', '', made.querySelector('.proof')), cut = [made, proof];
+    if (!fits(made, LINE, 'slim', 'slim slimmer')) { 
+      const half = rest('making', 'ol', 'path', ...all('making', '.path > li').slice(2));
+      $('making').insertBefore(half, proof); cut.splice(1, 0, half);
+      for (const e of [made, half]) fits(e, LINE, 'slim', 'slim slimmer');
+    }
+    parts('making', cut, false);
   }
-  steps.style.minHeight = '';
-  parts('making', [...made, proof], false);
   put($('start'), null, document.querySelector('footer'));
-  leaf($('start'));
+  leaf($('start')); undo.push(() => $('start').classList.remove('slim', 'slimmer')); fits($('start'), 0, 'slim');
   // A capture with too little room left says nothing: then the text has the leaf to itself
   for (const f of all('rule-list', 'figure')) if (f.offsetHeight < 110) mark(f, 'none');
-  watch = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting) { now = leaves.indexOf(e.target); next(); } }, { rootMargin: '-45% 0px -54% 0px' });
+  watch = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting) { now = leaves.indexOf(e.target); shine(); } }, { rootMargin: '-45% 0px -54% 0px' });
   for (const e of leaves) watch.observe(e);
 }
-// The row above the tabs names what comes next, so no leaf looks like the end of the page
-const title = e => [...(e.querySelector('h2') ? [e.querySelector('h2')] : e.querySelector('.tiles') ? e.querySelectorAll('.tiles span') : e.querySelectorAll('h3'))].slice(0, e.classList.contains('steps') || e.querySelector('.tiles') ? 4 : 1).map(x => x.textContent).join(', ');
-function next() {
-  const to = leaves[now + 1], b = $('onward');
-  b.innerHTML = `<div><b>${to ? (ko ? '다음' : 'Next') : (ko ? '맨 위로' : 'Back to top')}</b><span></span></div><i><i style="width:${(now + 1) / leaves.length * 100}%"></i></i>`;
-  b.querySelector('span').textContent = to ? title(to) : '';
-  b.classList.toggle('up', !to);
+// Which of the five signposts a section belongs to: what has none of its own belongs to the one before it
+const posts = [...document.querySelectorAll('.tabs a')];
+const post = e => { const id = (e.closest('section') || $('hero')).id; return { problem: 'hero', all: 'screens', making: 'design' }[id] || id; };
+// The line under each of them fills as the page moves on through its leaves
+function shine() {
+  for (const a of posts) { const own = leaves.filter(e => '#' + post(e) === a.hash); a.style.setProperty('--p', own.filter(e => leaves.indexOf(e) <= now).length / own.length); }
 }
-$('onward').onclick = () => (leaves[now + 1] || leaves[0]).scrollIntoView({ block: 'start' });
 // Cut the page anew when the phone is turned or shares its window, and stay at the same leaf. On its side there are no leaves, so what is at the top there is kept as the reader scrolls on:
 // once the phone is turned, the page has already taken its other shape.
 let aside = null;
-addEventListener('scroll', () => { if (aside && innerWidth === aside.width && Math.abs(scrollY - aside.y) > 8) aside.at = [...document.querySelectorAll('.top, #problem .cases > li, #rule-list > li, #screens, #all, #design .choices > li, #design > :last-child, #making .path, #making .proof, #start')].findLast(e => e.getBoundingClientRect().top < bar.offsetHeight + 40); }, { passive: true });
+addEventListener('scroll', () => { if (aside && innerWidth === aside.width && Math.abs(scrollY - aside.y) > 8) aside.at = [...document.querySelectorAll('.top, main > section, .cases > li, #rule-list > li, .choices > li, #design > :last-child, .path > li, .proof')].findLast(e => e.getBoundingClientRect().top < bar.offsetHeight + 40); }, { passive: true });
 function lay() {
-  const was = cut, y = scrollY, spot = aside?.at || leaves[now]?.querySelector('.path > *') || leaves[now], home = spot?.closest('section');
+  const was = cut, y = scrollY, spot = aside?.at || leaves[now]?.querySelector('.more h3') || leaves[now], home = spot?.closest('section');
   leafOut();
   gallery();
   cut = shape();
   root.classList.toggle('paged', !!cut); root.classList.remove('tight');
-  $('onward').hidden = !cut;
-  aside = cut || !was && template() !== 'phone' ? null : { at: spot, width: innerWidth };
+  tab(layout || template());
+  aside = cut || !was && template() !== 'phone' ? null : { at: spot?.isConnected ? spot : home, width: innerWidth };
   const stay = () => { const to = spot?.isConnected ? spot.closest('.leaf') || spot : home; if (to && y && (was || cut)) to.scrollIntoView({ block: 'start', behavior: 'instant' }); };
   if (!cut) { stay(); if (aside) aside.y = scrollY; return; }
-  root.style.setProperty('--tabs', document.querySelector('.tabs').offsetHeight + 'px');
   root.style.setProperty('--bar', bar.offsetHeight + 'px');
-  leafUp(); next(); stay();
+  leafUp(); tab(layout); shine(); stay();
 }
 const relay = () => { if (shape() !== cut) { lay(); art(); } };
 addEventListener('resize', relay);
@@ -368,10 +398,8 @@ new ResizeObserver(() => root.style.setProperty('--bar', bar.offsetHeight + 'px'
 // The bars mark the section in the middle of the window
 const seen = new IntersectionObserver(list => {
   for (const e of list) if (e.isIntersecting) for (const a of document.querySelectorAll('.tabs a, .links .sec')) {
-    // The five tabs of the phone cover every section: what has no tab of its own belongs to the one before it
-    const id = e.target.dataset.of || e.target.id || 'hero'; section = e.target.id || 'hero';
-    const of = a.parentElement.className === 'tabs' ? { problem: 'hero', making: 'design' }[id] || id : id;
-    a.hash === '#' + of ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
+    section = e.target.id || 'hero';
+    a.hash === '#' + (posts.includes(a) ? post(e.target) : e.target.dataset.of || section) ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
   }
 }, { rootMargin: '-45% 0px -54% 0px' });
 for (const s of document.querySelectorAll('.top, main > section')) seen.observe(s);
