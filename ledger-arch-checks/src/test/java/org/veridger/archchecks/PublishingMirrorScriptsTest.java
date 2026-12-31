@@ -5,10 +5,7 @@ package org.veridger.archchecks;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +20,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The scripts through which a build takes its packages from the mirror and hands them to its other jobs, run in the shell of this host with values that no
+ * The scripts through which a build takes its packages from the mirror, run in the shell of this host with values that no
  * server knows. What the init script of Gradle does in a build is the subject of PackageMirrorTest of build-logic.
  */
 @VeridgerKind("UNIT")
@@ -31,7 +28,6 @@ class PublishingMirrorScriptsTest {
 
     private static final String GRADLE = "configure-nexus-gradle-mirror.sh";
     private static final String HIDE = "hide-nexus-mirror.sh";
-    private static final String HAND_OVER = "hand-over-libraries.sh";
     private static final String ADDRESS = "https://mirror.example.test:8443/base/";
 
     @TempDir
@@ -106,80 +102,5 @@ class PublishingMirrorScriptsTest {
         assertThat(run(GRADLE, environment))
                 .isEqualTo(new WorkflowScript.Ran(1, List.of("The address of the Nexus mirror is no https address.")));
         assertThat(work.resolve("gradle-home")).doesNotExist();
-    }
-
-    /** Puts a library whose metadata name the mirror where the build job collects them. */
-    private Path collected() throws IOException {
-        Path file = work.resolve(".gradle/libraries/modules-2/metadata.bin");
-        Files.createDirectories(file.getParent());
-        return Files.writeString(file, "from " + ADDRESS);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8052")
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    @DisplayName("the libraries leave a job as one file that does not hold the address of the mirror, and only the key opens it")
-    void theLibrariesAreHandedOverEncrypted() throws IOException, InterruptedException {
-        Path file = collected();
-        Map<String, String> job = Map.of("NEXUS_MIRROR_URL", ADDRESS, "GRADLE_ENCRYPTION_KEY", "a+key/of=");
-
-        WorkflowScript.Ran sealed = WorkflowScript.run(work, HAND_OVER, job, "seal");
-
-        assertThat(sealed.exit()).as("%s", sealed.output()).isZero();
-        assertThat(Files.readString(work.resolve(".gradle/libraries.sealed"), StandardCharsets.ISO_8859_1))
-                .doesNotContain("mirror.example.test", "metadata.bin");
-        Files.writeString(file, "");
-        Map<String, String> other = Map.of("NEXUS_MIRROR_URL", ADDRESS, "GRADLE_ENCRYPTION_KEY", "another");
-        assertThat(WorkflowScript.run(work, HAND_OVER, other, "open").exit()).isNotZero();
-        assertThat(file).isEmptyFile();
-        assertThat(WorkflowScript.run(work, HAND_OVER, job, "open").exit()).isZero();
-        assertThat(file).hasContent("from " + ADDRESS);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8143")
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    @DisplayName("a file of the libraries that somebody has changed, shortened or made without the key is refused before it is unpacked")
-    void changedLibrariesAreRefused() throws IOException, InterruptedException {
-        Path file = collected();
-        Map<String, String> job = Map.of("NEXUS_MIRROR_URL", ADDRESS, "GRADLE_ENCRYPTION_KEY", "a+key/of=");
-        assertThat(WorkflowScript.run(work, HAND_OVER, job, "seal").exit()).isZero();
-        Path sealed = work.resolve(".gradle/libraries.sealed");
-        byte[] whole = Files.readAllBytes(sealed);
-        byte[] changed = whole.clone();
-        changed[whole.length / 2] ^= 1;
-        byte[] withoutCode = Arrays.copyOfRange(whole, 65, whole.length);
-        Files.writeString(file, "");
-
-        for (byte[] other : List.of(changed, Arrays.copyOf(whole, whole.length - 1), withoutCode)) {
-            Files.write(sealed, other);
-            WorkflowScript.Ran opened = WorkflowScript.run(work, HAND_OVER, job, "open");
-            assertThat(opened.exit()).isEqualTo(1);
-            assertThat(opened.output()).containsExactly("The file of the libraries is not the one that was sealed with this key.");
-        }
-
-        assertThat(file).isEmptyFile();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8053")
-    @Test
-    @Timeout(value = 60, unit = TimeUnit.SECONDS)
-    @DisplayName("without the key the libraries of the mirror do not leave the job, and a fork, which has no mirror, hands its own over")
-    void withoutAKeyOnlyPublicLibrariesLeaveTheJob() throws IOException, InterruptedException {
-        Path file = collected();
-        Map<String, String> noKey = Map.of("NEXUS_MIRROR_URL", ADDRESS, "GRADLE_ENCRYPTION_KEY", "");
-
-        WorkflowScript.Ran refused = WorkflowScript.run(work, HAND_OVER, noKey, "seal");
-
-        assertThat(refused.exit()).isEqualTo(1);
-        assertThat(refused.output()).hasSize(1).allMatch(line -> line.contains("GRADLE_ENCRYPTION_KEY"));
-        assertThat(work.resolve(".gradle/libraries.sealed")).doesNotExist();
-
-        Map<String, String> fork = Map.of("NEXUS_MIRROR_URL", "", "GRADLE_ENCRYPTION_KEY", "");
-        assertThat(WorkflowScript.run(work, HAND_OVER, fork, "open").exit()).as("a cache without an entry").isZero();
-        assertThat(WorkflowScript.run(work, HAND_OVER, fork, "seal").exit()).isZero();
-        Files.writeString(file, "");
-        assertThat(WorkflowScript.run(work, HAND_OVER, fork, "open").exit()).isZero();
-        assertThat(file).isNotEmptyFile();
     }
 }

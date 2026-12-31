@@ -55,7 +55,7 @@ class WindowsInstallSystemTest {
     @TempDir
     Path work;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEWHF1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0139")
     @Test
     @DisplayName("a new installation on Windows starts both services as LocalService, and both answer their health check")
     void aNewInstallationStartsBothServices() throws Exception {
