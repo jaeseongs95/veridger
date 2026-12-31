@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -453,6 +455,17 @@ class HeadlessBrowserTest {
         return hasDigit;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWRD06")
+    @Test
+    @DisplayName("AWM-18: a process of the browser that is still running after it was killed fails the run")
+    void awm18_aProcessThatDoesNotEndFailsTheRun() {
+        ProcessTree tree = ProcessTree.empty();
+        tree.add(new Unkillable(Long.MAX_VALUE));
+
+        assertThatThrownBy(() -> HeadlessBrowser.stopTree(tree, Duration.ZERO)).isInstanceOf(IOException.class)
+                .hasMessageContaining("still alive").hasMessageContaining("pid " + Long.MAX_VALUE);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1339")
     @Test
     @DisplayName("isStandInChild matches standalone sleep, BusyBox sleep on Alpine, and Windows ping.exe while ignoring shells")
@@ -538,5 +551,59 @@ class HeadlessBrowserTest {
 
     private static String systemTool(String name) {
         return Path.of(System.getenv("SystemRoot"), "System32", name).toString();
+    }
+
+    /** A process that no kill ends. */
+    private record Unkillable(long pid) implements ProcessHandle {
+
+        @Override
+        public Optional<ProcessHandle> parent() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Stream<ProcessHandle> children() {
+            return Stream.empty();
+        }
+
+        @Override
+        public Stream<ProcessHandle> descendants() {
+            return Stream.empty();
+        }
+
+        @Override
+        public Info info() {
+            return ProcessHandle.current().info();
+        }
+
+        @Override
+        public CompletableFuture<ProcessHandle> onExit() {
+            return new CompletableFuture<>();
+        }
+
+        @Override
+        public boolean supportsNormalTermination() {
+            return false;
+        }
+
+        @Override
+        public boolean destroy() {
+            return false;
+        }
+
+        @Override
+        public boolean destroyForcibly() {
+            return false;
+        }
+
+        @Override
+        public boolean isAlive() {
+            return true;
+        }
+
+        @Override
+        public int compareTo(ProcessHandle other) {
+            return Long.compare(pid, other.pid());
+        }
     }
 }

@@ -15,8 +15,11 @@ import org.veridger.client.HttpConnections;
 @Configuration(proxyBeanMethods = false)
 public class TransferClientConfiguration {
 
-    /** A client of its own, apart from every other of the program: the signed ticket of a transfer is its only credential. */
-    @Bean
+    /**
+     * A client of its own, apart from every other of the program: the signed ticket of a transfer is its only credential. The end
+     * of the program does not wait for a transfer to finish, which the same command resumes.
+     */
+    @Bean(destroyMethod = "shutdownNow")
     @Lazy
     HttpClient transferClient() {
         return HttpConnections.clientOfThisProcess();
