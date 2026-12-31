@@ -310,13 +310,17 @@ keep their own, under the key of the libraries, the job, the group and `gradle.p
 the latest release.
 
 A run of the repository checks other than on `main` also publishes its test results to the project ledger: the job `ledger`
-joins the results of every group of both systems into one run, also after a failed group, for the milestone that the
+joins the results of the groups of both systems into one run, for the milestone that the
 repository variable `VERIDGER_MILESTONE` names, or else the `version` of `gradle.properties`
 (secrets `VERIDGER_CI_TOKEN` and `VERIDGER_SERVER_URL`). A manual run (`gh workflow run repository-checks.yml --ref <branch>`)
 first syncs the lists of the tests with its OIDC token, which the OIDC trust policy of the project admits (audience
 `veridger-ci`; a workflow that calls the checks grants `id-token: write`), and then analyses the branch into the SonarQube
 project `veridger` with the secret `SONAR_DEVELOP_TOKEN`, one analysis at a time. A pull request publishes and does not sync.
 A run of a fork or of Dependabot has no secrets and says that it published nothing.
+
+The first test group or license check that fails cancels the whole run (the jobs `stop the run after ...`; a workflow that calls
+the checks grants `actions: write`). The job `ledger` still runs and publishes the results of the groups that finished. It fails when
+the milestone that it names is released already (its tag stands on another commit); the run summary names the milestone.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
 the merged release commit (the second parent of the merge commit on `main`) and refreshes the badges only when that commit
