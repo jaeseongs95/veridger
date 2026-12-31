@@ -20,6 +20,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * What the MCP tests add to the server under test: the database ({@link McpTestDatabase}), the defect categories of
@@ -89,7 +90,7 @@ public class McpTestInfrastructure {
     }
 
     @Bean
-    SharedSeeds sharedSeeds(ApplicationContext context) {
-        return new SharedSeeds(context);
+    SharedSeeds sharedSeeds(ApplicationContext context, TestSql sql) {
+        return new SharedSeeds(context, sql);
     }
 }
