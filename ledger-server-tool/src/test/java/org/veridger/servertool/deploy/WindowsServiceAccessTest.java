@@ -340,7 +340,7 @@ class WindowsServiceAccessTest {
         return spec.arguments().getFirst().endsWith("takeown.exe");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10746")
     @Test
     @DisplayName("taking the change back succeeds where a folder is closed to the administrators, which a service does with "
             + "its own folders, and leaves it closed as before")
@@ -380,7 +380,7 @@ class WindowsServiceAccessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10747")
     @Test
     @DisplayName("a path that cannot be put back is named in the failure, and the other paths are put back")
     void theFailureNamesThePathThatCannotBePutBack() throws IOException {
@@ -397,7 +397,7 @@ class WindowsServiceAccessTest {
         assertThat(AclAccess.read(etc)).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10748")
     @Test
     @DisplayName("what the services get on the home lets them resolve the real path of a folder below it, as they do at their start")
     void theFoldersBelowTheHomeCanBeResolved() throws IOException {

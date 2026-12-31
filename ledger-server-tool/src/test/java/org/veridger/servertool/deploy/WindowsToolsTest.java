@@ -25,7 +25,7 @@ class WindowsToolsTest {
     @TempDir
     Path tmp;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10749")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("a folder whose ACL was written takes no entry from the folders above when its ACL is changed by hand, and "
@@ -58,7 +58,7 @@ class WindowsToolsTest {
         assertThat(principals(log)).containsOnly(self, service);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10750")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("a folder keeps its entries when the folder above hands down the same ones, as SYSTEM and Administrators are "
