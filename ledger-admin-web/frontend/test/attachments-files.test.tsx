@@ -2,7 +2,7 @@
 // The files of an attachment: their details and the page that shows one of them.
 import { screen, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { closeDialog, openPage, openRow, type PageData, sample } from "./page";
 
 veridgerKind("UNIT");
@@ -92,4 +92,57 @@ test("the viewer shows a log with its lines, an image by its address and says wh
 
   await openPage(await panel("attachment-view-md", { state: "NOT_FOUND", files: [] }));
   expect(screen.getByText("This attachment does not exist.")).toBeDefined();
+}));
+
+/** The details of an attachment as the server lists several files: the text of none is with them. */
+async function listed() {
+  const data = await panel("attachment-details");
+  const attachment = data.props.attachment as { files: Files };
+  const files = attachment.files.map((file) => ({ ...file, state: "TEXT", text: "" }));
+  const page = { ...data, props: { ...data.props, attachment: { ...attachment, files } } };
+  /** The answer of the viewer of one file. */
+  const viewed = (seq: number, text: string) =>
+    new Response(JSON.stringify({ component: "attachment-view-md", props: { attachment: { ...attachment, files: [{ ...files[seq], text }] } } }));
+  return { page, viewed };
+}
+
+test("the text of a file of a list is read when it is opened, and a late answer of a file closed before is not shown", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA402", async () => {
+  const { page, viewed } = await listed();
+  let answerFirst: (answer: Response) => void = () => {};
+  const fetched = vi.spyOn(globalThis, "fetch");
+  fetched.mockImplementationOnce(() => new Promise<Response>((resolve) => (answerFirst = resolve)));
+  fetched.mockResolvedValueOnce(viewed(1, "the second text"));
+  const { user } = await openPage(page);
+  expect(fetched).not.toHaveBeenCalled();
+
+  await openRow(user, /^재현-기록\.md/);
+  expect(fetched.mock.calls[0]![0]).toBe(`/attachments/${id}/view?seq=0`);
+  expect(fetched.mock.calls[0]![1]!.headers).toMatchObject({ "X-Inertia": "true" });
+  await closeDialog(user);
+  const second = await openRow(user, /^render\.log/);
+  expect((await within(second).findByRole("region", { name: "render.log" })).textContent).toContain("the second text");
+  answerFirst(viewed(0, "the first text"));
+
+  await vi.waitFor(() => expect(second.textContent).toContain("the second text"));
+  expect(second.textContent).not.toContain("the first text");
+}));
+
+test("a text that could not be read is asked for again, with the focus left in the popup", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA403", async () => {
+  const { page, viewed } = await listed();
+  const fetched = vi.spyOn(globalThis, "fetch");
+  fetched.mockResolvedValueOnce(new Response("", { status: 500 }));
+  fetched.mockResolvedValueOnce(viewed(1, "read the second time"));
+  fetched.mockResolvedValueOnce(new Response("", { status: 401 }));
+  const { user } = await openPage(page);
+
+  const popup = await openRow(user, /^render\.log/);
+  expect(await within(popup).findByText("Could not load the text.")).toBeDefined();
+  within(popup).getByRole("button", { name: "Try again" }).focus();
+  await user.keyboard("{Enter}");
+  expect((await within(popup).findByRole("region", { name: "render.log" })).textContent).toContain("read the second time");
+  expect(popup.contains(document.activeElement)).toBe(true);
+
+  await closeDialog(user);
+  const again = await openRow(user, /^render\.log/);
+  expect(await within(again).findByText(/Your session has expired/)).toBeDefined();
 }));
