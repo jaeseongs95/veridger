@@ -8,6 +8,7 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.util.backoff.BackOff;
 import org.veridger.client.HttpConnections;
 import org.veridger.commandline.InstallDefaults;
@@ -24,14 +25,15 @@ final class TransferTestBeans {
 
     /**
      * A new container of the transfer clients; the caller closes it. A double takes the place of the product class or of the
-     * value (the wait while the server is busy, the idle time of a download) that it is an instance of.
+     * value (the wait while the server is busy, the idle time of a download) that it is an instance of. The reads of a download
+     * run on the executor of the product's configuration.
      */
     static AnnotationConfigApplicationContext context(Object... doubles) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         List<Object> values = new java.util.ArrayList<>(List.of(doubles));
         for (Object otherwise : List.of(JsonMapper.builder().build(), TransferHttp.busyWaits(), DownloadClient.IDLE,
-                HttpConnections.clientOfThisProcess())) {
-            if (List.of(JsonMapper.class, BackOff.class, Duration.class, HttpClient.class).stream()
+                HttpConnections.clientOfThisProcess(), new TransferConfiguration().idleReadExecutor())) {
+            if (List.of(JsonMapper.class, BackOff.class, Duration.class, HttpClient.class, AsyncTaskExecutor.class).stream()
                     .noneMatch(type -> type.isInstance(otherwise) && values.stream().anyMatch(type::isInstance))) {
                 values.add(otherwise);
             }

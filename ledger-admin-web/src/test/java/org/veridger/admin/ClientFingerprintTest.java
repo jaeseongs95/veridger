@@ -24,6 +24,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.web.DefaultRedirectStrategy;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
@@ -200,7 +201,7 @@ class ClientFingerprintTest {
             givens.registerBean(ServerProperties.class, ServerProperties::new);
             givens.registerBean(SessionSignIn.class, () -> signIn);
         }, AdminSessionCookies.class, OwnerActorResolver.class, AdminSessionContextRepository.class,
-                AdminSessionLogoutHandler.class, AdminSessionFilter.class);
+                AdminSessionLogoutHandler.class, AdminSessionFilter.class, DefaultRedirectStrategy.class);
 
         // Logout handler with unavailable service still clears auth cookie safely without throwing
         AdminSessionLogoutHandler logout = setup.getBean(AdminSessionLogoutHandler.class);

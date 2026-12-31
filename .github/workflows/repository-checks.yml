@@ -268,33 +268,39 @@ jobs:
       # part of every page in a browser (the longest test of all; the admin web group leaves it out).
       matrix:
         include:
-          - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: web
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:check :ledger-admin-web:jacocoTestReport -x :ledger-admin-web:frontendTest"
             opened: none
+          - group: web-opened-desktop-1
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
+            shard: "1/2"
+          - group: web-opened-desktop-2
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
+            shard: "2/2"
+          - group: web-opened-tablet
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
           # the tests of the pages in jsdom have a runner of their own, on which Vitest takes every processor
           - group: web-pages
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
             vitest-workers: "4"
+          - group: core
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: phone
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
-          - group: web-opened-desktop
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: desktop
+          - group: cli
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli ledger-client-resident"
           - group: system
             modules: "ledger-system-test"
     env:
@@ -330,7 +336,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up Python
-        if: matrix.group == 'core' || matrix.group == 'system'
+        if: matrix.group == 'core' || startsWith(matrix.group, 'system')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
@@ -421,7 +427,7 @@ jobs:
         run: nohup bash .github/scripts/thread-dumps.sh 38 > "$RUNNER_TEMP/thread-dumps.txt" 2>&1 < /dev/null &
 
       - name: Install pytest for the tests of the pytest adapter
-        if: matrix.group == 'core' || matrix.group == 'system'
+        if: matrix.group == 'core' || startsWith(matrix.group, 'system')
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
       # A failure of a step before this one does not keep the tests from running once the database stands: the job still
@@ -433,6 +439,8 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          OPENED_PARTS_SHARD: ${{ matrix.shard }}
+          SERVICE_ACCOUNT_SHARD: ${{ matrix.service-accounts }}
           VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
@@ -450,6 +458,8 @@ jobs:
             for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
           fi
           if [[ -n "$OPENED_PARTS" ]]; then tasks+=("-Pledger.test.openedParts=$OPENED_PARTS"); fi
+          if [[ -n "$OPENED_PARTS_SHARD" ]]; then tasks+=("-Pledger.test.openedPartsShard=$OPENED_PARTS_SHARD"); fi
+          if [[ -n "$SERVICE_ACCOUNT_SHARD" ]]; then tasks+=("-Pledger.test.serviceAccountShard=$SERVICE_ACCOUNT_SHARD"); fi
           # a suite that fails does not keep the later ones from running: one run shows every failure of the group
           ./gradlew --no-daemon --parallel --max-workers=3 --continue \
             -Pledger.ci.testsRun=true \
@@ -538,12 +548,14 @@ jobs:
     strategy:
       # every group runs to its end, so one run shows every failure
       fail-fast: false
-      # Eleven groups run in parallel. Each uses its own runner and test database.
+      # Each group uses its own runner and test database. The longest come first in the list, because the plan gives no more
+      # than twenty runners at once.
       # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
       # (the two longest integration suites).
       # Separate groups run the command line unit checks, the command line process tests, the client hook, the admin web,
       # and the packaged system test. The test of the admin web that opens every part of every page in a browser is the longest
-      # test of all: the admin web group leaves it out, and a group for each device runs it.
+      # test of all: the admin web group leaves it out, and a group for each device runs it, in two shards of the pages for the
+      # desktop and the tablet. The tests of the installed services of the packaged system are shared between two more groups.
       # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
       # Because they are the longest Windows suite, they have a dedicated runner.
       # Their classes run four at a time in one test JVM (see ledger-server-tool/build.gradle.kts).
@@ -553,20 +565,16 @@ jobs:
       # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
-          - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
-          - group: core-database
-            modules: "ledger-database"
-          - group: core-server
-            modules: "ledger-application ledger-mcp-server"
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
-            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
-          - group: cli-process
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
-            tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
-          - group: hook
-            modules: "ledger-client-resident"
+          - group: web-opened-desktop-1
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
+            shard: "1/2"
+          - group: web-opened-desktop-2
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: desktop
+            shard: "2/2"
           - group: web
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:check -x :ledger-admin-web:frontendTest"
@@ -576,20 +584,43 @@ jobs:
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:frontendTest :ledger-admin-web:verifyFrontendTestCases"
             vitest-workers: "4"
+          - group: system-service-accounts-1
+            modules: "ledger-system-test"
+            service-accounts: "1/2"
+          - group: system-service-accounts-2
+            modules: "ledger-system-test"
+            service-accounts: "2/2"
+          - group: core
+            modules: "ledger-domain ledger-attestation ledger-files ledger-release ledger-web ledger-test-format ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
+          - group: web-opened-tablet-1
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
+            shard: "1/2"
+          - group: web-opened-tablet-2
+            modules: "ledger-admin-web"
+            tasks: ":ledger-admin-web:integrationTest"
+            opened: tablet
+            shard: "2/2"
+          - group: system
+            modules: "ledger-system-test"
+            service-accounts: "none"
           - group: web-opened-phone
             modules: "ledger-admin-web"
             tasks: ":ledger-admin-web:integrationTest"
             opened: phone
-          - group: web-opened-tablet
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: tablet
-          - group: web-opened-desktop
-            modules: "ledger-admin-web"
-            tasks: ":ledger-admin-web:integrationTest"
-            opened: desktop
-          - group: system
-            modules: "ledger-system-test"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
+          - group: cli-process
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-client-commands:processTest :ledger-server-tool:processTest :ledger-cli:processTest"
+          - group: hook
+            modules: "ledger-client-resident"
+          - group: core-database
+            modules: "ledger-database"
+          - group: cli
+            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
+            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
     env:
       # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
       # without asking the registry again
@@ -610,7 +641,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up Python
-        if: matrix.group == 'core' || matrix.group == 'system'
+        if: matrix.group == 'core' || startsWith(matrix.group, 'system')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
@@ -794,19 +825,19 @@ jobs:
 
       # the tests of the installed services of the packaged system run WinSW
       - name: Keep WinSW of an earlier run
-        if: matrix.group == 'system'
+        if: startsWith(matrix.group, 'system')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}\winsw.exe
           key: winsw-${{ hashFiles('deploy/install.cmd') }}
 
       - name: Download WinSW
-        if: matrix.group == 'system'
+        if: startsWith(matrix.group, 'system')
         shell: bash
         run: bash .github/scripts/fetch-winsw.sh "$RUNNER_TEMP/winsw.exe" deploy/install.cmd
 
       - name: Install pytest for the tests of the pytest adapter
-        if: matrix.group == 'core' || matrix.group == 'system'
+        if: matrix.group == 'core' || startsWith(matrix.group, 'system')
         shell: pwsh
         run: python -m pip --disable-pip-version-check install --require-hashes -r .github/scripts/pytest-requirements.txt
 
@@ -820,6 +851,8 @@ jobs:
           MODULES: ${{ matrix.modules }}
           TASKS: ${{ matrix.tasks }}
           OPENED_PARTS: ${{ matrix.opened }}
+          OPENED_PARTS_SHARD: ${{ matrix.shard }}
+          SERVICE_ACCOUNT_SHARD: ${{ matrix.service-accounts }}
           VITEST_MAX_WORKERS: ${{ matrix.vitest-workers }}
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           # Gradle reads the libraries of the build job here and downloads only what is missing.
@@ -849,6 +882,8 @@ jobs:
             foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
           }
           if ($env:OPENED_PARTS) { $tasks += "-Pledger.test.openedParts=$env:OPENED_PARTS" }
+          if ($env:OPENED_PARTS_SHARD) { $tasks += "-Pledger.test.openedPartsShard=$env:OPENED_PARTS_SHARD" }
+          if ($env:SERVICE_ACCOUNT_SHARD) { $tasks += "-Pledger.test.serviceAccountShard=$env:SERVICE_ACCOUNT_SHARD" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.support;
+package org.veridger.testing.browser;
 
 import java.io.IOException;
 import java.net.URI;
@@ -20,8 +20,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testing.Waits;
-import org.veridger.testing.browser.DevToolsBrowser;
-import org.veridger.testing.browser.HeadlessBrowser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;

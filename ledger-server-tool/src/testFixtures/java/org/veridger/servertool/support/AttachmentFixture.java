@@ -11,6 +11,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -18,6 +19,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -76,6 +78,9 @@ public final class AttachmentFixture {
     /** The attachment components as a container assembles them; the store is made by the product's factory. */
     private static AnnotationConfigApplicationContext context(AttachmentProperties properties, SecureRandom random) {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        // the components are made only when the folder of the attachments is configured (ConditionalOnAttachments)
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("attachments",
+                Map.of("ledger.attachments.directory", properties.directory().toString())));
         context.registerBean(AttachmentProperties.class, () -> properties);
         context.registerBean(ServiceAccountProperties.class,
                 () -> new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE, ""));

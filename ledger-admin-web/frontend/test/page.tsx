@@ -32,6 +32,15 @@ let stop: (() => void) | null = null;
 /** The visits of the page that have started and not finished yet. */
 let visits = 0;
 let unwatch: (() => void)[] = [];
+/** A page of this file was drawn, so the router, which starts once for a document, has started. */
+let drawn = false;
+
+/**
+ * Gives the router the next page of the file. A browser starts its router anew with each document; here it would stay on the page of
+ * the last test, and what the next one changes on its own page, such as a secret that is shown once, would bring that page back.
+ */
+const handOver = ({ component, url, props }: PageData) =>
+  act(() => new Promise<void>((done) => router.replace({ component, url, props, onFinish: () => done() })));
 
 /** The data of a page as the server of the example projects gave it (`test/pages`); each call gives a copy of its own. */
 export async function sample(name: string): Promise<PageData> {
@@ -121,6 +130,7 @@ export async function openPage(
   const root = document.createElement("div");
   root.id = "app";
   document.body.replaceChildren(data, root);
+  if (drawn) await handOver(shown);
   unwatch = [router.on("start", () => void visits++), router.on("finish", () => void visits--)];
   await act(async () => {
     stop = await start();
@@ -128,6 +138,9 @@ export async function openPage(
   await waitFor(() => {
     if (root.childElementCount === 0) throw new Error(`the page ${page.component} shows nothing`);
   });
+  // the router tells of the first page of a document only, and the page counts it among those it has shown
+  if (drawn) await act(async () => void document.dispatchEvent(new CustomEvent("inertia:navigate", { detail: { page: shown, type: "initial" } })));
+  drawn = true;
   const answered = () => act(async () => void (await Promise.allSettled(answers)));
   return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }), answered };
 }

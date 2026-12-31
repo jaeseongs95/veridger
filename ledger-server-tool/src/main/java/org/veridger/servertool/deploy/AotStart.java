@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
-import org.veridger.attestation.Sha256Hex;
+import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.veridger.files.NewFile;
 import org.veridger.files.OwnedPath;
@@ -211,7 +211,10 @@ public final class AotStart {
         Path jar = lib.resolve(program.jar());
         Path programFolder = lib.resolve("run").resolve(program.id());
         Files.createDirectories(programFolder);
-        String digest = Sha256Hex.of(Files.readAllBytes(jar));
+        String digest;
+        try (InputStream content = Files.newInputStream(jar)) {
+            digest = Sha256.ofStream(content).hex();
+        }
         Path folder = programFolder.resolve(digest + "-" + UUID.randomUUID().toString().substring(0, 8));
 
         List<String> extract = new ArrayList<>(List.of(java));
@@ -224,9 +227,9 @@ public final class AotStart {
 
         boolean service = program != Program.SERVER_TOOL;
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
-        Optional<Path> earlier = earlierBuild(programFolder, digest, folder);
-        if (earlier.isPresent() && putInPlaceOf(earlier.get(), folder)) {
-            folder = earlier.get();
+        Path earlier = earlierBuild(programFolder, digest, folder).orElse(null);
+        if (earlier != null && putInPlaceOf(earlier, folder)) {
+            folder = earlier;
             if (accepts(commands, program, folder, java, options)) {
                 return Optional.of(folder);
             }
