@@ -345,7 +345,8 @@ function Table<T>(props: TableProps<T>) {
                   // a popup hides the button of the columns: its column must not hide a head there either
                   className={cx(
                     "h-9 rounded-tr-lg border-b bg-surface pr-2 text-right",
-                    tall ? "w-15" : "w-12",
+                    // over two columns its width would be shared out between them, and the empty one would take room that no sum knows
+                    !(actions && fixed) && (tall ? "w-15" : "w-12"),
                     !actions && "in-[[role=dialog]]:invisible",
                     stick,
                     atEnd,

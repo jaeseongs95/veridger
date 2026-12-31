@@ -179,3 +179,26 @@ test(
     expect(cell.classList.contains("has-[output:not(:empty)]:overflow-visible")).toBe(true);
   }),
 );
+
+test(
+  "the head of the actions keeps no width of its own over two columns once a width is chosen, so a list is as wide as its widths",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1754", async () => {
+    localStorage.clear();
+    try {
+      const { user } = await openPage("milestones");
+      const actions = () => screen.getByRole<HTMLTableCellElement>("columnheader", { name: t("ui.actions") });
+      const ownWidth = () => [...actions().classList].filter((name) => /^w-/.test(name));
+      expect(actions().colSpan).toBe(1);
+      expect(ownWidth()).toHaveLength(1);
+
+      await user.click(within(actions()).getByRole("button"));
+      const settings = await screen.findByRole("dialog", { name: t("ui.columns.settings") });
+      await user.click(within(settings).getAllByRole("button", { name: new RegExp(`^${t("ui.columns.wider", ".*")}$`) })[0]!);
+
+      expect(actions().colSpan).toBe(2);
+      expect(ownWidth()).toEqual([]);
+    } finally {
+      localStorage.clear();
+    }
+  }),
+);
