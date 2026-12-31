@@ -89,7 +89,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     }
 
     @Override
-    public void prepareHost(InstallPlan plan) throws IOException, InterruptedException {
+    public String prepareHost(InstallPlan plan) throws IOException, InterruptedException {
         List<String> args = new ArrayList<>();
         args.add(nonexistentSecretsArg(plan));
         args.add(OWN_CHANGE_OF_ACCOUNTS);
@@ -100,7 +100,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             args.add("--winsw=" + plan.winsw());
         }
         args.addAll(plan.renderArguments());
-        requireSuccess(runJar(plan, plan.stagedServerCommands(), args, null, false), "prepare-host");
+        return requireSuccess(runJar(plan, plan.stagedServerCommands(), args, null, false), "prepare-host").stderr();
     }
 
     @Override

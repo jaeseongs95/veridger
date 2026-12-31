@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -18,6 +19,8 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -25,6 +28,7 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,11 +36,17 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.testing.EnglishMessages;
+import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.AclAccess;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
 import org.veridger.servertool.secret.SecretFolder;
@@ -51,6 +61,7 @@ import org.veridger.servertool.support.RecordingHostAccounts;
  * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@code WindowsSecretsTest} and the Windows test server.
  */
 @VeridgerKind("UNIT")
+@ExtendWith(EnglishMessages.class)
 class WindowsPlatformTest {
 
     private record Principal(String name) implements UserPrincipal {
@@ -71,6 +82,8 @@ class WindowsPlatformTest {
 
     private final WindowsAccess access = mock(WindowsAccess.class);
     private final HostFiles host = mock(HostFiles.class);
+    private final RecordingOutput output = new RecordingOutput();
+    private final CliMessages messages = CliMessages.of(List.of("server-messages"));
     private final DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
     private WindowsPlatform platform;
     private Path home;
@@ -84,7 +97,7 @@ class WindowsPlatformTest {
     void setUp() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(Map.of(), Map.of(), Map.of(WellKnownAccount.SYSTEM, SYSTEM,
                 WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS, WellKnownAccount.SERVICE, SERVICE));
-        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
+        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles(), output, messages);
         home = tmp.resolve("C/ProgramData/veridger");
         secrets = home.resolve("etc/secrets");
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
@@ -111,10 +124,19 @@ class WindowsPlatformTest {
         platform.prepare(layout, tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"), List.of(tmp.resolve("WinSW.exe")));
     }
 
-    /** The nine paths that were put back, in the order they were. */
+    /** What an earlier release left on the folders of the uses and their secrets: the installer and the service account. */
+    private void secretsAsAnEarlierReleaseLeftThem() throws IOException {
+        when(access.save(argThat(path -> path != null && path.startsWith(secrets)))).thenAnswer(call -> {
+            Path path = call.getArgument(0);
+            return new WindowsAccess.Saved(path,
+                    ServicePrincipalAcl.ownerAndService(INSTALLER, SERVICE, Files.isDirectory(path)));
+        });
+    }
+
+    /** The paths that were put back, in the order they were. */
     private List<Path> restored() throws IOException {
         ArgumentCaptor<WindowsAccess.Saved> restored = ArgumentCaptor.forClass(WindowsAccess.Saved.class);
-        verify(access, times(9)).restore(restored.capture());
+        verify(access, atLeastOnce()).restore(restored.capture());
         return restored.getAllValues().stream().map(WindowsAccess.Saved::path).toList();
     }
 
@@ -147,7 +169,7 @@ class WindowsPlatformTest {
         InOrder closingSecrets = inOrder(access);
         closingSecrets.verify(access).set(secrets, forSecrets);
         for (Path folder : folders) {
-            closingSecrets.verify(access).set(folder, forSecrets);
+            closingSecrets.verify(access).set(folder, ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), true));
         }
         verify(access).set(keys, forSecrets);
         verify(access, never()).save(any());
@@ -164,9 +186,10 @@ class WindowsPlatformTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6340")
     @Test
-    @DisplayName("PCS-035 a re-run over an installation that has its secrets: the folders get their ACLs again, the secrets folder, the folder of the keys and the secrets are not read, changed or judged, nothing fails (the earlier design handed them to the service account, and a re-run was refused)")
-    void pcs035_aRerunLeavesTheSecretsAlone() throws IOException {
+    @DisplayName("PCS-035 a re-run over an installation that has its secrets: the folders get their ACLs again, the secrets folder and the folder of the keys are not read, changed or judged, the folders of the uses and their secrets keep what they allow and additionally let the account of the host updater read, nothing fails")
+    void pcs035_aRerunOnlyLetsTheUpdaterRead() throws IOException {
         installed();
+        secretsAsAnEarlierReleaseLeftThem();
 
         prepare();
 
@@ -179,12 +202,93 @@ class WindowsPlatformTest {
         verify(access, never()).save(eq(secrets));
         verify(access, never()).save(eq(keys));
         for (Path folder : folders) {
-            verify(access, never()).set(eq(folder), any());
-            verify(access, never()).save(eq(folder));
+            verify(access).set(folder, ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), true));
+        }
+        for (Path secret : List.of(secrets.resolve("admin").resolve("ledger.admin.token"),
+                secrets.resolve("common").resolve("ledger.jdbc.password"))) {
+            verify(access).set(secret, ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), false));
         }
         verify(access, never()).restore(any());
         assertThat(Files.readString(secrets.resolve("admin").resolve("ledger.admin.token"))).isEqualTo("never-printed-1");
         assertThat(Files.readString(home.resolve("lib/veridger.exe"))).isEqualTo("winsw");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC02")
+    @Test
+    @DisplayName("a run over secrets that the account of the host updater can read already leaves them as they are")
+    void aRunAfterThatChangesNothing() throws IOException {
+        installed();
+        when(access.save(argThat(path -> path != null && path.startsWith(secrets)))).thenAnswer(call -> {
+            Path path = call.getArgument(0);
+            return new WindowsAccess.Saved(path,
+                    ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), Files.isDirectory(path)));
+        });
+
+        prepare();
+
+        verify(access, never()).set(argThat(path -> path != null && path.startsWith(secrets)), any());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC05")
+    @Test
+    @DisplayName("a secret that the running account may not give to the host updater is left as it is: the run goes on, takes nothing back and says which folder, what follows and what to do, without the name of a secret")
+    void aSecretThatIsRefusedDoesNotStopTheRun() throws IOException {
+        installed();
+        secretsAsAnEarlierReleaseLeftThem();
+        Path refused = secrets.resolve("admin").resolve("ledger.admin.token");
+        doThrow(new AccessDeniedException(refused.toString())).when(access).set(eq(refused), any());
+
+        prepare();
+
+        verify(access).set(eq(secrets.resolve("admin")), any());
+        verify(access).set(eq(secrets.resolve("common").resolve("ledger.jdbc.password")), any());
+        verify(access, never()).restore(any());
+        assertThat(output.warnings()).singleElement().asString()
+                .contains(secrets.resolve("admin").toString(), "without an AOT cache", "installer")
+                .doesNotContain("ledger.admin.token", "never-printed");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC06")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("folders of secrets that are closed to the running account, as those of another administrator are, are left as they are with a warning each and the run goes on")
+    void foldersThatAreClosedDoNotStopTheRun() throws IOException {
+        installed();
+        UserPrincipal other = FileSystems.getDefault().getUserPrincipalLookupService()
+                .lookupPrincipalByName("NT SERVICE\\EventLog");
+        Path common = secrets.resolve("common");
+        Map<Path, List<AclEntry>> before = new LinkedHashMap<>();
+        for (Path path : List.of(common, secrets)) {
+            before.put(path, AclAccess.read(path));
+        }
+        try {
+            for (Path path : before.keySet()) {
+                AclAccess.set(path, List.of(WindowsAccess.allow(other, ServicePrincipalAcl.READ_FOLDER, false)));
+            }
+            when(access.save(argThat(path -> path != null && path.startsWith(common))))
+                    .thenThrow(new AccessDeniedException(common.toString()));
+
+            prepare();
+
+            assertThat(output.warnings()).anySatisfy(warning -> assertThat(warning).contains(common.toString()));
+            verify(access, never()).set(eq(common), any());
+        } finally {
+            for (Path path : List.of(secrets, common)) {
+                AclAccess.set(path, before.get(path));
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC07")
+    @Test
+    @DisplayName("a failure to add the read of the host updater that is no refusal of access fails the run")
+    void anotherFailureStillFailsTheRun() throws IOException {
+        installed();
+        secretsAsAnEarlierReleaseLeftThem();
+        IOException broken = new IOException("the device is not ready");
+        doThrow(broken).when(access).set(eq(secrets.resolve("admin")), any());
+
+        assertThatThrownBy(this::prepare).isSameAs(broken);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6341")
@@ -198,9 +302,9 @@ class WindowsPlatformTest {
 
         List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(INSTALLER, SERVICE, true);
         verify(access, never()).set(eq(secrets), any());
-        verify(access, never()).set(eq(secrets.resolve("admin")), any());
-        verify(access).set(secrets.resolve("common"), forSecrets);
-        verify(access).set(secrets.resolve("mcp"), forSecrets);
+        List<AclEntry> forAUse = ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), true);
+        verify(access).set(secrets.resolve("common"), forAUse);
+        verify(access).set(secrets.resolve("mcp"), forAUse);
         verify(access).set(keys, forSecrets);
     }
 
@@ -214,8 +318,10 @@ class WindowsPlatformTest {
 
         assertThatThrownBy(this::prepare).isSameAs(full);
 
-        assertThat(restored()).as("the nine folders that exist, in reverse").containsExactly(home.resolve("data/attachments"),
-                home.resolve("data"), home.resolve("logs"), home.resolve("etc/update"), home.resolve("etc/driver-state"),
+        assertThat(restored()).as("the secrets and the nine folders that exist, in reverse").containsExactly(
+                secrets.resolve("mcp"), secrets.resolve("admin").resolve("ledger.admin.token"), secrets.resolve("admin"),
+                secrets.resolve("common").resolve("ledger.jdbc.password"), secrets.resolve("common"),
+                home.resolve("data/attachments"), home.resolve("data"), home.resolve("logs"), home.resolve("etc/update"), home.resolve("etc/driver-state"),
                 home.resolve("etc/drivers"), home.resolve("etc"), home.resolve("lib"), home);
     }
 
@@ -231,7 +337,7 @@ class WindowsPlatformTest {
 
         assertThatThrownBy(this::prepare).isSameAs(full).hasSuppressedException(stuck);
 
-        assertThat(restored()).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
+        assertThat(restored()).as("all, although one failed").hasSize(14).endsWith(home.resolve("lib"), home);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7861")
@@ -284,7 +390,8 @@ class WindowsPlatformTest {
         RecordingHostAccounts accounts = new RecordingHostAccounts(
                 Map.of("NT SERVICE\\veridger", mcp, "NT SERVICE\\veridger-admin", admin), Map.of(),
                 Map.of(WellKnownAccount.SYSTEM, SYSTEM, WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS));
-        WindowsPlatform separated = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
+        WindowsPlatform separated = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles(), output,
+                messages);
 
         Map<Path, List<AclEntry>> written = new HashMap<>();
         doAnswer(call -> {
@@ -298,9 +405,10 @@ class WindowsPlatformTest {
         assertThat(written.get(secrets)).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin);
         assertThat(written.get(secrets)).filteredOn(entry -> !entry.principal().equals(INSTALLER))
                 .allSatisfy(entry -> assertThat(entry.flags()).isEmpty());
-        assertThat(written.get(secrets.resolve("mcp"))).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp);
-        assertThat(written.get(secrets.resolve("admin"))).extracting(AclEntry::principal).containsExactly(INSTALLER, admin);
-        assertThat(written.get(secrets.resolve("common"))).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin);
+        assertThat(written.get(secrets.resolve("mcp"))).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, SYSTEM);
+        assertThat(written.get(secrets.resolve("admin"))).extracting(AclEntry::principal).containsExactly(INSTALLER, admin, SYSTEM);
+        assertThat(written.get(secrets.resolve("common"))).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin,
+                SYSTEM);
         assertThat(written.get(keys)).extracting(AclEntry::principal).containsExactly(INSTALLER, mcp, admin);
         assertThat(written.get(home.resolve("etc/update"))).extracting(AclEntry::principal)
                 .containsExactly(SYSTEM, ADMINISTRATORS, admin);

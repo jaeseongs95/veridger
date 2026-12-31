@@ -1073,6 +1073,17 @@ class InstallPlatformAndMetadataTest {
                 assertThat(spec.arguments()).contains("--ledger.install.change-service-account=true"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC09")
+    @Test
+    @DisplayName("the warnings of prepare-host are what the step returns, not what it prints")
+    void theStepReturnsTheWarningsOfPrepareHost() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        HostCommands commands = _ -> new CommandResult(0, "Wrote a file", "left a folder", false);
+        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
+
+        assertThat(runner.prepareHost(plan)).isEqualTo("left a folder");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8141")
     @Test
     @DisplayName("a clean-up that fails neither hides the failure of the command nor keeps the folder of the secret from being removed")

@@ -152,6 +152,27 @@ class InstallWorkflowTest {
                 "removeUnusedAotCaches");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWSC08")
+    @Test
+    @DisplayName("what prepare-host warns about is told by the installation")
+    void theWarningsOfPrepareHostAreTold() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                new RecordingSteps(events) {
+                    @Override
+                    public String prepareHost(InstallPlan p) throws IOException {
+                        super.prepareHost(p);
+                        return "a folder was left as it was\n";
+                    }
+                });
+
+        workflow.execute(plan);
+
+        assertThat(output.warnings()).contains("a folder was left as it was");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7518")
     @Test
     @DisplayName("failure during setup of an upgrade without a new schema file restores previous jars, config, metadata, and "
@@ -210,7 +231,7 @@ class InstallWorkflowTest {
     private static RecordingSteps stepsWhoseSetupFails(List<String> events) {
         return new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan p) throws IOException {
+            public String prepareHost(InstallPlan p) throws IOException {
                 events.add("prepareHost");
                 InstallFiles.writeAtomic(p.installedCliJar(), "new-cli".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.etc().resolve("application.yaml"),
@@ -219,6 +240,7 @@ class InstallWorkflowTest {
                         "17.0.2\n".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.etc().resolve("mcp.yaml"),
                         "new-mcp-yaml".getBytes(StandardCharsets.UTF_8));
+                return "";
             }
 
             @Override
@@ -381,12 +403,13 @@ class InstallWorkflowTest {
     private static RecordingSteps stepsFailingAt(String stage, List<String> events) {
         return new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan p) throws IOException {
+            public String prepareHost(InstallPlan p) throws IOException {
                 events.add("prepareHost");
                 InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8));
                 if ("prepareHost".equals(stage)) {
                     throw new IOException("prepareHost boom");
                 }
+                return "";
             }
 
             @Override
@@ -669,11 +692,12 @@ class InstallWorkflowTest {
     private static RecordingSteps replacingJars(List<String> events, InstallBackup.Copier copier) {
         return new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan p) throws IOException {
+            public String prepareHost(InstallPlan p) throws IOException {
                 super.prepareHost(p);
                 for (String jar : INSTALLED_JARS) {
                     copier.copy(p.jars().resolve(jar), p.lib().resolve(jar), NewFile.of(NewFileMode.WORLD_READABLE));
                 }
+                return "";
             }
         };
     }
@@ -823,9 +847,9 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         RecordingSteps steps = new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan ignored) throws IOException {
+            public String prepareHost(InstallPlan ignored) throws IOException {
                 assertThat(moved).hasContent("key-bytes");
-                super.prepareHost(ignored);
+                return super.prepareHost(ignored);
             }
         };
 
@@ -950,8 +974,9 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public void prepareHost(InstallPlan plan) throws IOException {
+        public String prepareHost(InstallPlan plan) throws IOException {
             events.add("prepareHost");
+            return "";
         }
 
         @Override

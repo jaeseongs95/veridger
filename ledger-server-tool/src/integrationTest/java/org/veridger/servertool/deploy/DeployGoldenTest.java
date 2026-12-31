@@ -22,7 +22,10 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
+import org.veridger.commandline.CliMessages;
+import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.ProcessUser;
+import org.veridger.commandline.testing.RecordingOutput;
 
 /**
  * SET-008: the defaults of an installation moved into the seed bundle, the rendered files did not change. The digests are those of the
@@ -237,6 +240,8 @@ class DeployGoldenTest {
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
             new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
                     .withBean(Validator.class, validation::getValidator)
+                    .withBean(CliOutput.class, RecordingOutput::new)
+                    .withBean(CliMessages.class, () -> CliMessages.of(List.of("server-messages")))
                     .withUserConfiguration(ServicePlatforms.class, LinuxPlatform.class, WindowsPlatform.class, DeployRenderer.class,
                             DeployInputReader.class, DeployFiles.class, HostFiles.class, WindowsAccess.class,
                             SystemHostAccounts.class, InstallDefaults.class, PackagedSeed.class)

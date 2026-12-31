@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
+import org.veridger.commandline.testing.RecordingOutput;
 
 /**
  * The installer components made by hand for a test that needs no context: the platforms, the renderer and the reader of the
@@ -24,7 +26,8 @@ final class DeployTestBeans {
         HostFiles host = new HostFiles(files);
         HostAccounts accounts = new SystemHostAccounts();
         return new ServicePlatforms(List.of(new LinuxPlatform(accounts, host, files),
-                new WindowsPlatform(accounts, _ -> () -> "tester", new WindowsAccess(), host, files)));
+                new WindowsPlatform(accounts, _ -> () -> "tester", new WindowsAccess(), host, files, new RecordingOutput(),
+                        CliMessages.of(List.of("server-messages")))));
     }
 
     /** The defaults of an installation from the seed bundle that the build made (the class path of the tests has it). */

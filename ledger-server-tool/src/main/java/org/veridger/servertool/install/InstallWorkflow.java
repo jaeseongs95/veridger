@@ -103,7 +103,10 @@ final class InstallWorkflow {
             // before the settings name the new folder of the keys; a failed run moves them back with the old settings
             keys = relocateKeys(plan);
             accounts = platform.ensureServiceUser(plan);
-            steps.prepareHost(plan);
+            String warned = steps.prepareHost(plan);
+            if (!warned.isBlank()) {
+                output.warn(warned.stripTrailing());
+            }
 
             steps.secretSetJdbcPassword(plan);
             emitIfPresent(steps.tokenGenerateAdmin(plan));

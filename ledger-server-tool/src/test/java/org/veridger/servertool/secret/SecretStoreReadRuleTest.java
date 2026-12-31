@@ -65,7 +65,7 @@ class SecretStoreReadRuleTest {
 
         assertThat(Files.readString(file)).isEqualTo("new-value");
         assertThat(BroadAccess.reachedByOthers(directory)).as("the existing directory is not narrowed").isTrue();
-        assertThat(BroadAccess.ownerAndServiceRead(file)).as("what the store creates is owner-only").isTrue();
+        assertThat(BroadAccess.ownerServiceAndUpdaterRead(file)).as("what the store creates is owner-only").isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6406")
@@ -128,7 +128,7 @@ class SecretStoreReadRuleTest {
 
         Path file = store(directory).store(NAME, "v".toCharArray());
 
-        assertThat(BroadAccess.ownerAndServiceRead(directory)).as("directory").isTrue();
-        assertThat(BroadAccess.ownerAndServiceRead(file)).as("file").isTrue();
+        assertThat(BroadAccess.ownerServiceAndUpdaterRead(directory)).as("directory").isTrue();
+        assertThat(BroadAccess.ownerServiceAndUpdaterRead(file)).as("file").isTrue();
     }
 }

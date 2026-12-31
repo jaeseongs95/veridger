@@ -19,7 +19,8 @@ interface InstallStepRunner {
      */
     void requireFreePorts(InstallPlan plan) throws IOException;
 
-    void prepareHost(InstallPlan plan) throws IOException, InterruptedException;
+    /** Runs {@code prepare-host}; returns what it warned about, empty when nothing. */
+    String prepareHost(InstallPlan plan) throws IOException, InterruptedException;
 
     void secretSetJdbcPassword(InstallPlan plan) throws IOException, InterruptedException;
 
