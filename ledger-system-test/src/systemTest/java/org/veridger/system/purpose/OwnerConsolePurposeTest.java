@@ -175,6 +175,8 @@ class OwnerConsolePurposeTest {
 
     /** The names of the resize edges of the columns, in the order of the columns: what a screen reader goes through. */
     private static List<String> columns(DevToolsBrowser page) {
+        // the page draws its table after its requests: names read before that would be none
+        page.until("document.querySelector('th input[type=range]') !== null");
         return page.names("slider");
     }
 

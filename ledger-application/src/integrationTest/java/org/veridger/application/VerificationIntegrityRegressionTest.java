@@ -76,7 +76,7 @@ class VerificationIntegrityRegressionTest {
         RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(
                 Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("task", taskId)),
-                        "Verified evidence access", List.of(new ItemInput("check", "run", "ok", "ok", "PASS")),
+                        "Verified evidence access", List.of(ItemInput.of("check", "run", "ok", "ok", "PASS")),
                         "PASS", Scenario.REASON, null, "pg18", List.of(attachmentId)));
         assertThat(recorded.id()).isNotBlank();
 
@@ -103,7 +103,7 @@ class VerificationIntegrityRegressionTest {
         RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(
                 Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("task", taskId)),
-                        "Verified metadata", List.of(new ItemInput("check", "run", "ok", "ok", "PASS")),
+                        "Verified metadata", List.of(ItemInput.of("check", "run", "ok", "ok", "PASS")),
                         "PASS", Scenario.REASON, null, "pg18", List.of()));
         long createHistoryId = recorded.historyId();
 
@@ -143,7 +143,7 @@ class VerificationIntegrityRegressionTest {
         RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(
                 Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), targets, "Batch hydration check",
-                        List.of(new ItemInput("all", "run", "ok", "ok", "PASS")),
+                        List.of(ItemInput.of("all", "run", "ok", "ok", "PASS")),
                         "PASS", Scenario.REASON, null, "pg18", List.of()));
 
         VerificationReadService reads = s.bean(VerificationReadService.class);
@@ -158,7 +158,7 @@ class VerificationIntegrityRegressionTest {
         assertThat(detailQueries).as("detail() query count must not scale with target count").isLessThanOrEqualTo(12);
 
         s.ctx().spy().clear();
-        ListPage page = reads.list(new Query(s.projectId(), null, null, null, null, null, null, 20, null));
+        ListPage page = reads.list(Query.of(s.projectId(), null, null, null, null, null, null, 20, null));
         int listQueries = s.ctx().spy().statements().size();
         assertThat(page.rows()).anySatisfy(row -> assertThat(row.targets()).hasSize(18));
         assertThat(listQueries).as("list() query count must not scale with target count").isLessThanOrEqualTo(12);
@@ -181,7 +181,7 @@ class VerificationIntegrityRegressionTest {
                 Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("task", taskId)),
                         "Initial passing verification",
-                        List.of(new ItemInput("core", "run", "ok", "ok", "PASS")),
+                        List.of(ItemInput.of("core", "run", "ok", "ok", "PASS")),
                         "PASS", Scenario.REASON, null, "pg18", List.of()));
 
         // Insert 205 newer retracted passes directly so standing is strictly outside recent(..., 200).
@@ -198,7 +198,7 @@ class VerificationIntegrityRegressionTest {
                         new Stored(verId, s.projectId(), verNo, VerificationVerdict.PASS, "retracted run", "pg18",
                                 at, at, Scenario.AUTHOR),
                         List.of(new Target(DeliverableTarget.TASK, taskId)),
-                        List.of(new Item(1, "x", "run", "ok", "ok", CheckOutcome.PASS)),
+                        List.of(Item.of(1, "x", "run", "ok", "ok", CheckOutcome.PASS)),
                         List.of());
                 long createHid = ids.next(Counter.HISTORY);
                 history.insert(new HistoryEntry(createHid, at, AuthorId.of(Scenario.AUTHOR), "ledger_author",

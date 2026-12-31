@@ -43,7 +43,7 @@ final class SignInTestBeans {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.register(Json.class);
             context.registerBean(OAuthAccessTokenProvider.class, cache, callbacks, browser, clock, new SecureRandom(),
-                    requestTime, http);
+                    requestTime, http, OAuthConfiguration.tokenRequests());
             context.refresh();
             return context.getBean(OAuthAccessTokenProvider.class);
         }

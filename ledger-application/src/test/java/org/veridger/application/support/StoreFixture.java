@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.List;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
@@ -31,15 +32,24 @@ public record StoreFixture(Path root, AttachmentProperties properties, PrivateFi
         Path directory = root.resolve("attachments");
         Path keyDirectory = root.resolve("keys");
         SecureRandom random = new SecureRandom();
-        PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
+        AttachmentKeys.UploadPlaces noUploads = List::of;
         AttachmentProperties initial = AttachmentSettings.properties(directory, keyDirectory, "to-be-created");
-        String keyId = new AttachmentKeys(initial, files, random, List::of).create();
+        String keyId = TestBeans.assemble(AttachmentKeys.class, List.of(initial, ServiceAccounts.DEFAULT, random, noUploads)).create();
         AttachmentProperties properties = AttachmentSettings.properties(directory, keyDirectory, keyId);
-        AttachmentKeys keys = new AttachmentKeys(properties, files, random, List::of);
-        SegmentCipher cipher = new SegmentCipher(random);
+        PrivateFiles files;
+        AttachmentKeys keys;
+        SegmentCipher cipher;
+        StorageKeys storageKeys;
+        try (AnnotationConfigApplicationContext context = TestBeans.context(List.of(properties, ServiceAccounts.DEFAULT, random,
+                noUploads), TestBeans.ATTACHMENT_FILES)) {
+            files = context.getBean(PrivateFiles.class);
+            keys = context.getBean(AttachmentKeys.class);
+            cipher = context.getBean(SegmentCipher.class);
+            storageKeys = context.getBean(StorageKeys.class);
+        }
         AttachmentStore store = AttachmentStore.create(properties, files, keys, cipher);
         store.prepare();
-        return new StoreFixture(root, properties, files, keys, cipher, store, new StorageKeys(random), keyId);
+        return new StoreFixture(root, properties, files, keys, cipher, store, storageKeys, keyId);
     }
 
     /** Makes one more key file (the active key does not change). */

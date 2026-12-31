@@ -33,12 +33,10 @@ import java.util.function.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient;
-import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -49,7 +47,6 @@ import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationExchange;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponse;
-import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
@@ -91,10 +88,14 @@ public class OAuthAccessTokenProvider {
     private final AuthorizationBrowser browser;
     private final Clock clock;
     private final SecureRandom random;
+    /** A token request without its client, which is the one of the call: each request completes a copy of this builder. */
+    private final RestClient.Builder tokenRequests;
 
     OAuthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            AuthorizationBrowser browser, Clock clock, SecureRandom random, Duration requestTime, HttpClient http) {
+            AuthorizationBrowser browser, Clock clock, SecureRandom random, Duration requestTime, HttpClient http,
+            RestClient.Builder tokenRequests) {
         this.http = http;
+        this.tokenRequests = tokenRequests;
         this.requestTime = requestTime;
         this.json = json;
         this.tokenCache = tokenCache;
@@ -108,12 +109,7 @@ public class OAuthAccessTokenProvider {
     private RestClient tokenClient() {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(HttpConnections.client(http));
         requestFactory.setReadTimeout(requestTime);
-        return RestClient.builder().requestFactory(requestFactory)
-                .configureMessageConverters(converters -> converters.disableDefaults()
-                        .addCustomConverter(new FormHttpMessageConverter())
-                        .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
-                .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
-                .build();
+        return tokenRequests.clone().requestFactory(requestFactory).build();
     }
 
     /**

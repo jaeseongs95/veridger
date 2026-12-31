@@ -105,8 +105,8 @@ class BoundedTransportEdgeTest {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         OAuthEndpointPolicy policy = TransportFixture.oauthOn();
 
-        BoundedStreamableServerTransportProvider transport = fixture.closedAfterTest(
-                TransportFixture.transport(rawMapper, streamable, mcpProps, clock, tokens, policy));
+        BoundedStreamableServerTransportProvider transport =
+                fixture.transport(streamable, mcpProps, clock, tokens, policy);
         McpTransportConfiguration config = new McpTransportConfiguration();
         assertThat(config.webMvcStreamableServerRouterFunction(transport)).isSameAs(transport.getRouterFunction());
         assertThat(transport.activeSessionCount()).isZero();

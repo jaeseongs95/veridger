@@ -76,10 +76,10 @@ class DetailAttachmentBatchTest {
         String attT1 = seeds.attachment("task-deliv-1.txt", "text/plain", "t1".getBytes(StandardCharsets.UTF_8));
         String attT2 = seeds.attachment("task-deliv-2.txt", "text/plain", "t2".getBytes(StandardCharsets.UTF_8));
 
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "issue", issue, "code_change", "ref-i1", Seeds.REASON, null,
                 "first deliverable", null, null, null, false, attD1));
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "issue", issue, "code_change", "ref-i2", Seeds.REASON, null,
                 "second deliverable", null, null, null, false, attD2));
         cases.recordCase(Seeds.AUTHOR, new RecordCaseCommand(
@@ -87,17 +87,17 @@ class DetailAttachmentBatchTest {
         cases.recordCase(Seeds.AUTHOR, new RecordCaseCommand(
                 UUID.randomUUID().toString(), issue, "second case", Seeds.REASON, null, null, null, attC2));
 
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "spec", spec, "specification", "ref-s1", Seeds.REASON, null,
                 "spec deliv 1", null, null, null, false, attS1));
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "spec", spec, "specification", "ref-s2", Seeds.REASON, null,
                 "spec deliv 2", null, null, null, false, attS2));
 
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "task", task, "code_change", "ref-t1", Seeds.REASON, null,
                 "task deliv 1", null, null, null, false, attT1));
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "task", task, "code_change", "ref-t2", Seeds.REASON, null,
                 "task deliv 2", null, null, null, false, attT2));
 

@@ -75,15 +75,10 @@ public final class SchemaServices {
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(dataSource));
         context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
         context.registerBean(GrantTemplate.class, GrantTemplate::packaged);
-        Stream.of(parts).forEach(part -> register(context, part));
+        Stream.of(parts).forEach(part -> context.getBeanFactory().registerSingleton(part.getClass().getName(), part));
         CLASSES.stream().filter(each -> Stream.of(parts).noneMatch(each::isInstance)).forEach(context::register);
         context.register(Transactions.class);
         context.refresh();
         return context.getBean(type);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <P> void register(AnnotationConfigApplicationContext context, P part) {
-        context.registerBean((Class<P>) part.getClass(), () -> part);
     }
 }

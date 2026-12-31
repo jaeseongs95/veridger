@@ -4,7 +4,6 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.http.HttpRequest.BodyPublishers;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -192,7 +191,7 @@ class AttachmentTicketTransferTest {
         assertThat(http.send(http.request(TransferHttp.UPLOAD_PATH)
                 .header("Authorization", "Bearer " + McpTestSettings.TOKEN)
                 .header("Content-Type", "multipart/form-data; boundary=x")
-                .POST(BodyPublishers.ofString("--x--\r\n"))).statusCode()).isEqualTo(403);
+                .method("POST").body("--x--\r\n")).statusCode()).isEqualTo(403);
         assertThat(http.uploadProgress(null, first.uploadId()).statusCode()).isEqualTo(403);
         assertThat(http.uploadProgress(first.ticket(), second.uploadId()).statusCode()).isEqualTo(403);
         assertThat(http.post(first.ticket(), chunk).statusCode()).isEqualTo(200);
@@ -207,11 +206,11 @@ class AttachmentTicketTransferTest {
 
         assertThat(http.send(http.request("/mcp")
                 .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
-                .header(TransferHeaders.UPLOAD, ticket).POST(BodyPublishers.ofString(PING))).statusCode())
+                .header(TransferHeaders.UPLOAD, ticket).method("POST").body(PING)).statusCode())
                 .isEqualTo(401);
         assertThat(http.send(http.request("/mcp").header("Authorization", "Bearer wrong")
                 .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
-                .POST(BodyPublishers.ofString(PING))).statusCode()).isEqualTo(401);
+                .method("POST").body(PING)).statusCode()).isEqualTo(401);
         assertThat(http.send(http.request("/attachments/other").header(TransferHeaders.DOWNLOAD, ticket)).statusCode())
                 .isEqualTo(401);
     }

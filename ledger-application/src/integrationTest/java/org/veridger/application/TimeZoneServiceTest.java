@@ -62,7 +62,7 @@ class TimeZoneServiceTest {
                 Scenario s = new Scenario(seoul);
                 SaveResult i = s.newIssue("i");
                 s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                        s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
+                        s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                                 Scenario.REASON, "repo/e2e", "Deliverable summary", "chk", "passed",
                                 "2026-11-05T19:00:00+09:00", null)));
                 assertThat(s.issue(i.id()).createdAt()).isEqualTo(NOON);
@@ -125,7 +125,7 @@ class TimeZoneServiceTest {
         return List.of(
                 new TimedField("observed_at", "observed_at", (s, text) -> {
                     SaveResult i = s.newIssue("i");
-                    s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+                    s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, RecordCaseCommand.of(Scenario.uuid(),
                             i.id(), "seen", Scenario.REASON, null, null, text));
                     return s.bean(IssueCaseRepository.class).findByIssueIdOrderById(IssueId.of(i.id())).getFirst()
                             .observedAt();
@@ -133,7 +133,7 @@ class TimeZoneServiceTest {
                 new TimedField("checked_at", "checked_at", (s, text) -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                            s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
+                            s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(), "code_change",
                                     Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "chk",
                                     "passed", text, null)));
                     return s.bean(DeliverableRepository.class)

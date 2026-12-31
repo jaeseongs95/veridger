@@ -2,6 +2,7 @@
 
 package org.veridger.hook;
 
+import org.veridger.hook.keys.KeyFileReader;
 import java.nio.file.Path;
 import java.util.List;
 import lombok.AccessLevel;
@@ -19,12 +20,12 @@ final class TestStores {
     static final String USER = ProcessAccount.name().orElse("");
 
     static HostKeyStore open(Path directory) {
-        return new HostKeyStore(KeyFolder.of(directory), USER);
+        return new HostKeyStore(KeyFolder.of(directory), USER, new KeyFileReader());
     }
 
     /** A store for folder text as the environment variable gives it (it may be relative: the store refuses that). */
     static HostKeyStore at(String first, List<String> more) {
-        return new HostKeyStore(KeyFolder.of(first, more), USER);
+        return new HostKeyStore(KeyFolder.of(first, more), USER, new KeyFileReader());
     }
 
     static HostKey load(HostKeyStore store, String server) {

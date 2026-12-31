@@ -80,9 +80,8 @@ class ScopeMove {
         Set<String> there = enabled.stream().map(TestCaseRepository.ScopeCandidate::id).collect(Collectors.toSet());
         // a case that the milestone has and the scope does not is one that an EXCLUDE takes out, as before the move
         List<String> gone = held.stream().filter(id -> !there.contains(id)).sorted(IdOrder.BY_NUMBER).toList();
-        Set<String> retiredCases = gone.isEmpty() ? Set.of() : cases.cases(gone).values().stream()
-                .filter(found -> found.state() == TestCaseState.RETIRED).map(TestCaseRepository.Case::id)
-                .collect(Collectors.toSet());
+        Set<String> retiredCases = gone.isEmpty() ? Set.of() : cases.states(project, gone).entrySet().stream()
+                .filter(found -> found.getValue() == TestCaseState.RETIRED).map(Map.Entry::getKey).collect(Collectors.toSet());
         List<String> retired = gone.stream().filter(retiredCases::contains).toList();
         List<String> dropped = gone.stream().filter(id -> !retiredCases.contains(id)).toList();
         int left = (int) before.stream().filter(id -> !selected.contains(id)).count();

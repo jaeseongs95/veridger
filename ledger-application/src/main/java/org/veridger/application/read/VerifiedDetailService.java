@@ -81,6 +81,7 @@ public class VerifiedDetailService {
     private final TestItemRepository items;
     private final TestScopeRepository links;
     private final RecordEvidence evidence;
+    private final RecordItems recordItems;
 
     public Issue issue(String rawId) {
         return issue(rawId, null);
@@ -148,7 +149,7 @@ public class VerifiedDetailService {
             return List.of();
         }
         Set<String> present = new HashSet<>();
-        RecordItems.of(text).forEach(item -> present.add(item.key()));
+        recordItems.of(text).forEach(item -> present.add(item.key()));
         List<TestScopeRepository.Link> linked = links.links(project, owner);
         Map<String, TestStanding> standing = entity != HistoryEntity.TASK || linked.isEmpty() ? Map.of()
                 : testGate.standingsOf(owner, project, Objects.requireNonNull(linked.getFirst().milestoneId()));

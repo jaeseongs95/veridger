@@ -35,6 +35,7 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.write.SaveService;
 import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.database.repository.CodeRevisionRepository;
@@ -62,7 +63,7 @@ import org.veridger.testing.TestOwners;
 class CommonCodeTest {
 
     private static CodeCommand code(String group, String code) {
-        return new CodeCommand(group, code, "이름", "Name", null, null, 25, null);
+        return CodeCommand.of(group, code, "이름", "Name", null, null, 25, null);
     }
 
     private long revision(Scenario s) {
@@ -78,7 +79,7 @@ class CommonCodeTest {
     @MethodSource("codeGroups")
     @DisplayName("SVC-CC-01: all four extensible code groups are accepted")
     void cc01_validGroups(String group, Scenario s) {
-        CodeCommand inactive = new CodeCommand(group, "CC01_" + s.code(), "이름", "Name", null, null, 25, "INACTIVE");
+        CodeCommand inactive = CodeCommand.of(group, "CC01_" + s.code(), "이름", "Name", null, null, 25, "INACTIVE");
         assertThat(s.bean(CommonCodeService.class).set(inactive, TestOwners.OWNER).code().group().name())
                 .isEqualTo(group);
     }
@@ -97,7 +98,7 @@ class CommonCodeTest {
     void cc02_newCode(Scenario s) {
         long before = revision(s);
         String category = "UI_" + s.code();
-        var result = s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", category, "화면", "UI",
+        var result = s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", category, "화면", "UI",
                 null, null, 25, null), TestOwners.OWNER);
         assertThat(result.code().state()).isEqualTo(CodeState.ACTIVE);
         assertThat(result.revision()).isEqualTo(before + 1);
@@ -112,12 +113,12 @@ class CommonCodeTest {
     @DisplayName("SVC-CC-03: an inactive code stays, is refused for new writes and kept by existing rows")
     void cc03_inactive(Scenario s) {
         String category = "OLD_" + s.code();
-        s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", category, "옛", "Old", null, null, 30,
+        s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", category, "옛", "Old", null, null, 30,
                 null), TestOwners.OWNER);
         var fields = s.issueFields("i");
         fields.put("category", category);
         var issue = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields));
-        s.bean(CommonCodeService.class).set(new CodeCommand("ISSUE_CATEGORY", category, "옛", "Old", null, null, 30,
+        s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", category, "옛", "Old", null, null, 30,
                 "INACTIVE"), TestOwners.OWNER);
         assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, CodeValue.of(category)))
                 .isPresent();
@@ -134,7 +135,7 @@ class CommonCodeTest {
     void cc04_neverDeleted(Scenario s) {
         String name = "CC04_" + s.code();
         s.bean(CommonCodeService.class).set(code("RELATION_KIND", name), TestOwners.OWNER);
-        var updated = s.bean(CommonCodeService.class).set(new CodeCommand("RELATION_KIND", name, "바뀜", "Changed",
+        var updated = s.bean(CommonCodeService.class).set(CodeCommand.of("RELATION_KIND", name, "바뀜", "Changed",
                 null, null, 26, null), TestOwners.OWNER);
         assertThat(updated.code().nameEn()).isEqualTo("Changed");
         assertThat(updated.code().createdBy().value()).isEqualTo("user:owner");
@@ -152,7 +153,7 @@ class CommonCodeTest {
     }
 
     private static CodeCommand named(String code, String ko, String en, @Nullable String descriptionKo) {
-        return new CodeCommand("RELATION_KIND", code, ko, en, descriptionKo, null, 40, null);
+        return CodeCommand.of("RELATION_KIND", code, ko, en, descriptionKo, null, 40, null);
     }
 
     static Stream<Limit> limits() {
@@ -187,7 +188,7 @@ class CommonCodeTest {
     @Test
     @DisplayName("SVC-CC-06: omitted English text falls back to Korean text")
     void cc06_englishFallback(Scenario s) {
-        var result = s.bean(CommonCodeService.class).set(new CodeCommand("RELATION_KIND", "CC06_" + s.code(), "한글",
+        var result = s.bean(CommonCodeService.class).set(CodeCommand.of("RELATION_KIND", "CC06_" + s.code(), "한글",
                 null, "설명", null, 41, null), TestOwners.OWNER);
         assertThat(result.code().nameEn()).isEqualTo("한글");
         assertThat(result.code().descriptionEn()).isEqualTo("설명");
@@ -251,8 +252,8 @@ class CommonCodeTest {
         String name = "CC11_" + s.code();
         String subject = "RELATION_KIND/" + name;
         real.set(code("RELATION_KIND", name), TestOwners.OWNER);
-        CodeCommand winner = new CodeCommand("RELATION_KIND", name, "이긴 쪽", "Winner", null, null, 31, null);
-        CodeCommand loser = new CodeCommand("RELATION_KIND", name, "진 쪽", "Loser", null, null, 32, null);
+        CodeCommand winner = CodeCommand.of("RELATION_KIND", name, "이긴 쪽", "Winner", null, null, 31, null);
+        CodeCommand loser = CodeCommand.of("RELATION_KIND", name, "진 쪽", "Loser", null, null, 32, null);
         AtomicBoolean raced = new AtomicBoolean();
         CommonCodeRepository racing = new CommonCodeRepository(s.ctx().jdbc()) {
             @Override
@@ -265,8 +266,9 @@ class CommonCodeTest {
                 return seen;
             }
         };
-        CommonCodeService service = new CommonCodeService(racing, s.bean(CodeRevisionRepository.class),
-                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
+        CommonCodeService service = TestBeans.assemble(CommonCodeService.class, List.of(racing,
+                s.bean(CodeRevisionRepository.class), s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class),
+                s.bean(ProjectAttrRepository.class)));
         long audit = auditRows(s, subject);
         LedgerException failure = Expect.failure(() -> s.ctx().tx(() -> service.set(loser, TestOwners.OWNER)),
                 ConflictCode.VERSION_CONFLICT);
@@ -287,10 +289,10 @@ class CommonCodeTest {
 
         // SET-023 addIfAbsent never overwrites
         String seedName = "SEED_" + s.code();
-        CodeCommand seed = new CodeCommand("ISSUE_CATEGORY", seedName, "시드", "Seed", "설명", "Description", 10,
+        CodeCommand seed = CodeCommand.of("ISSUE_CATEGORY", seedName, "시드", "Seed", "설명", "Description", 10,
                 "ACTIVE");
         assertThat(real.addIfAbsent(seed, TestOwners.OWNER)).isPresent();
-        real.set(new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명", "My description", 77,
+        real.set(CodeCommand.of("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명", "My description", 77,
                 "INACTIVE"), TestOwners.OWNER);
         assertThat(real.addIfAbsent(seed, TestOwners.OWNER)).isEmpty();
         CommonCode kept = s.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, CodeValue.of(seedName))
@@ -299,7 +301,7 @@ class CommonCodeTest {
         assertThat(kept.state()).isEqualTo(CodeState.INACTIVE);
 
         // Service enforces reactivation confirmation atomically inside CommonCodeService.set
-        CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
+        CodeCommand reactivate = CodeCommand.of("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
         Expect.refused(() -> real.set(reactivate, version(s, CodeGroup.ISSUE_CATEGORY, seedName), new Confirmations(false, false), TestOwners.OWNER), "confirm_reactivation",
                 ValidationReason.REQUIRED);
@@ -324,7 +326,7 @@ class CommonCodeTest {
         // Assign the new kind to two projects
         String secondId = s.projectId() + "b";
         String secondCode = s.code() + "B";
-        projectService.add(new ProjectCommand(secondId, secondCode, "Second project"), TestOwners.OWNER);
+        projectService.add(ProjectCommand.of(secondId, secondCode, "Second project"), TestOwners.OWNER);
         projectAttrs.set(s.projectId(), List.of(new ProjectAttrInput("kind", List.of(kindCode), null)), null,
                 TestOwners.OWNER);
         projectAttrs.set(secondId, List.of(new ProjectAttrInput("kind", List.of(kindCode), null)), null,

@@ -95,7 +95,7 @@ class GatesAndStoreBoundaryTest {
         verify(ackGate).requireAcknowledged(author, Channel.AUTHOR, false, List.of(project), cache);
 
         // GateSession 3-arg constructor
-        GateSession consoleSession = new GateSession(author, Channel.REVIEWER, true);
+        GateSession consoleSession = GateSession.of(author, Channel.REVIEWER, true);
         assertThat(consoleSession.console()).isTrue();
         assertThat(consoleSession.ci()).isNull();
     }

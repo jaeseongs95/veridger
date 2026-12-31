@@ -74,7 +74,7 @@ class OAuthApplicationFlowTest {
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
     private static final String LOCK_ORDER_REDIRECT = "https://client.example.test/lock-order";
-    private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
+    private static final TokenPolicy POLICY = TokenPolicy.of(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
 
     private static String pkceChallenge(String verifier) throws Exception {
@@ -109,7 +109,7 @@ class OAuthApplicationFlowTest {
         // Dynamic Client Registration (public PKCE client)
         String redirectUri = "http://127.0.0.1:43210/oauth/callback";
         DcrOutcome dcr = admin.registerDynamicClient(new DcrRequest("Remote Test Client", List.of(redirectUri),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(dcr).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) dcr).client().client().clientId();
 

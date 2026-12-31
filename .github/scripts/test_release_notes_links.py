@@ -180,14 +180,15 @@ class RewriteTest(unittest.TestCase):
     @veridger_case("PG_LEDGER_MCP-TC-UNIT-8206")
     def test_long_lines_with_no_closing_parenthesis_are_read_in_one_pass(self):
         run = "x" * 200_000
-        started = time.perf_counter()
+        # CPU time of this process, so that other work on the machine does not count
+        started = time.process_time()
         for text in ("[a](" + run, "[a](" + run + " " + run, "![a](<" + run + " " + run, "[a](" + run + "\n"):
             self.assertEqual(fixed(text), text)
         folder = f"{BASE}/docs/release-notes/"
         self.assertEqual(fixed("[1]: " + run), f"[1]: {folder}{run}")
         self.assertEqual(fixed("[1]: " + run + " " + run), f"[1]: {folder}{run} {run}")
         self.assertEqual(fixed("[1]: " + run + "\n"), f"[1]: {folder}{run}\n")
-        self.assertLess(time.perf_counter() - started, 20.0)
+        self.assertLess(time.process_time() - started, 20.0)
 
     @veridger_case("PG_LEDGER_MCP-TC-UNIT-8207")
     def test_a_folder_of_another_depth(self):

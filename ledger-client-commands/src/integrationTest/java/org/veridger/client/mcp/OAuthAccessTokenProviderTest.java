@@ -233,7 +233,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     /** Whether the thread sleeps in {@link FileLocks} until another thread of this process gives its turn at the file back. */
-    private static boolean waitsForAFileLock(Thread thread) {
+    static boolean waitsForAFileLock(Thread thread) {
         return thread.getState() == Thread.State.TIMED_WAITING && Stream.of(thread.getStackTrace())
                 .map(StackTraceElement::getClassName).collect(Collectors.toSet())
                 .containsAll(List.of(FileLocks.class.getName(), Semaphore.class.getName()));

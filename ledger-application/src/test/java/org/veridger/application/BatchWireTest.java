@@ -27,7 +27,7 @@ class BatchWireTest {
 
     private static BatchOpInput filled(BatchOpKind kind) {
         return switch (kind) {
-            case SAVE -> new BatchOpInput.Save("issue", Fields.of("title", "x"), "reason", "id", 0L, "2.0.0");
+            case SAVE -> BatchOpInput.Save.of("issue", Fields.of("title", "x"), "reason", "id", 0L, "2.0.0");
             case TRANSITION -> new BatchOpInput.Transition("issue", "id", 1L, "OPEN", "reason", "uri", "sha",
                     "target", "attachment", "waiver");
             case RECORD_DELIVERABLE -> new BatchOpInput.RecordDeliverable("issue", "id", "code_change", "ref", "reason",
@@ -43,7 +43,7 @@ class BatchWireTest {
                     "ms-after", "first", 1L);
             case RECORD_VERIFICATION -> new BatchOpInput.RecordVerification("project",
                     List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "method",
-                    List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",
+                    List.of(RecordVerificationCommand.ItemInput.of("what", "how", "expected", "actual", "PASS")), "PASS",
                     "reason", "time", "environment", List.of("attachment"));
             case TEST_LINK -> new BatchOpInput.TestLink("project", "task", "P-T-0001", "add", "ms-id", "1.0.0",
                     "INCLUDE", "TAG", "fast", 1, 1, "reason");

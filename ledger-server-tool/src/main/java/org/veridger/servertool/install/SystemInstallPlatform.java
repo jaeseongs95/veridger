@@ -45,6 +45,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.JvmPreset;
 import org.veridger.servertool.deploy.ServiceAccess;
 import org.veridger.servertool.deploy.ServiceStartHold;
+import org.veridger.servertool.deploy.SideBySide;
 
 /**
  * Default {@link InstallPlatform} implementation backed solely by {@link HostCommands} and capability-aware
@@ -238,17 +239,21 @@ final class SystemInstallPlatform implements InstallPlatform {
             }
             return;
         }
-        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            WindowsServiceState state = windowsServiceState(plan, service);
-            if (state == WindowsServiceState.ABSENT || state == WindowsServiceState.STOPPED) {
-                continue;
-            }
-            Path wrapper = plan.lib().resolve(service + ".exe");
-            if (!InstallFiles.isPlainRegularFile(wrapper)) {
-                throw new IOException("the service " + service + " runs, but its wrapper is missing: " + wrapper);
-            }
-            requireSuccess(runTool(plan, List.of(wrapper.toString(), "stop", "/stopwait")), service + ".exe stop");
+        SideBySide.run(Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .<SideBySide.Step>map(service -> () -> stopWindowsService(plan, service))
+                .toList());
+    }
+
+    private void stopWindowsService(InstallPlan plan, String service) throws IOException, InterruptedException {
+        WindowsServiceState state = windowsServiceState(plan, service);
+        if (state == WindowsServiceState.ABSENT || state == WindowsServiceState.STOPPED) {
+            return;
         }
+        Path wrapper = plan.lib().resolve(service + ".exe");
+        if (!InstallFiles.isPlainRegularFile(wrapper)) {
+            throw new IOException("the service " + service + " runs, but its wrapper is missing: " + wrapper);
+        }
+        requireSuccess(runTool(plan, List.of(wrapper.toString(), "stop", "/stopwait")), service + ".exe stop");
     }
 
     @Override
@@ -445,10 +450,10 @@ final class SystemInstallPlatform implements InstallPlatform {
         for (ServiceRole role : ServiceRole.values()) {
             registerWindowsService(plan, role, plan.layout().services());
         }
-        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            Path wrapper = plan.lib().resolve(service + ".exe");
-            requireSuccess(runTool(plan, List.of(wrapper.toString(), "start")), service + ".exe start");
-        }
+        SideBySide.run(Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .<SideBySide.Step>map(service -> () -> requireSuccess(runTool(plan,
+                        List.of(plan.lib().resolve(service + ".exe").toString(), "start")), service + ".exe start"))
+                .toList());
     }
 
     @Override

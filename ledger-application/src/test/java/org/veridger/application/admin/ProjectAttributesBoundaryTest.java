@@ -39,6 +39,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.application.admin.ProjectAttributeService.ValuesPlan;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.apptest.TestCases;
@@ -93,8 +94,8 @@ class ProjectAttributesBoundaryTest {
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         TestStandings standings = mock(TestStandings.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, mock(ProjectPinner.class), codes, rulesPolicy, audit,
-                standings, CLOCK);
+        ProjectAttributeService service = TestBeans.assemble(ProjectAttributeService.class, List.of(attrs, projects,
+                mock(ProjectPinner.class), codes, rulesPolicy, audit, standings, CLOCK));
 
         // 1. DuplicateKeyException on insert -> ConflictException(DUPLICATE_KEY).
         when(attrs.findDefinition("custom_text")).thenReturn(Optional.empty());
@@ -194,9 +195,9 @@ class ProjectAttributesBoundaryTest {
     void anAddIsNotAChange() {
         ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, mock(ProjectRepository.class),
-                mock(ProjectPinner.class), mock(CommonCodeRepository.class), mock(WorkRuleEnforcementPolicy.class), audit,
-                mock(TestStandings.class), CLOCK);
+        ProjectAttributeService service = TestBeans.assemble(ProjectAttributeService.class, List.of(attrs,
+                mock(ProjectRepository.class), mock(ProjectPinner.class), mock(CommonCodeRepository.class),
+                mock(WorkRuleEnforcementPolicy.class), audit, mock(TestStandings.class), CLOCK));
         when(attrs.findDefinition("test_cases")).thenReturn(Optional.of(flagDef("test_cases", "N")));
         when(attrs.findDefinition("gone")).thenReturn(Optional.empty());
         when(attrs.updateDefinition(any(), anyLong())).thenReturn(true);
@@ -226,8 +227,8 @@ class ProjectAttributesBoundaryTest {
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         TestStandings standings = mock(TestStandings.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, mock(ProjectPinner.class), codes, rulesPolicy, audit,
-                standings, CLOCK);
+        ProjectAttributeService service = TestBeans.assemble(ProjectAttributeService.class, List.of(attrs, projects,
+                mock(ProjectPinner.class), codes, rulesPolicy, audit, standings, CLOCK));
 
         when(rulesPolicy.defaultAfterProjectLock()).thenReturn(RulesEnforce.NONE);
 
@@ -281,10 +282,10 @@ class ProjectAttributesBoundaryTest {
                 AuthorId.OWNER, NOW);
     }
 
-    private static ProjectAttributeService attributeService(ProjectAttrRepository attrs, WorkRuleEnforcementPolicy policy) {
-        return new ProjectAttributeService(attrs, mock(ProjectRepository.class), mock(ProjectPinner.class),
-                mock(CommonCodeRepository.class), policy,
-                mock(OwnerAuditWriter.class), mock(TestStandings.class), CLOCK);
+    private static ProjectAttributeService attributeService(ProjectAttrRepository attrs, VerificationRepository verifications) {
+        return TestBeans.assemble(ProjectAttributeService.class, List.of(attrs, mock(ProjectRepository.class),
+                mock(ProjectPinner.class), mock(CommonCodeRepository.class), verifications, mock(OwnerAuditWriter.class),
+                mock(TestStandings.class), CLOCK));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7856")
@@ -298,11 +299,12 @@ class ProjectAttributesBoundaryTest {
         when(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE)).thenReturn(Optional.of(definition));
         when(attrs.values("OWN")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
                 CodeGroup.RULES_ENFORCEMENT, CodeValue.of("NONE"), false)));
-        WorkRuleEnforcementPolicy policy = new WorkRuleEnforcementPolicy(attrs, mock(VerificationRepository.class));
+        WorkRuleEnforcementPolicy policy = TestBeans.assemble(WorkRuleEnforcementPolicy.class, List.of(attrs,
+                mock(VerificationRepository.class)));
 
         assertThat(policy.currentForGate("P1")).isEqualTo(RulesEnforce.CHECK);
         assertThat(policy.currentForGate("OWN")).isEqualTo(RulesEnforce.NONE);
-        assertThat(attributeService(attrs, policy).plannedRulesEnforce(
+        assertThat(attributeService(attrs, mock(VerificationRepository.class)).plannedRulesEnforce(
                 new ValuesPlan("P1", Map.of(ProjectAttrDef.RULES_ENFORCE, List.of()), List.of()))).contains(RulesEnforce.CHECK);
         assertThatThrownBy(() -> policy.requireVerificationDisableAllowedAfterProjectLock(ProjectId.of("P1")))
                 .satisfies(refusal("verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
@@ -319,7 +321,7 @@ class ProjectAttributesBoundaryTest {
         when(attrs.values("OWN")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
                 CodeGroup.RULES_ENFORCEMENT, CodeValue.of("NONE"), false)));
         VerificationRepository verifications = mock(VerificationRepository.class);
-        ProjectAttributeService service = attributeService(attrs, new WorkRuleEnforcementPolicy(attrs, verifications));
+        ProjectAttributeService service = attributeService(attrs, verifications);
 
         assertThatThrownBy(() -> service.define(defaultOfRules("STRICT"), OWNER))
                 .satisfies(refusal("default_val", ValidationReason.UNKNOWN_VALUE, "STRICT"));
@@ -345,7 +347,7 @@ class ProjectAttributesBoundaryTest {
         TestRunRepository runs = mock(TestRunRepository.class);
         ProjectAttrRepository projectAttrs = mock(ProjectAttrRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
-        TestStandings standings = new TestStandings(cases, runs, projectAttrs, milestones);
+        TestStandings standings = TestBeans.assemble(TestStandings.class, List.of(cases, runs, projectAttrs, milestones));
 
         // 1. ofScope guards: null/empty caseIds, empty links, disabled link or retired/missing case.
         assertThat(standings.ofScope("P1", "M1", null, null)).isEmpty();
@@ -362,8 +364,8 @@ class ProjectAttributesBoundaryTest {
         when(cases.milestoneLinksAmong("P1", "M1", List.of(c1.id(), c2.id()))).thenReturn(Map.of(
                 c1.id(), new TestCaseRepository.MilestoneLink("P1", c1.id(), "M1", true, 0L, "author", NOW),
                 c2.id(), new TestCaseRepository.MilestoneLink("P1", c2.id(), "M1", false, 0L, "author", NOW)));
-        when(cases.cases(Set.of(c1.id(), c2.id())))
-                .thenReturn(TestCases.byId(c1, TestCases.of(c2.id(), "P1", TestCaseState.RETIRED)));
+        when(cases.states("P1", Set.of(c1.id(), c2.id())))
+                .thenReturn(Map.of(c1.id(), TestCaseState.ACTIVE, c2.id(), TestCaseState.RETIRED));
         assertThat(standings.ofScope("P1", "M1", List.of(c1.id(), c2.id()), null)).isEmpty();
 
         // refreshSummary updates eager test_ms_summary even when there are no enabled cases

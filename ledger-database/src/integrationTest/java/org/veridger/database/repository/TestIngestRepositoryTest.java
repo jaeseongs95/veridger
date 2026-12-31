@@ -64,7 +64,7 @@ class TestIngestRepositoryTest {
     }
 
     private Ingest results(String id, String runId, Instant createdAt, long size) {
-        Ingest ingest = new Ingest(id, project, milestone, runId, SHA, size, TestIngestFormat.JUNIT_XML, "junit-1", TestIngestState.STAGED,
+        Ingest ingest = Ingest.of(id, project, milestone, runId, SHA, size, TestIngestFormat.JUNIT_XML, "junit-1", TestIngestState.STAGED,
                 null, null, "claude:alice", createdAt, createdAt.plus(Duration.ofDays(1)));
         insert(ingest);
         return ingest;

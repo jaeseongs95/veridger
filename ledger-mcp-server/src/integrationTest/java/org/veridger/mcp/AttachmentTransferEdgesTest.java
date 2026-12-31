@@ -5,8 +5,6 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -17,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
+import org.veridger.mcp.support.HttpAnswer;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
@@ -43,18 +42,18 @@ class AttachmentTransferEdgesTest {
     /** The status of a request without a body that carries the ticket in the header of an upload. */
     private static int withUploadTicket(TransferHttp http, String method, String path, String ticket)
             throws IOException, InterruptedException {
-        return http.send(http.request(path).method(method, HttpRequest.BodyPublishers.noBody())
+        return http.send(http.request(path).method(method)
                 .header(TransferHeaders.UPLOAD, ticket)).statusCode();
     }
 
     /** The status of a request without a body that carries the ticket in the header of a download. */
     private static int withDownloadTicket(TransferHttp http, String method, String path, String ticket)
             throws IOException, InterruptedException {
-        return http.send(http.request(path).method(method, HttpRequest.BodyPublishers.noBody())
+        return http.send(http.request(path).method(method)
                 .header(TransferHeaders.DOWNLOAD, ticket)).statusCode();
     }
 
-    private static long received(McpSession session, HttpResponse<String> progress) {
+    private static long received(McpSession session, HttpAnswer<String> progress) {
         return session.mapper().readTree(progress.body()).path("received").asLong();
     }
 
