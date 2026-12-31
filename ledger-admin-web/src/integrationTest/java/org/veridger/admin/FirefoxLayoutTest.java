@@ -53,7 +53,7 @@ class FirefoxLayoutTest {
               return [...new Set(problems)].join("; ");
             })()""";
 
-    private static final String LONG_TEXT = "document.querySelector('main button[aria-expanded]').previousElementSibling";
+    private static final String LONG_TEXT = "document.querySelector('[role=dialog] button[aria-expanded]').previousElementSibling";
 
     @LocalServerPort
     private int port;
@@ -69,10 +69,10 @@ class FirefoxLayoutTest {
         for (int number = 1; number <= 3; number++) {
             seeds.issue(project, "Issue number " + number);
         }
-        seeds.milestone(project, "1.0.0");
-        seeds.saveAll(List.of(new BatchOpInput.TestCaseSave(project.project(), null, null, "UNIT", "A long summary",
-                "One sentence of the summary that goes on. ".repeat(200), "Verify the layout", null, null, null, null, null, null,
-                "P2", null, null, null, List.of("1.0.0"), "a seed of the test")));
+        // a proposed purpose of many lines: its popup on the page of the purposes cuts it
+        seeds.saveAll(List.of(new BatchOpInput.Purpose(project.project(), "propose", null, "A line of it.\n".repeat(60).strip(),
+                null, "a seed of the test")));
+        String purposes = "/purposes?project=" + project.project();
         String base = "http://127.0.0.1:" + port;
 
         try (FirefoxBrowser firefox = FirefoxBrowser.start(work)) {
@@ -97,20 +97,21 @@ class FirefoxLayoutTest {
             assertThat(firefox.evaluate(TABLE_PROBLEMS)).isEmpty();
             assertThat(firefox.evaluate(NO_SIDEWAYS_SCROLL)).isEqualTo("true");
 
-            firefox.open(base + "/tests/" + project.code() + "-TC-UNIT-0001");
-            firefox.until("document.querySelector('main button[aria-expanded=false]')");
+            firefox.open(base + purposes);
+            firefox.until("document.querySelector('main tbody button[aria-haspopup=dialog]')");
+            firefox.evaluate("document.querySelector('main tbody button[aria-haspopup=dialog]').click()");
+            firefox.until("document.querySelector('[role=dialog] button[aria-expanded=false]')");
             assertThat(firefox.evaluate("getComputedStyle(" + LONG_TEXT + ").maskImage")).startsWith("linear-gradient");
             int cut = Integer.parseInt(firefox.evaluate(LONG_TEXT + ".clientHeight"));
             assertThat(cut).isLessThan(Integer.parseInt(firefox.evaluate(LONG_TEXT + ".scrollHeight")));
-            firefox.evaluate("document.querySelector('main button[aria-expanded]').click()");
-            firefox.until("document.querySelector('main button[aria-expanded=true]')");
+            firefox.evaluate("document.querySelector('[role=dialog] button[aria-expanded]').click()");
+            firefox.until("document.querySelector('[role=dialog] button[aria-expanded=true]')");
             assertThat(firefox.evaluate("getComputedStyle(" + LONG_TEXT + ").maskImage")).isEqualTo("none");
             assertThat(Integer.parseInt(firefox.evaluate(LONG_TEXT + ".clientHeight"))).isGreaterThan(cut);
             assertThat(firefox.evaluate(NO_SIDEWAYS_SCROLL)).isEqualTo("true");
 
             firefox.viewport(390, 844);
-            for (String path : List.of("/", "/issues?project=" + project.project(),
-                    "/tests/" + project.code() + "-TC-UNIT-0001")) {
+            for (String path : List.of("/", "/issues?project=" + project.project(), purposes)) {
                 firefox.open(base + path);
                 firefox.until(DRAWN);
                 assertThat(firefox.evaluate(NO_SIDEWAYS_SCROLL)).as(path).isEqualTo("true");

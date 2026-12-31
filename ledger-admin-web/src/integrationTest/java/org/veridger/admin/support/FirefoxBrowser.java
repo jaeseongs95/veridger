@@ -117,7 +117,7 @@ public final class FirefoxBrowser implements AutoCloseable {
     }
 
     /** Waits until the condition holds in the page. */
-    public void until(String condition) throws InterruptedException, ExecutionException, TimeoutException {
+    public void until(String condition) throws Exception {
         Waits.untilOrFail("in Firefox: " + condition, Waits.STUCK, () -> "true".equals(evaluate("Boolean(" + condition + ")")));
     }
 
