@@ -76,6 +76,16 @@ public final class TestHttp implements AutoCloseable {
         }
     }
 
+    /** Adds a header to a request that another client is about to send, for the customizer of that client. */
+    public static void addHeader(HttpRequest.Builder request, String name, String value) {
+        request.header(name, value);
+    }
+
+    /** A header of a request that another client is about to send; the builder stays as it is. */
+    public static Optional<String> headerOf(HttpRequest.Builder request, String name) {
+        return request.copy().build().headers().firstValue(name);
+    }
+
     /** The headers of an answer; the names are compared without regard to case. */
     public record Headers(Map<String, List<String>> map) {
 
