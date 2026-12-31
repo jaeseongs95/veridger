@@ -22,6 +22,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.stream.Collectors;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -242,8 +243,14 @@ class ServiceAccountSystemTest {
             // a line each for what is asked: the password of the application account only while it is not stored, then the owner's
             String passwords = (Files.exists(etc.resolve("secrets/common/ledger.jdbc.password"))
                     ? "" : database.appPassword().orElseThrow() + "\n") + database.ownerPassword().orElseThrow() + "\n";
+            long began = System.nanoTime();
             JavaProcess.Result installed = JavaProcess.run(runs, Map.of(), passwords, INSTALL_SECONDS,
                     jars.resolve("ledger-server-tool.jar"), arguments.toArray(String[]::new));
+            // diagnostic only: nothing but the lines of the steps, which hold no value of the settings
+            Files.writeString(Path.of(System.getenv("RUNNER_TEMP"), "install-times.txt"), name + " " + account + " exit "
+                    + installed.exit() + " total " + (System.nanoTime() - began) / 1_000_000_000L + " s\n"
+                    + installed.out().lines().filter(line -> line.startsWith("install:")).collect(Collectors.joining("\n"))
+                    + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             assertThat(installed.exit()).as(() -> withoutSecrets(installed.streams()) + diagnostics()).isZero();
             return installed.out();
         }

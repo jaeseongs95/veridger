@@ -48,7 +48,7 @@ import org.veridger.commandline.testing.EnglishMessages;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
 import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.commandline.testing.SwappedFile;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.files.AclAccess;
@@ -745,7 +745,7 @@ class HostDatabaseUpdateTest {
                 dbJar.write(("SELECT 1; -- " + migration + "\n").getBytes(UTF_8));
                 dbJar.closeEntry();
             }
-            dbJar.putNextEntry(new ZipEntry(GrantApplier.TEMPLATE));
+            dbJar.putNextEntry(new ZipEntry(GrantTemplate.LOCATION));
             dbJar.write("GRANT SELECT;".getBytes(UTF_8));
             dbJar.closeEntry();
         }

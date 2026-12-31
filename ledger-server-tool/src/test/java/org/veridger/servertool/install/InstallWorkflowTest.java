@@ -34,7 +34,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.RecordingOutput;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.ServerErrorCode;
@@ -390,7 +390,7 @@ class InstallWorkflowTest {
                 .contains("install again with the same options").contains("restore the backup");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8804")
     @Test
     @DisplayName("the services are kept from starting before each stop, also the one that takes new services back, and get their "
             + "start type again after the previous ones are restored")
@@ -408,7 +408,7 @@ class InstallWorkflowTest {
                         "holdServices", "stopServices", "restoreServices:[veridger]", "releaseServices");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWZ02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8805")
     @Test
     @DisplayName("a run that is interrupted gives the services their start type again, and a start type that cannot be put back "
             + "is told")
@@ -868,7 +868,7 @@ class InstallWorkflowTest {
             for (int version = 1; version <= schemaVersion; version++) {
                 entry(zip, "db/V" + version + "__file.sql", ("SELECT " + version + ";").getBytes(StandardCharsets.UTF_8));
             }
-            entry(zip, GrantApplier.TEMPLATE, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
+            entry(zip, GrantTemplate.LOCATION, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
         }
         ByteArrayOutputStream jar = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(jar)) {

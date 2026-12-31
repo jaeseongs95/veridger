@@ -29,7 +29,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
 import org.veridger.database.driver.DatabaseVersionFailureAnalyzer;
 import org.veridger.database.driver.DriverLoader;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.servertool.OlderPostgresDriver;
 
 /** The plan of a host update whose database server is too old: the updater plans before it stops the services. */
@@ -105,7 +105,7 @@ class HostUpdateOlderPostgresTest {
     private static void writeApplication(Path target, String... migrations) throws IOException {
         ByteArrayOutputStream module = new ByteArrayOutputStream();
         try (JarOutputStream out = new JarOutputStream(module)) {
-            for (String entry : Stream.concat(Stream.of(migrations), Stream.of(GrantApplier.TEMPLATE)).toList()) {
+            for (String entry : Stream.concat(Stream.of(migrations), Stream.of(GrantTemplate.LOCATION)).toList()) {
                 out.putNextEntry(new JarEntry(entry));
                 out.write(entry.getBytes(StandardCharsets.UTF_8));
                 out.closeEntry();

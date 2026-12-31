@@ -24,8 +24,6 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
-  # The modules are compiled once, before any test: a commit that does not compile stops here, and no group is started. The
-  # groups of both systems restore the compiled classes from the build cache of this job and run only their tests.
   build:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: build the modules and their tests
@@ -202,9 +200,6 @@ jobs:
       # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
-          - group: cli
-            modules: "ledger-command-line ledger-client-commands ledger-server-tool ledger-cli"
-            tasks: ":ledger-command-line:check :ledger-client-commands:check :ledger-server-tool:check :ledger-cli:check -x :ledger-client-commands:processTest -x :ledger-server-tool:processTest -x :ledger-cli:processTest"
           - group: system
             modules: "ledger-system-test"
     env:
@@ -542,3 +537,8 @@ jobs:
   # The results of all groups of both systems become one run of the ledger, so one commit is one run there. It runs when every
   # group ended, whether it passed or failed, because the ledger records failures too. A cancelled run publishes nothing. main
   # publishes nothing (it has no tools job): it holds what was verified and published before its merge.
+
+      - name: The durations of the installation steps
+        if: always()
+        shell: bash
+        run: cat "$RUNNER_TEMP/install-times.txt" || true

@@ -165,6 +165,13 @@ public class VerificationRepository {
     private static final String AUTHORS_OF_PROJECT = "SELECT created_by AS author FROM verification WHERE project_id = :project"
             + " UNION SELECT waived_by FROM verification_waiver WHERE project_id = :project ORDER BY author";
 
+    /* The history rows that are a return of reported work by a reviewer, and the two statements over them. */
+    private static final String A_RETURN = "entity = :entity AND op = :operation "
+            + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL";
+    private static final String LAST_RETURN = "SELECT MAX(id) FROM history WHERE entity_id = :target AND " + A_RETURN;
+    private static final String RETURNED_AMONG =
+            "SELECT DISTINCT entity_id FROM history WHERE entity_id IN (:ids) AND " + A_RETURN;
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -402,7 +409,7 @@ public class VerificationRepository {
      */
     public OptionalLong lastReturn(DeliverableTarget entity, String targetId) {
         Objects.requireNonNull(entity, "entity");
-        Optional<Long> id = returns("SELECT MAX(id) FROM history WHERE entity_id = :target AND ", entity)
+        Optional<Long> id = returns(LAST_RETURN, entity)
                 .param("target", targetId).query(Long.class).optional();
         return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
@@ -410,16 +417,14 @@ public class VerificationRepository {
     /** Those of {@code targetIds} whose work a reviewer ever returned, in one statement per chunk of ids. */
     public List<String> returnedAmong(DeliverableTarget entity, Collection<String> targetIds) {
         return InLists.read(List.copyOf(targetIds),
-                chunk -> returns("SELECT DISTINCT entity_id FROM history WHERE entity_id IN (:ids) AND ",
-                entity).param("ids", chunk).query(String.class).list());
+                chunk -> returns(RETURNED_AMONG, entity).param("ids", chunk).query(String.class).list());
     }
 
     /** A statement over the history rows that are a return of reported work of {@code entity} by a reviewer. */
-    private JdbcClient.StatementSpec returns(String select, DeliverableTarget entity) {
+    private JdbcClient.StatementSpec returns(String statement, DeliverableTarget entity) {
         String from = entity == DeliverableTarget.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name();
         String to = entity == DeliverableTarget.ISSUE ? IssueStatus.OPEN.name() : TaskState.ACTIVE.name();
-        return jdbc.sql(select + "entity = :entity AND op = :operation "
-                + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL")
+        return jdbc.sql(statement)
                 .param("entity", entity.name()).param("operation", HistoryOp.TRANSITION.name())
                 .param("from", from).param("to", to).param("login", Channel.REVIEWER.login());
     }

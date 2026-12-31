@@ -81,7 +81,7 @@ class WindowsInheritanceTest {
         assertThat(principals(home)).containsExactly(self);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10751")
     @Test
     @RequiresNonPosixFileSystem
     @DisplayName("the owner of a folder writes an ACL that leaves it no entry, as a service does with its own folders, and the ACL "

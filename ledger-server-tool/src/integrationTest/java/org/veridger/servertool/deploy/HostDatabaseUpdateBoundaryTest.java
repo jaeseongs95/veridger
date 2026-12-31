@@ -41,7 +41,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.testing.RequiresOwnerOnlyStorage;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.settings.UnreadableSettingsException;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
@@ -950,7 +950,7 @@ class HostDatabaseUpdateBoundaryTest {
 
     private static void writeMigrationJar(Path target, String... migrations) throws IOException {
         Map<String, String> contents = new LinkedHashMap<>();
-        contents.put(GrantApplier.TEMPLATE, "GRANT SELECT ON v1 TO ${dml_account};");
+        contents.put(GrantTemplate.LOCATION, "GRANT SELECT ON v1 TO ${dml_account};");
         for (int i = 0; i < migrations.length; i++) {
             contents.put("db/V" + (i + 1) + "__example.sql", migrations[i]);
         }

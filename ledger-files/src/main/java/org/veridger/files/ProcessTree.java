@@ -226,7 +226,9 @@ public final class ProcessTree {
                 }
                 Process process = started.get(member);
                 if (process != null) {
-                    interrupted |= awaitGone(process, deadline);
+                    awaitGone(process, deadline);
+                    // taken off again for the rest of the rounds, which read files that an interrupt would break off
+                    interrupted |= Thread.interrupted();
                 }
                 if (ended == null) {
                     alive.add(member);
@@ -252,18 +254,23 @@ public final class ProcessTree {
     }
 
     /**
-     * Waits for the process itself, whose wait also covers its handles, where its exit code is there a moment earlier.
-     *
-     * @return whether the thread was interrupted while it waited
+     * Waits for the process itself, whose wait also covers its handles, where its exit code is there a moment earlier. An
+     * interrupt does not end the wait; it is set again when the wait is over.
      */
-    private static boolean awaitGone(Process process, long deadline) {
+    private static void awaitGone(Process process, long deadline) {
         boolean interrupted = false;
-        while (true) {
-            try {
-                process.waitFor(left(deadline), TimeUnit.NANOSECONDS);
-                return interrupted;
-            } catch (InterruptedException again) {
-                interrupted = true;
+        try {
+            while (true) {
+                try {
+                    process.waitFor(left(deadline), TimeUnit.NANOSECONDS);
+                    return;
+                } catch (InterruptedException again) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }

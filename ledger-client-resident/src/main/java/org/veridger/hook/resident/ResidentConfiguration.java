@@ -3,7 +3,6 @@
 package org.veridger.hook.resident;
 
 import java.lang.management.ManagementFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
@@ -51,7 +50,6 @@ class ResidentConfiguration {
      * Boot stays the one of everything else.
      */
     @Bean(defaultCandidate = false)
-    @Qualifier("trayExecutor")
     SimpleAsyncTaskExecutor trayExecutor() {
         SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("tray-notice-");
         executor.setDaemon(true);
