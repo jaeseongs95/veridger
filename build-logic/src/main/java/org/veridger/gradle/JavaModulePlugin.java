@@ -339,6 +339,10 @@ public class JavaModulePlugin implements Plugin<Project> {
     static final int PROCESSOR_TASKS = 1;
 
     private static void configureTest(Project project, Test test) {
+        // a job of the CI that takes the compiled classes from the build cache of another job says that its tests run
+        if (project.getProviders().gradleProperty("ledger.ci.testsRun").isPresent()) {
+            test.getOutputs().doNotCacheIf("the job runs its tests", _ -> true);
+        }
         // a test of Spring gets its beans through its constructor; without this, the constructor would need an annotation
         test.systemProperty("spring.test.constructor.autowire.mode", "all");
         test.useJUnitPlatform();
