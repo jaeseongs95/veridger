@@ -13,6 +13,7 @@ import java.util.Properties;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.MessageSource;
@@ -38,7 +39,7 @@ class PageDeviceTest {
     @AutoClose
     private final AdminTestBeans beans = new AdminTestBeans();
 
-    private PageRenderer renderer() {
+    private BeanFactory pages() {
         return beans.open(givens -> {
             givens.registerBean(AdminMode.class, () -> AdminMode.CONSOLE);
             givens.registerBean(LedgerSourceProperties.class,
@@ -47,7 +48,11 @@ class PageDeviceTest {
             givens.registerBean(ServerProperties.class, ServerProperties::new);
             givens.registerBean("messageSource", MessageSource.class, StaticMessageSource::new);
             givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
-        }, AdminTestBeans.Rendering.class).getBean(PageRenderer.class);
+        }, AdminTestBeans.Rendering.class, PageViewResolver.class);
+    }
+
+    private PageRenderer renderer() {
+        return pages().getBean(PageRenderer.class);
     }
 
     /** A request that a page sends by itself, so it is answered with the JSON of the page. */
@@ -110,7 +115,7 @@ class PageDeviceTest {
         request.addHeader("X-Inertia-Version", "another build");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        Objects.requireNonNull(new PageViewResolver(renderer()).resolveViewName("verifications", Locale.ENGLISH))
+        Objects.requireNonNull(pages().getBean(PageViewResolver.class).resolveViewName("verifications", Locale.ENGLISH))
                 .render(Map.of(), request, response);
 
         assertThat(response.getStatus()).isEqualTo(409);
