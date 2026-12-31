@@ -40,7 +40,7 @@ class BatchReadsTest {
         for (int i = 0; i < each; i++) {
             String first = s.newIssue("first " + i).id();
             String second = s.newIssue("second " + i).id();
-            ops.add(new BatchOpInput.Save("issue", Fields.of(s.issueFields("made " + i)), Scenario.REASON, null, null));
+            ops.add(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("made " + i)), Scenario.REASON, null, null));
             ops.add(new BatchOpInput.Link("same_family", first, second, Scenario.REASON, null));
             ops.add(new BatchOpInput.RecordDeliverable("issue", first, "code_change", "change-" + i, Scenario.REASON,
                     null, "the change", null, null, null, null, attachmentOfTheAuthor(s), null, null));
@@ -81,8 +81,8 @@ class BatchReadsTest {
         String digest = "a".repeat(64);
         String token = s.ctx().keys().token(author, "ledger_batch", batchId, digest, s.ctx().clock().instant());
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
         LedgerException late;
         // the token runs out once the first operation has written its issue: the proof of the second one must say so
         s.ctx().spy().watch(sql -> {
