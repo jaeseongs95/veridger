@@ -228,7 +228,16 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
-        return AotStart.build(commands, plan.lib(), plan.etc(), plan.java(), installedDriver(plan));
+        if (!platform.requiresServiceUser()) {
+            return AotStart.build(commands, plan.lib(), plan.etc(), plan.java(), installedDriver(plan));
+        }
+        List<String> account;
+        try {
+            account = List.of(platform.requireTool("runuser").toString(), "-u", plan.serviceAccount(), "--");
+        } catch (IOException noTool) {
+            account = List.of();
+        }
+        return AotStart.buildAs(commands, plan.lib(), plan.etc(), plan.java(), account);
     }
 
     /** The driver that this run checked and put into the settings folder, or null where it is not there to be read. */

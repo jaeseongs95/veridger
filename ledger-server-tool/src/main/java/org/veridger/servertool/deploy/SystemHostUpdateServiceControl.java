@@ -51,6 +51,9 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
             "failed", Phase.FAILED,
             "inactive", Phase.INACTIVE);
 
+    private static final List<Path> RUNUSER_PATHS =
+            List.of(Path.of("/usr/sbin/runuser"), Path.of("/sbin/runuser"), Path.of("/usr/bin/runuser"), Path.of("/bin/runuser"));
+
     private final HostCommands commands;
     private final Path lib;
     private final List<Path> systemctlCandidates;
@@ -104,6 +107,28 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         }
         Path systemctl = requireSystemctl();
         runChecked(List.of(systemctl.toString(), "start", mcpService, adminService), "systemctl start");
+    }
+
+    @Override
+    public @Nullable List<String> serviceAccountCommand(String service) throws IOException {
+        requireServiceName(service);
+        if (plainWrapperOrNull(service) != null) {
+            return null;
+        }
+        return accountCommand(Path.of(DeployLayout.UNIT_DIRECTORY, service + ".service"), RUNUSER_PATHS);
+    }
+
+    /** {@code runuser} for the account that {@code unit} names; empty where either is missing. */
+    static List<String> accountCommand(Path unit, List<Path> tools) throws IOException {
+        if (!Files.isRegularFile(unit)) {
+            return List.of();
+        }
+        Optional<String> account = SystemdUnits.serviceAccountOf(Files.readAllLines(unit));
+        Optional<Path> tool = tools.stream().filter(Files::isExecutable).findFirst();
+        if (account.isEmpty() || tool.isEmpty()) {
+            return List.of();
+        }
+        return List.of(tool.orElseThrow().toString(), "-u", account.orElseThrow(), "--");
     }
 
     @Override

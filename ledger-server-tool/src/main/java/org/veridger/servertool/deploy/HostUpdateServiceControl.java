@@ -3,7 +3,9 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /** Injectable boundary for stopping, starting, and inspecting the two host services. */
 public interface HostUpdateServiceControl {
@@ -57,6 +59,14 @@ public interface HostUpdateServiceControl {
     /** Whether the operator had disabled {@code service}: it is neither started nor waited for. */
     default boolean keptOff(String service) {
         return false;
+    }
+
+    /**
+     * The command that runs a program as the account of {@code service}: empty where the services have an account that cannot
+     * be told or used, null where the host has no such command and the caller's account is the one to use.
+     */
+    default @Nullable List<String> serviceAccountCommand(String service) throws IOException {
+        return null;
     }
 
     /** Queries the current runtime state of {@code serviceName}. */
