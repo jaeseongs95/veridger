@@ -36,9 +36,9 @@ public class McpCatalogReadService {
                 session.allowedProjects());
     }
 
-    public Page<CatalogService.CodeView> codes(String actor, CatalogService.CodesQuery query) {
+    public CatalogService.CodesWithStates codes(String actor, CatalogService.CodesQuery query) {
         readGate.openAnyRead(actor);
-        return catalog.codes(query);
+        return catalog.codesWithStates(query);
     }
 
     public Page<ListService.IssueItem> issues(String actor, ListService.IssuesQuery query) {
