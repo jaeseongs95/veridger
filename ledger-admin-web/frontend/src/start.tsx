@@ -31,7 +31,7 @@ export async function start(): Promise<() => void> {
   let unmount = () => {};
 
   await createInertiaApp({
-    resolve: (name) => resolvePage(name, device),
+    resolve: (name) => resolvePage(name, document.documentElement.dataset.device as Device),
     title: (title) => (title ? `${title} · Veridger` : t("app.name")),
     // the content security policy allows no style element, so the bar has its style in styles.css
     progress: { delay: 200, includeCSS: false, showSpinner: false },

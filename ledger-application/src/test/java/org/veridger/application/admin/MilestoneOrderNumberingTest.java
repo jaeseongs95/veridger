@@ -22,7 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.ProjectPinner;
-import org.veridger.application.json.LedgerJson;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.MilestoneEvidenceRepository;
 import org.veridger.database.repository.MilestoneEvidenceRepository.Mention;
 import org.veridger.database.repository.MilestoneEvidenceRepository.Receipt;
@@ -44,8 +44,8 @@ class MilestoneOrderNumberingTest {
 
     private final MilestoneRepository milestones = mock(MilestoneRepository.class);
     private final MilestoneEvidenceRepository evidence = mock(MilestoneEvidenceRepository.class);
-    private final MilestoneOrderNumbering numbering = new MilestoneOrderNumbering(milestones, evidence,
-            mock(ProjectPinner.class), new LedgerJson(JsonMapper.builder().build()));
+    private final MilestoneOrderNumbering numbering = TestBeans.assemble(MilestoneOrderNumbering.class, List.of(milestones,
+            evidence, mock(ProjectPinner.class), JsonMapper.builder().build()));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0871")
     @Test
@@ -106,7 +106,8 @@ class MilestoneOrderNumberingTest {
         when(evidence.milestoneReceipts()).thenReturn(List.of(
                 receipt("k1", "{\"milestone_id\":\"m1\",\"created\":true}", T0),
                 receipt("k-damaged", "{\"milestone_id\":\"m2\",\"created\":tr", T0)));
-        MilestoneOrderBackfill backfill = new MilestoneOrderBackfill(numbering);
+        MilestoneOrderBackfill backfill = TestBeans.assemble(MilestoneOrderBackfill.class, List.of(milestones, evidence,
+                mock(ProjectPinner.class), JsonMapper.builder().build()));
         when(milestones.projectsToNumber()).thenReturn(List.of("p"));
 
         assertThatThrownBy(backfill::backfill)
@@ -127,7 +128,7 @@ class MilestoneOrderNumberingTest {
     @DisplayName("MSO-22: a run with nothing to number reads no answer; a project that another run numbered meanwhile is not reported")
     void aProjectNumberedMeanwhileIsNotReported() {
         MilestoneOrderNumbering service = mock(MilestoneOrderNumbering.class);
-        MilestoneOrderBackfill backfill = new MilestoneOrderBackfill(service);
+        MilestoneOrderBackfill backfill = TestBeans.assemble(MilestoneOrderBackfill.class, List.of(service));
         when(service.projectsToNumber()).thenReturn(List.of());
         assertThat(backfill.backfill()).isEmpty();
         verify(service, never()).createdByReceipts();
@@ -145,7 +146,7 @@ class MilestoneOrderNumberingTest {
     @DisplayName("streaming backfill delivers each non-null numbered project in order and skips empty receipt reads")
     void streamingBackfillDeliversInOrder() {
         MilestoneOrderNumbering service = mock(MilestoneOrderNumbering.class);
-        MilestoneOrderBackfill backfill = new MilestoneOrderBackfill(service);
+        MilestoneOrderBackfill backfill = TestBeans.assemble(MilestoneOrderBackfill.class, List.of(service));
         List<MilestoneOrderBackfill.Numbered> streamed = new java.util.ArrayList<>();
         when(service.projectsToNumber()).thenReturn(List.of());
         backfill.backfill(streamed::add);

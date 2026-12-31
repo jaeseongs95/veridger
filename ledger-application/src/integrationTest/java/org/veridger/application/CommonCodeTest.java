@@ -35,6 +35,7 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.write.SaveService;
 import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.database.repository.CodeRevisionRepository;
@@ -265,8 +266,9 @@ class CommonCodeTest {
                 return seen;
             }
         };
-        CommonCodeService service = new CommonCodeService(racing, s.bean(CodeRevisionRepository.class),
-                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
+        CommonCodeService service = TestBeans.assemble(CommonCodeService.class, List.of(racing,
+                s.bean(CodeRevisionRepository.class), s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class),
+                s.bean(ProjectAttrRepository.class)));
         long audit = auditRows(s, subject);
         LedgerException failure = Expect.failure(() -> s.ctx().tx(() -> service.set(loser, TestOwners.OWNER)),
                 ConflictCode.VERSION_CONFLICT);

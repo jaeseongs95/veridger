@@ -484,7 +484,7 @@ jobs:
           export VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson
           export VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson
           export VERIDGER_SUITE=frameworks
-          node --test --test-reporter=spec --test-reporter-destination=stdout \
+          node --test --test-randomize --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
             adapters/frameworks/test_frameworks.js
 
@@ -876,7 +876,7 @@ jobs:
           export VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson
           export VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson
           export VERIDGER_SUITE=frameworks
-          node --test --test-reporter=spec --test-reporter-destination=stdout \
+          node --test --test-randomize --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
             adapters/frameworks/test_frameworks.js
 

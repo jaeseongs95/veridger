@@ -33,9 +33,14 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["test/setup.ts"],
+    // a spy of one test never reaches the next one
+    restoreMocks: true,
     // whole pages are drawn and used in them, while the build runs its other tests on the same processors: half are left to those
     maxWorkers: "50%",
     testTimeout: 30_000,
+    // files and tests in a random order: a test that starts from what another one left fails in some run; the seed is printed, and
+    // VERIDGER_TEST_SEED runs that order again
+    sequence: { shuffle: true, ...(process.env.VERIDGER_TEST_SEED ? { seed: Number(process.env.VERIDGER_TEST_SEED) } : {}) },
     // it writes the results of the numbered tests where VERIDGER_RESULTS_OUT says, and nothing without it
     reporters: ["default", "@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js"],
     // the rules of use walk every screen of a device, which takes minutes: a project for each device runs them side by side

@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
@@ -287,7 +288,10 @@ class DocsTest {
     }
 
     static Stream<Arguments> installerNameCases() {
-        String defaultName = new InstallDefaults(new PackagedSeed()).instanceName();
+        String defaultName;
+        try (var context = new AnnotationConfigApplicationContext(InstallDefaults.class, PackagedSeed.class)) {
+            defaultName = context.getBean(InstallDefaults.class).instanceName();
+        }
         List<String> names = new ArrayList<>(List.of(defaultName, DeployLayout.linux(defaultName).adminName()));
         installerOptions().forEach(option -> names.add("--" + option));
         return languageAnd(names);

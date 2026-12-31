@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.McpSchema;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +24,7 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
+import org.veridger.testing.TestHttp;
 
 /**
  * MSC-03 over HTTP: a session that has not opened its listening stream ({@code GET /mcp}) when the tools change gets
@@ -38,8 +38,7 @@ class MissedListChangeTest {
     private static final Duration DEADLINE = Duration.ofSeconds(30);
     private static final String END = SseStream.END;
 
-    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(15)).build();
+    private final TestHttp http = new TestHttp(DEADLINE);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0542")
     @Test
@@ -75,6 +74,6 @@ class MissedListChangeTest {
 
     /** The lines of the listening SSE stream of the session, read on their own thread; {@link #END} after the last. */
     private BlockingQueue<String> listen(int port, String sessionId) {
-        return SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN, DEADLINE);
+        return SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN);
     }
 }

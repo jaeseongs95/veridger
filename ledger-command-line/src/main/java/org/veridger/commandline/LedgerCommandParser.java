@@ -15,49 +15,35 @@ import org.springframework.shell.core.command.DefaultCommandParser;
 import org.springframework.shell.core.command.ParsedInput;
 
 /**
- * Spring Shell's parser, for the words of a command line as the program got them. The words are joined by the one character that
- * no word of a command line holds, and each value is quoted for the parser, so it comes back exactly as it was given, with its
- * blanks, quotes and backslashes.
+ * Spring Shell's parser, for the words of a command line as the program got them. It holds the words itself and never puts them
+ * together into one text to take apart again, and each value is quoted for the parser, so it comes back exactly as it was given,
+ * with whatever characters it holds.
  *
  * <p>The grammar is the one of the command lines of the product, which is Spring Boot's: an option is a word that begins with
  * {@code --} and holds its value after {@code =}, never in the next word; {@code --} ends the options; every other word, a single
  * dash included, is an operand, and the first operand names the command, also when options stand before it. Spring Shell reads
  * each of these forms otherwise, so the words are put into its own form for it.
  *
- * <p>Building a parser keeps the loggers of Spring Shell quiet ({@link ShellLogFilter}): they write the line, values included.
+ * <p>Building a parser keeps its logger quiet ({@link ShellLogFilter}): it writes the line, values included.
  */
 public class LedgerCommandParser extends DefaultCommandParser {
 
-    private static final String BETWEEN_WORDS = "\0";
     private static final String OPTION = "--";
-    /** The value of an option that the line gives without one, which is not the same as an empty value. */
-    private static final String NO_VALUE = "\0";
+    private final String[] words;
 
-    public LedgerCommandParser(CommandRegistry commands) {
+    public LedgerCommandParser(CommandRegistry commands, String... words) {
         super(commands);
+        this.words = words.clone();
         ShellLogFilter.install();
-    }
-
-    /**
-     * The one input of the parser and of a runner of Spring Shell that holds these words.
-     *
-     * @throws UsageException INVALID_ENCODING for a word that holds the character between the words: the operating system gives
-     *                        no such word, but a caller of the resident program can send one, and it would be read as two
-     */
-    public static String line(String... words) {
-        if (Arrays.stream(words).anyMatch(word -> word.contains(BETWEEN_WORDS))) {
-            throw new UsageException(ErrorCode.INVALID_ENCODING);
-        }
-        return String.join(BETWEEN_WORDS, words);
     }
 
     /**
      * What these words say, for a look at them before a command runs.
      *
-     * @throws UsageException UNKNOWN_OPTION for an option without a name, INVALID_ENCODING as {@link #line}
+     * @throws UsageException UNKNOWN_OPTION for an option without a name
      */
     public static ParsedInput read(String... words) {
-        return new LedgerCommandParser(new CommandRegistry()).parse(line(words));
+        return new LedgerCommandParser(new CommandRegistry(), words).parse("");
     }
 
     /** The word that names the command, if there is one. */
@@ -84,16 +70,24 @@ public class LedgerCommandParser extends DefaultCommandParser {
     public ParsedInput parse(String input) {
         ParsedInput parsed = super.parse(input);
         ParsedInput.Builder result = ParsedInput.builder().commandName(parsed.commandName());
-        parsed.options().forEach(option -> result.addOption(NO_VALUE.equals(option.value())
-                ? CommandOption.with().longName(option.longName()).build() : option));
+        // an option without "=" has no value, which is not the same as an empty one; Spring Shell keeps the order of the options
+        List<String> given = Arrays.stream(words).takeWhile(word -> !OPTION.equals(word))
+                .filter(word -> word.startsWith(OPTION)).toList();
+        for (int index = 0; index < given.size(); index++) {
+            CommandOption option = parsed.options().get(index);
+            result.addOption(given.get(index).indexOf('=') < 0 ? CommandOption.with().longName(option.longName()).build()
+                    : option);
+        }
         parsed.arguments().forEach(result::addArgument);
         return result.build();
     }
 
-    /** The command first, then the options and operands, in the form in which Spring Shell reads each as what it is. */
+    /**
+     * The words that the parser holds, whatever the input is: the command first, then the options and operands, in the form in
+     * which Spring Shell reads each as what it is.
+     */
     @Override
     protected List<String> tokenize(String input) {
-        String[] words = input.split(BETWEEN_WORDS, -1);
         if (hasUnnamedOption(words)) {
             throw new UsageException(ErrorCode.UNKNOWN_OPTION);
         }
@@ -105,7 +99,7 @@ public class LedgerCommandParser extends DefaultCommandParser {
                 optionsEnded = true;
             } else if (!optionsEnded && word.startsWith(OPTION)) {
                 int equals = word.indexOf('=');
-                tokens.add(equals < 0 ? word + "=" + NO_VALUE : word.substring(0, equals + 1) + quote(word.substring(equals + 1)));
+                tokens.add(equals < 0 ? word + "=" : word.substring(0, equals + 1) + quote(word.substring(equals + 1)));
             } else if (command == null) {
                 command = word;
             } else {

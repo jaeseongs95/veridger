@@ -3,33 +3,49 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.Sha256;
+import org.veridger.files.FileModes;
+import org.veridger.files.NewFile;
+import org.veridger.files.OwnedPath;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
+import org.veridger.servertool.FolderRemoval;
+
+import com.sun.management.OperatingSystemMXBean;
+
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
-import org.jspecify.annotations.Nullable;
-import org.veridger.attestation.Sha256Hex;
-import org.veridger.files.FileModes;
-import org.veridger.files.NewFile;
-import org.veridger.files.PinnedDirectory;
-import org.veridger.files.PinnedDirectory.NewFileMode;
-import org.veridger.servertool.FolderRemoval;
 
 /**
  * How a server program of an installation starts: the services and the operator run {@code java @<lib>/run/<program>.args}. That
@@ -47,7 +63,10 @@ public final class AotStart {
 
     private static final Duration TRAINING_LIMIT = Duration.ofMinutes(15);
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
-    private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}");
+    private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}(-earlier)?");
+    private static final String CACHE = "app.aot";
+    /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
+    private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
     /** The programs of an installation that start through an argument file. */
     @Getter
@@ -119,53 +138,109 @@ public final class AotStart {
     }
 
     /**
-     * Extracts each installed program that has an argument file, makes its AOT cache with the settings of the installation and
-     * switches the argument file to them. Only a training start that succeeded, which shows that the extracted program starts with
-     * these settings, switches it; otherwise the program keeps starting from its installed JAR. The services may run meanwhile: a
-     * training start takes no port and ends before anything of the program writes.
+     * Extracts each installed program that has an argument file, gives it an AOT cache for the settings of the installation and
+     * switches the argument file to them. The cache of an earlier build of the same JAR stays in use while the JVM accepts it
+     * with these options; otherwise a training run makes one. Only a training start that succeeded, which shows that the
+     * extracted program starts with these settings, makes a cache; a program without one keeps starting from its installed JAR.
+     * The services may run meanwhile: a training start takes no port and ends before anything of the program writes.
      *
      * @return the programs that got no cache
      */
     public static List<String> build(HostCommands commands, Path lib, Path etc, String java) throws InterruptedException {
+        List<Program> programs = Arrays.stream(Program.values())
+                .filter(program -> Files.isRegularFile(Path.of(program.argumentsFile(slashed(lib))), LinkOption.NOFOLLOW_LINKS))
+                .toList();
+        List<Callable<Optional<Path>>> builds = programs.stream()
+                .<Callable<Optional<Path>>>map(program -> () -> {
+                    try {
+                        return build(commands, program, lib, etc, java);
+                    } catch (IOException failure) {
+                        return Optional.empty();
+                    }
+                })
+                .toList();
+        List<Future<Optional<Path>>> built;
+        long memory = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class).getTotalMemorySize();
+        try (ExecutorService workers = Executors.newFixedThreadPool(
+                buildsAtOnce(Runtime.getRuntime().availableProcessors(), memory))) {
+            built = workers.invokeAll(builds);
+        }
+
         List<String> incomplete = new ArrayList<>();
-        for (Program program : Program.values()) {
-            Path file = Path.of(program.argumentsFile(slashed(lib)));
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-                continue;
-            }
-            try {
-                if (!build(commands, program, lib, etc, java, file)) {
-                    incomplete.add(program.id());
-                }
-            } catch (IOException failure) {
+        for (int index = 0; index < programs.size(); index++) {
+            Program program = programs.get(index);
+            Optional<Path> folder = result(built.get(index));
+            if (!folder.map(made -> use(program, lib, made)).orElse(false)) {
                 incomplete.add(program.id());
             }
         }
         return incomplete;
     }
 
-    private static boolean build(HostCommands commands, Program program, Path lib, Path etc, String java, Path file)
+    /**
+     * The programs are built side by side where that is faster: on one processor the training runs only take turns, and a host
+     * with little memory keeps room for the services that run meanwhile.
+     */
+    static int buildsAtOnce(int processors, long totalMemory) {
+        return processors > 1 && totalMemory >= MEMORY_TO_BUILD_AT_ONCE ? Program.values().length : 1;
+    }
+
+    private static Optional<Path> result(Future<Optional<Path>> built) throws InterruptedException {
+        try {
+            return built.get();
+        } catch (ExecutionException failure) {
+            throw new IllegalStateException("the cache of a program could not be made", failure.getCause());
+        }
+    }
+
+    /** Lets the services read the build and points the argument file of the program at it. */
+    private static boolean use(Program program, Path lib, Path folder) {
+        try {
+            readableByTheServices(lib.resolve("run"));
+            write(Path.of(program.argumentsFile(slashed(lib))),
+                    arguments(slashed(folder.resolve(CACHE)), slashed(folder.resolve(program.jar()))).getBytes(encoding()));
+            return true;
+        } catch (IOException failure) {
+            return false;
+        }
+    }
+
+    /** The folder of the build that the program is to start from, empty where no cache could be made. */
+    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java)
             throws IOException, InterruptedException {
         Path jar = lib.resolve(program.jar());
         Path programFolder = lib.resolve("run").resolve(program.id());
         Files.createDirectories(programFolder);
-        Path folder = programFolder.resolve(
-                Sha256Hex.of(Files.readAllBytes(jar)) + "-" + UUID.randomUUID().toString().substring(0, 8));
+        String digest;
+        try (InputStream content = Files.newInputStream(jar)) {
+            digest = Sha256.ofStream(content).hex();
+        }
+        Path folder = programFolder.resolve(digest + "-" + UUID.randomUUID().toString().substring(0, 8));
 
         List<String> extract = new ArrayList<>(List.of(java));
         extract.addAll(JvmPreset.commandArguments());
         extract.addAll(List.of("-Djarmode=tools", "-jar", slashed(jar), "extract", "--destination", slashed(folder)));
         if (!run(commands, extract, programFolder).succeeded()) {
             FolderRemoval.remove(folder);
-            return false;
+            return Optional.empty();
         }
 
-        Path cache = folder.resolve("app.aot");
+        boolean service = program != Program.SERVER_TOOL;
+        List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
+        Path earlier = earlierBuild(programFolder, digest, folder).orElse(null);
+        if (earlier != null && putInPlaceOf(earlier, folder)) {
+            folder = earlier;
+            if (accepts(commands, program, folder, java, options)) {
+                return Optional.of(folder);
+            }
+            Files.delete(folder.resolve(CACHE));
+        }
+
+        Path cache = folder.resolve(CACHE);
         // what the training run leaves behind as temporary files goes with this folder
         Path temporary = Files.createDirectories(folder.resolve("tmp"));
-        boolean service = program != Program.SERVER_TOOL;
         List<String> train = new ArrayList<>(List.of(java));
-        train.addAll(service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments());
+        train.addAll(options);
         train.add("-XX:AOTCacheOutput=" + slashed(cache));
         train.add("-Djava.io.tmpdir=" + slashed(temporary));
         if (service) {
@@ -185,11 +260,68 @@ public final class AotStart {
 
         if (!succeeded || !Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS)) {
             FolderRemoval.remove(folder);
+            return Optional.empty();
+        }
+        return Optional.of(folder);
+    }
+
+    /** An earlier build of the same JAR with a cache that no other account than this one or an administrator can change. */
+    private static Optional<Path> earlierBuild(Path programFolder, String digest, Path fresh) throws IOException {
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(programFolder)) {
+            for (Path folder : folders) {
+                String name = String.valueOf(folder.getFileName());
+                Path cache = folder.resolve(CACHE);
+                if (!Objects.equals(folder, fresh) && name.startsWith(digest + "-") && BUILD_FOLDER.matcher(name).matches()
+                        && Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS) && onlyOursToChange(folder)
+                        && onlyOursToChange(cache)) {
+                    return Optional.of(folder);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Puts the fresh extraction where an earlier build is and gives it that build's cache. A cache holds the paths of the files
+     * it was made with, so it serves only there; everything but its bytes is new, with what the folder of the program gives
+     * today, such as the access of the accounts that the services have now.
+     *
+     * @return whether it did; not where the earlier build cannot be moved, as while a program runs from it
+     */
+    private static boolean putInPlaceOf(Path earlier, Path fresh) throws IOException {
+        Path aside = fresh.resolveSibling(fresh.getFileName() + "-earlier");
+        try {
+            Files.move(earlier, aside, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException inUse) {
             return false;
         }
-        readableByTheServices(lib.resolve("run"));
-        write(file, arguments(slashed(cache), slashed(folder.resolve(program.jar()))).getBytes(encoding()));
+        Files.move(fresh, earlier, StandardCopyOption.ATOMIC_MOVE);
+        // into a file that is made new; one that was cut short is refused when the JVM is asked
+        try (InputStream bytes = Files.newInputStream(aside.resolve(CACHE), LinkOption.NOFOLLOW_LINKS)) {
+            Files.copy(bytes, earlier.resolve(CACHE));
+        }
+        FolderRemoval.remove(aside);
         return true;
+    }
+
+    /** Whether the JVM takes the cache of the build: with {@code -XX:AOTMode=on} it does not start without it. */
+    private static boolean accepts(HostCommands commands, Program program, Path folder, String java, List<String> options)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of(java));
+        command.addAll(options);
+        command.addAll(List.of("-XX:AOTCache=" + slashed(folder.resolve(CACHE)), "-XX:AOTMode=on",
+                "-cp", slashed(folder.resolve(program.jar())), "-version"));
+        return run(commands, command, folder).succeeded();
+    }
+
+    /** Whether {@code path} is no link, is this account's or an administrator's, and no other account can change it. */
+    private static boolean onlyOursToChange(Path path) throws IOException {
+        try {
+            OwnedPath.require(path);
+            return true;
+        } catch (FileSystemException refused) {
+            return false;
+        }
     }
 
     private static String configImport(Program program, Path lib, Path etc) {

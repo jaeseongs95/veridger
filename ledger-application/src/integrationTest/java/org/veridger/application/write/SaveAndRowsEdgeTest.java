@@ -36,6 +36,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
@@ -103,11 +104,10 @@ class SaveAndRowsEdgeTest {
     }
 
     private SaveOperation saveOperationWith(Scenario s, Rows customRows) {
-        WriteTools tools = new WriteTools(s.bean(WriteGate.class), s.bean(ReceiptService.class), customRows,
-                s.bean(HistoryWriter.class), s.ctx().clock());
-        return new SaveOperation(tools, s.bean(EntityEditors.class), s.bean(CodeRules.class), s.bean(IssueRepository.class),
-                s.bean(SpecRepository.class), s.bean(TaskRepository.class), s.bean(NewItemIds.class),
-                s.bean(ItemMilestones.class), s.bean(ItemChecks.class));
+        return TestBeans.assemble(SaveOperation.class, List.of(s.bean(WriteGate.class), s.bean(ReceiptService.class),
+                customRows, s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(EntityEditors.class), s.bean(CodeRules.class),
+                s.bean(IssueRepository.class), s.bean(SpecRepository.class), s.bean(TaskRepository.class),
+                s.bean(NewItemIds.class), s.bean(ItemMilestones.class), s.bean(ItemChecks.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10036")
@@ -117,10 +117,9 @@ class SaveAndRowsEdgeTest {
         IssueRepository issues = mock(IssueRepository.class, delegatesTo(s.bean(IssueRepository.class)));
         SpecRepository specs = mock(SpecRepository.class, delegatesTo(s.bean(SpecRepository.class)));
         TaskRepository tasks = mock(TaskRepository.class, delegatesTo(s.bean(TaskRepository.class)));
-        SaveOperation operation = new SaveOperation(s.bean(WriteTools.class), s.bean(EntityEditors.class),
-                s.bean(CodeRules.class), issues, specs, tasks,
-                new NewItemIds(s.bean(WriteGate.class), s.bean(IdAllocator.class), issues, specs, tasks),
-                s.bean(ItemMilestones.class), s.bean(ItemChecks.class));
+        SaveOperation operation = TestBeans.assemble(SaveOperation.class, List.of(s.bean(WriteTools.class),
+                s.bean(EntityEditors.class), s.bean(CodeRules.class), issues, specs, tasks, s.bean(WriteGate.class),
+                s.bean(IdAllocator.class), s.bean(ItemMilestones.class), s.bean(ItemChecks.class)));
 
         SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
                 s.create("issue", null, s.issueFields("issued"))));

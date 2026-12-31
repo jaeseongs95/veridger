@@ -346,6 +346,7 @@ public class JavaModulePlugin implements Plugin<Project> {
         // a test of Spring gets its beans through its constructor; without this, the constructor would need an annotation
         test.systemProperty("spring.test.constructor.autowire.mode", "all");
         test.useJUnitPlatform();
+        RandomTestOrder.apply(project, test);
         // All time is UTC: the JVM default zone is pinned for the tests as well.
         test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
         // A test JVM ends before the second compiler pays for itself: it, and a collector with a thread per processor, cost more processor

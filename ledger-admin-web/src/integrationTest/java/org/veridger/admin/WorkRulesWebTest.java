@@ -444,46 +444,53 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.readRules(p2.project(), null, null, true, null, "json", "en").rulesRev())
                 .isEqualTo(3L);
 
-        // AC6: Enable all_projects WITHOUT passkey re-auth -> 403 REAUTH_REQUIRED
-        owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
-                "allProjects", "true", "version", shownVersion(code), "reason", "Promote shared security rules globally"), csrf))
-                .andExpect(status().isForbidden());
-        assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
+        try {
+            // AC6: Enable all_projects WITHOUT passkey re-auth -> 403 REAUTH_REQUIRED
+            owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
+                    "allProjects", "true", "version", shownVersion(code), "reason", "Promote shared security rules globally"), csrf))
+                    .andExpect(status().isForbidden());
+            assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
 
-        // Perform real WebAuthn passkey re-auth with TestPasskeys.OWNER -> toggle succeeds!
-        performPasskeyReauth(owner, csrf);
-        FlashMap toggleFlash = owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
-                "allProjects", "true", "version", shownVersion(code), "reason", "Promote shared security rules globally"), csrf))
-                .andExpect(redirectedUrl("/rule-sets/" + code)).andReturn().getFlashMap();
-        assertThat(toggleFlash.get("flashKey")).isEqualTo("rules.flash.allProjectsOn");
-        assertThat(workRulesRead.findSet(code).allProjects()).isTrue();
+            // Perform real WebAuthn passkey re-auth with TestPasskeys.OWNER -> toggle succeeds!
+            performPasskeyReauth(owner, csrf);
+            FlashMap toggleFlash = owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
+                    "allProjects", "true", "version", shownVersion(code), "reason", "Promote shared security rules globally"), csrf))
+                    .andExpect(redirectedUrl("/rule-sets/" + code)).andReturn().getFlashMap();
+            assertThat(toggleFlash.get("flashKey")).isEqualTo("rules.flash.allProjectsOn");
+            assertThat(workRulesRead.findSet(code).allProjects()).isTrue();
 
-        // Stage a draft on global set and try publishing WITHOUT re-auth (proof was single-use!) -> 403 REAUTH_REQUIRED
-        owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "collect", "true", "action", "ADD", "operationKey", UUID.randomUUID().toString(),
-                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
-                "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
-                "role", "ALL", "kindCode", "SECURITY", "sortOrder", "30", "body", "Applies to every project."), csrf))
-                .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
-        long globalDraftRev = workRulesRead.findSet(code).draftRev();
-        owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
-                "expectedDraftRev", Long.toString(globalDraftRev),
-                "reason", "Global publish without fresh re-auth must fail"), csrf))
-                .andExpect(status().isForbidden());
+            // Stage a draft on global set and try publishing WITHOUT re-auth (proof was single-use!) -> 403 REAUTH_REQUIRED
+            owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
+                    "collect", "true", "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                    "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
+                    "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
+                    "role", "ALL", "kindCode", "SECURITY", "sortOrder", "30", "body", "Applies to every project."), csrf))
+                    .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
+            long globalDraftRev = workRulesRead.findSet(code).draftRev();
+            owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
+                    "expectedDraftRev", Long.toString(globalDraftRev),
+                    "reason", "Global publish without fresh re-auth must fail"), csrf))
+                    .andExpect(status().isForbidden());
 
-        // Re-authenticate again with passkey -> global publish succeeds!
-        performPasskeyReauth(owner, csrf);
-        owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
-                "expectedDraftRev", Long.toString(globalDraftRev),
-                "reason", "Global publish after fresh passkey re-authentication"), csrf))
-                .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
+            // Re-authenticate again with passkey -> global publish succeeds!
+            performPasskeyReauth(owner, csrf);
+            owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
+                    "expectedDraftRev", Long.toString(globalDraftRev),
+                    "reason", "Global publish after fresh passkey re-authentication"), csrf))
+                    .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
 
-        // Clean up global set so it doesn't interfere with other tests in the shared schema: disable all_projects
-        performPasskeyReauth(owner, csrf);
-        owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
-                "allProjects", "false", "version", shownVersion(code), "reason", "Turn off global scope after test completes"), csrf))
-                .andExpect(redirectedUrl("/rule-sets/" + code));
-        assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
+            // Clean up global set so it doesn't interfere with other tests in the shared schema: disable all_projects
+            performPasskeyReauth(owner, csrf);
+            owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
+                    "allProjects", "false", "version", shownVersion(code), "reason", "Turn off global scope after test completes"), csrf))
+                    .andExpect(redirectedUrl("/rule-sets/" + code));
+            assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
+        } finally {
+            // a set that stays global after a failure would apply to the projects of the other tests
+            if (workRulesRead.findSet(code).allProjects()) {
+                workRuleSets.setAllProjects(code, false, "The test of the set is over", TestOwners.OWNER);
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7939")

@@ -75,7 +75,7 @@ public class CliRunner {
                 }
             }
             warnDeprecated(command, input, call, deprecations);
-            LedgerShell.run(new CallRegistry(target, call), words);
+            LedgerShell.run(target, call, words);
         } catch (UsageException refusal) {
             // from here on the command is known: the report shows its usage line only (no word and an unknown word, above,
             // are the only refusals without a command: there the user has to choose one, so the whole list is shown)
@@ -116,7 +116,7 @@ public class CliRunner {
         if (named.isPresent()) {
             return named;
         }
-        boolean carries = input.options().stream().filter(given -> option.equals(given.longName()))
+        boolean carries = input.options().stream().filter(given -> Objects.equals(option, given.longName()))
                 .map(CommandOption::value).filter(Objects::nonNull).anyMatch(SecretOptions::carriesPassword);
         return carries ? Optional.of(option) : Optional.empty();
     }

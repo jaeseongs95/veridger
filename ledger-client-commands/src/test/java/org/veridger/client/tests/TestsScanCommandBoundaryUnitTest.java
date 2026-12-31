@@ -36,6 +36,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -55,6 +63,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The options, the files and the limits of tests-scan on plain values, without the wiring of the command line tool. */
 @VeridgerKind("UNIT")
+@SpringJUnitConfig(TestsScanCommandBoundaryUnitTest.Scan.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @ResourceLock("the logs of tests-scan")
 class TestsScanCommandBoundaryUnitTest {
 
@@ -64,9 +74,23 @@ class TestsScanCommandBoundaryUnitTest {
     @TempDir
     Path tmp;
 
-    private final CiUploadClient ciClient = mock(CiUploadClient.class);
+    /** The command as the product configures it, with the JSON mapper of Spring Boot. */
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(JacksonAutoConfiguration.class)
+    @Import(ScanConfiguration.class)
+    static class Scan {
+    }
+
+    @MockitoBean
+    private CiUploadClient ciClient;
+    private final TestsScanCommand command;
+    private final JsonMapper json;
     private final RecordingOutput output = new RecordingOutput();
-    private final JsonMapper json = JsonMapper.builder().build();
+
+    TestsScanCommandBoundaryUnitTest(TestsScanCommand command, JsonMapper json) {
+        this.command = command;
+        this.json = json;
+    }
 
     private static CliMessages messages() {
         CliMessages messages = mock(CliMessages.class);
@@ -74,13 +98,26 @@ class TestsScanCommandBoundaryUnitTest {
         return messages;
     }
 
+    /** The command as a container assembles it over a lister of folders of this test. */
+    private TestsScanCommand commandListingWith(SourceFiles.DirectoryLister lister) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CiUploadClient.class, () -> ciClient);
+            context.registerBean(JsonMapper.class, () -> json);
+            context.registerBean(LanguageDiscovery.class, () -> new ScanConfiguration().languageDiscovery());
+            context.registerBean(SourceFiles.DirectoryLister.class, () -> lister);
+            context.registerBean(SourceFiles.class);
+            context.registerBean(TestsScanCommand.class);
+            context.refresh();
+            return context.getBean(TestsScanCommand.class);
+        }
+    }
+
     private CommandCall call() {
         return Calls.writing(output, messages());
     }
 
     private TestsScanCommand command() {
-        return new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
-                new SourceFiles(Files::list));
+        return command;
     }
 
     private Path write(String path, String text) throws IOException {
@@ -182,10 +219,9 @@ class TestsScanCommandBoundaryUnitTest {
             "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
-        TestsScanCommand withoutFiles = new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
-                new SourceFiles(folder -> {
-                    throw new AssertionError("the folder is read: " + folder);
-                }));
+        TestsScanCommand withoutFiles = commandListingWith(folder -> {
+            throw new AssertionError("the folder is read: " + folder);
+        });
 
         assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> CommandLines.run(withoutFiles, List.of(tmp.toString()),
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
@@ -241,8 +277,7 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json,
-                new ScanConfiguration().languageDiscovery(), new SourceFiles(counting));
+        TestsScanCommand command = commandListingWith(counting);
 
         CommandLines.run(command, List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 

@@ -18,20 +18,15 @@ import io.modelcontextprotocol.spec.ProtocolVersions;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.veridger.testing.TestHttp;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Plain HTTP to the running server (the JDK {@code HttpClient}) for the cases that are about HTTP itself: status
+ * Plain HTTP to the running server ({@link TestHttp}) for the cases that are about HTTP itself: status
  * codes, headers, a session that is closed, a body that is not a valid JSON-RPC message. The JSON-RPC messages are
  * the types of the MCP SDK, written with the mapper of the SDK; nothing is a hand-built JSON text.
  */
@@ -65,7 +60,7 @@ public final class RawHttp {
     }
 
     /** What the server answered. */
-    public record Reply(int status, java.net.http.HttpHeaders headers, String body) {
+    public record Reply(int status, TestHttp.Headers headers, String body) {
 
         public Optional<String> header(String name) {
             return headers.firstValue(name);
@@ -82,8 +77,7 @@ public final class RawHttp {
         }
     }
 
-    private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(TIMEOUT).build();
+    private final TestHttp client = new TestHttp(TIMEOUT);
     private final String base;
     private final JsonMapper mapper;
     private final McpJsonMapper wire;
@@ -105,27 +99,21 @@ public final class RawHttp {
     // ------------------------------------------------------------------------------------------- the requests
 
     public Reply get(String path, Header... headers) {
-        return send(request(path, headers).GET().build());
+        return send(request("GET", path, headers));
     }
 
     public Reply delete(String path, Header... headers) {
-        return send(request(path, headers).DELETE().build());
+        return send(request("DELETE", path, headers));
     }
 
     /** POSTs the text as it is (a body that is not a valid message is the point of some cases). */
     public Reply postText(String path, String body, Header... headers) {
-        return send(request(path, headers).header("Content-Type", "application/json")
-                .header("Accept", ACCEPTED_TYPES).POST(BodyPublishers.ofString(body)).build());
+        return send(posted(path, headers).body(body));
     }
 
-    /**
-     * POSTs the text with {@code Transfer-Encoding: chunked}: a publisher that does not know its length makes the JDK
-     * client send no {@code Content-Length}.
-     */
+    /** POSTs the text with {@code Transfer-Encoding: chunked}, so without a {@code Content-Length}. */
     public Reply postChunkedText(String path, String body, Header... headers) {
-        return send(request(path, headers).header("Content-Type", "application/json")
-                .header("Accept", ACCEPTED_TYPES).POST(BodyPublishers.fromPublisher(BodyPublishers.ofString(body)))
-                .build());
+        return send(posted(path, headers).chunkedBody(body));
     }
 
     /** The JSON text of a {@code tools/call} message, as {@link #callToolWithoutSession} writes it. */
@@ -223,16 +211,23 @@ public final class RawHttp {
 
     // ------------------------------------------------------------------------------------------------ plumbing
 
-    private HttpRequest.Builder request(String path, Header[] headers) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT);
-        List.of(headers).forEach(header -> builder.header(header.name(), header.value()));
-        return builder;
+    private TestHttp.Request posted(String path, Header[] headers) {
+        TestHttp.Request request = request("POST", path, headers);
+        return request.header("Content-Type", "application/json").header("Accept", ACCEPTED_TYPES);
     }
 
-    private Reply send(HttpRequest request) {
+    private TestHttp.Request request(String method, String path, Header[] headers) {
+        TestHttp.Request request = TestHttp.Request.of(method, URI.create(base + path));
+        for (Header header : headers) {
+            request = request.header(header.name(), header.value());
+        }
+        return request;
+    }
+
+    private Reply send(TestHttp.Request request) {
         try {
-            HttpResponse<String> response = client.send(request, BodyHandlers.ofString());
-            return new Reply(response.statusCode(), response.headers(), response.body());
+            TestHttp.Reply reply = client.send(request);
+            return new Reply(reply.status(), reply.headers(), reply.text());
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         } catch (InterruptedException failure) {

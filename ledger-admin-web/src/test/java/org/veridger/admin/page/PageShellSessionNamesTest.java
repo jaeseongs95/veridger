@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -24,13 +24,12 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.console.OAuthUiProperties;
-import org.veridger.admin.web.ViewModeService;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.SessionAliasService;
-import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,6 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
 /** The names of the session authors that a page is told: those whose IDs the page holds, read together. */
 @VeridgerKind("UNIT")
 class PageShellSessionNamesTest {
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     private static final Instant OPENED = Instant.parse("2026-11-01T00:00:00Z");
 
@@ -51,14 +53,16 @@ class PageShellSessionNamesTest {
         when(sessions.sessionsFor(List.of("claude:s1", "codex:s2"))).thenReturn(List.of(
                 new LedgerSession("claude:s1", 1L, "Alpha", Flag.YES, Flag.NO, 0L, OPENED),
                 new LedgerSession("codex:s2", 1L, null, Flag.YES, Flag.NO, 0L, null)));
-        StaticListableBeanFactory beans = new StaticListableBeanFactory();
-        beans.addBean("choices", choices);
-        beans.addBean("sessions", sessions);
-        PageShell shell = new PageShell(AdminMode.CONSOLE,
-                new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY),
-                new OAuthUiProperties(false, "http://127.0.0.1:8765/mcp"), new ViewModeService(new ServerProperties()),
-                beans.getBeanProvider(ChoiceLists.class), beans.getBeanProvider(SessionAliasService.class),
-                beans.getBeanProvider(AttachmentPanels.class), new BuildProperties(new Properties()));
+        PageShell shell = beans.open(givens -> {
+            givens.registerBean(AdminMode.class, () -> AdminMode.CONSOLE);
+            givens.registerBean(LedgerSourceProperties.class,
+                    () -> new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY));
+            givens.registerBean(OAuthUiProperties.class, () -> new OAuthUiProperties(false, "http://127.0.0.1:8765/mcp"));
+            givens.registerBean(ServerProperties.class, ServerProperties::new);
+            givens.registerBean(ChoiceLists.class, () -> choices);
+            givens.registerBean(SessionAliasService.class, () -> sessions);
+            givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
+        }, AdminTestBeans.Shell.class).getBean(PageShell.class);
         List<Object> page = List.of(Map.of("by", "claude:s1"), Map.of("record", Map.of("owner", "codex:s2")),
                 Map.of("by", "claude:s1"), "user:owner");
         try {

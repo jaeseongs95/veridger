@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -143,6 +144,9 @@ class HostUpdateOlderPostgresTest {
     }
 
     private static HostDatabaseUpdate database() {
-        return new HostDatabaseUpdate(new DriverLoader(), new DatabaseVersionFailureAnalyzer());
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(DriverLoader.class,
+                DatabaseVersionFailureAnalyzer.class, HostDatabaseUpdate.class)) {
+            return context.getBean(HostDatabaseUpdate.class);
+        }
     }
 }

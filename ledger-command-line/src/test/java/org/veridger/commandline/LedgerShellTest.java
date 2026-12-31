@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
-import org.springframework.shell.core.NonInteractiveShellRunner;
 import org.springframework.shell.core.command.CommandContext;
 import org.springframework.shell.core.command.DefaultCommandParser;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -25,6 +25,7 @@ import ch.qos.logback.core.read.ListAppender;
 
 /** A command line that Spring Shell parses and runs: what reaches the command, what comes back and what is logged. */
 @VeridgerKind("UNIT")
+@Isolated("raises the levels of the loggers of the JVM")
 class LedgerShellTest {
 
     private enum Name implements CommandName {
@@ -69,7 +70,7 @@ class LedgerShellTest {
 
     /** What a shell that joins or splits a line, or unquotes a value, would change. */
     private static final List<String> HARD_WORDS = List.of("two  blanks", " around ", "C:\\new folder\\", "\\\\host\\share",
-            "\"quoted\"", "'quoted'", "\\\"", "it's", "say \"hi\"", "a=b=--c", "", "-h", "-x", "@file", "line\nbreak\ttab");
+            "\"quoted\"", "'quoted'", "\\\"", "it's", "say \"hi\"", "a=b=--c", "", "-h", "-x", "@file", "line\nbreak\ttab", "\0");
 
     private static void run(Keeping command, String... words) {
         new CliRunner(List.of(command), Deprecations.PRODUCT).run(words, Calls.silent());
@@ -91,16 +92,15 @@ class LedgerShellTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8813")
     @Test
-    @DisplayName("a word with a null character, which a caller of the resident program can send, is refused and not read as two words")
-    void aWordIsNeverReadAsTwo() {
+    @DisplayName("a word with a null character, which a caller of the resident program can send, reaches the command as it was given")
+    void aWordWithANullCharacterStaysOne() {
         Keeping command = new Keeping();
+        String word = "before\0--note=after";
 
-        assertThatThrownBy(() -> run(command, "keep", "value-only-here\0--note=x"))
-                .isInstanceOfSatisfying(UsageException.class,
-                        refusal -> assertThat(refusal.code()).isEqualTo(ErrorCode.INVALID_ENCODING))
-                .hasMessageNotContaining("only-here");
-        assertThat(command.operands).isEmpty();
-        assertThat(command.notes).isEmpty();
+        run(command, "keep", word, "--note=" + word);
+
+        assertThat(command.operands).containsExactly(word);
+        assertThat(command.notes).containsExactly(word);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8811")
@@ -118,8 +118,7 @@ class LedgerShellTest {
     @DisplayName("no logger writes a value of the command line, also when the user turns every logger up by its name")
     void noLoggerWritesAValueOfTheLine() {
         Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
-        List<Logger> raised = List.of(root, (Logger) LoggerFactory.getLogger(DefaultCommandParser.class),
-                (Logger) LoggerFactory.getLogger(NonInteractiveShellRunner.class));
+        List<Logger> raised = List.of(root, (Logger) LoggerFactory.getLogger(DefaultCommandParser.class));
         List<Level> before = raised.stream().map(Logger::getLevel).toList();
         ListAppender<ILoggingEvent> log = new ListAppender<>();
         log.start();

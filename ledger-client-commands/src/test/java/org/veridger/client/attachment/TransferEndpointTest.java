@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.ErrorCode;
@@ -22,9 +24,15 @@ import org.veridger.commandline.UsageException;
  * allows more.
  */
 @VeridgerKind("UNIT")
+@SpringJUnitConfig({TransferEndpoint.class, InstallDefaults.class, PackagedSeed.class})
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class TransferEndpointTest {
 
-    private final TransferEndpoint endpoint = new TransferEndpoint(new InstallDefaults(new PackagedSeed()));
+    private final TransferEndpoint endpoint;
+
+    TransferEndpointTest(TransferEndpoint endpoint) {
+        this.endpoint = endpoint;
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6255")
     @Test

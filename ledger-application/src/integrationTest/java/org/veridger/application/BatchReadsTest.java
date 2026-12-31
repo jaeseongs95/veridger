@@ -20,9 +20,12 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.model.Attachment;
+import org.veridger.domain.value.AuthorId;
 
 /** What the operations of a batch read once, and what each of them still checks. */
 @VeridgerKind("INT")
@@ -37,16 +40,27 @@ class BatchReadsTest {
         for (int i = 0; i < each; i++) {
             String first = s.newIssue("first " + i).id();
             String second = s.newIssue("second " + i).id();
-            ops.add(new BatchOpInput.Save("issue", Fields.of(s.issueFields("made " + i)), Scenario.REASON, null, null));
+            ops.add(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("made " + i)), Scenario.REASON, null, null));
             ops.add(new BatchOpInput.Link("same_family", first, second, Scenario.REASON, null));
             ops.add(new BatchOpInput.RecordDeliverable("issue", first, "code_change", "change-" + i, Scenario.REASON,
-                    null, "the change", null, null, null, null, null, null, null));
+                    null, "the change", null, null, null, null, attachmentOfTheAuthor(s), null, null));
         }
         s.ctx().spy().clear();
         assertThat(s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops).results()).hasSize(ops.size());
         List<String> statements = s.ctx().spy().statements();
         return List.of(statements.stream().filter(sql -> sql.contains("FROM host_key")).count(),
                 statements.stream().filter(sql -> sql.contains("FROM common_code")).count());
+    }
+
+    /** A new deliverable of an issue needs an attachment of the writing author. */
+    private static String attachmentOfTheAuthor(Scenario s) {
+        String id = Scenario.uuid();
+        s.ctx().tx(() -> {
+            s.bean(AttachmentRepository.class)
+                    .insert(new Attachment(id, AuthorId.of(Scenario.AUTHOR), s.ctx().clock().instant()));
+            return Boolean.TRUE;
+        });
+        return id;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10763")
@@ -67,8 +81,8 @@ class BatchReadsTest {
         String digest = "a".repeat(64);
         String token = s.ctx().keys().token(author, "ledger_batch", batchId, digest, s.ctx().clock().instant());
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
         LedgerException late;
         // the token runs out once the first operation has written its issue: the proof of the second one must say so
         s.ctx().spy().watch(sql -> {
