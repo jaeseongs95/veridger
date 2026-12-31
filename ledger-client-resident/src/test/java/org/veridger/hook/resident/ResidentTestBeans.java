@@ -23,7 +23,8 @@ final class ResidentTestBeans {
         context.registerBean(ResidentAccountProperties.class, () -> new ResidentAccountProperties(""));
         context.registerBean("trayExecutor", SimpleAsyncTaskExecutor.class,
                 () -> new ResidentConfiguration().trayExecutor());
-        context.register(ResidentProcess.class, ServerConnections.class, TrayNotice.class, ResidentLife.class,
+        context.registerBean(ResidentProcess.class, () -> new ResidentConfiguration().residentProcess());
+        context.register(ServerConnections.class, TrayNotice.class, ResidentLife.class,
                 ResidentRunner.class, HookExitCode.class);
         context.refresh();
         return context;

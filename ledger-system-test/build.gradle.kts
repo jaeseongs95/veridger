@@ -30,8 +30,13 @@ dependencies {
     systemTestImplementation(testFixtures(project(":ledger-database")))
     // ChildEnvironment: the variables of the programs that a test starts in the place of a user.
     systemTestImplementation(testFixtures(project(":ledger-attestation")))
-    // The waits of the test platform (its main part only: no database support of its own, no Spring).
+    // The waits of the test platform, and of its database part the transaction that a test holds open.
     systemTestImplementation(project(":ledger-test-platform"))
+    systemTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
     // The headless browser in which the owner of the installed product reads and handles the ledger.
     systemTestImplementation(project(":ledger-test-platform")) {
         capabilities {
