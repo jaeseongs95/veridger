@@ -246,7 +246,7 @@ class TestScopeRepositoryTest {
         List<String> ids = rows.cases(2);
         String later = rows.milestone("2.0", 2);
         Owner other = new Owner("TASK", task.id().substring(0, task.id().length() - 1) + "2");
-        Link byNumber = link(issue, 1, TestSelectorMode.EXCLUDE, TestPatternKind.CASE, ids.get(0));
+        Link byNumber = link(issue, 1, TestSelectorMode.EXCLUDE, TestPatternKind.CASE, ids.getFirst());
         Link byKind = link(issue, 2, TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT");
         Link byTag = link(task, 1, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "SMOKE");
         for (Link each : List.of(byNumber, byKind, byTag, link(task, 2, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "SLOW"),
@@ -261,16 +261,16 @@ class TestScopeRepositoryTest {
         context.txVoid(() -> {
             // the connection may still hold the counts of the transactions before this one
             long before = linksRead();
-            assertThat(scopes.linksMatching(project, milestone, ids.get(0), "UNIT", List.of("SMOKE")))
+            assertThat(scopes.linksMatching(project, milestone, ids.getFirst(), "UNIT", List.of("SMOKE")))
                     .containsExactly(entry(issue, List.of(byNumber, byKind)), entry(task, List.of(byTag)));
             assertThat(linksRead() - before).isEqualTo(3L);
         });
-        assertThat(scopes.linksMatching(project, later, ids.get(0), "UNIT", List.of())).isEmpty();
+        assertThat(scopes.linksMatching(project, later, ids.getFirst(), "UNIT", List.of())).isEmpty();
 
         scopes.replaceMembers(issue, project, milestone, ids);
         scopes.replaceMembers(other, project, milestone, ids);
-        assertThat(scopes.holdersWithLinks(project, milestone, ids.get(0))).containsExactly(issue);
-        assertThat(scopes.holdersWithLinks(project, later, ids.get(0))).isEmpty();
+        assertThat(scopes.holdersWithLinks(project, milestone, ids.getFirst())).containsExactly(issue);
+        assertThat(scopes.holdersWithLinks(project, later, ids.getFirst())).isEmpty();
     }
 
     /** The rows of test_link that this connection has read since its counts were last handed on. */
