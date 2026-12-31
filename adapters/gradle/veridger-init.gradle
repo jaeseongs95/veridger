@@ -29,6 +29,9 @@
 // Each project gets the adapter as a plugin of its own, which reads and changes nothing of another project, so the script also
 // serves a build with isolated projects.
 
+import java.nio.channels.FileChannel
+import java.nio.file.LinkOption
+import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
@@ -38,6 +41,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
+import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Provider
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
@@ -46,11 +50,48 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import org.gradle.process.CommandLineArgumentProvider
 
-/** The id of this build: made as the service is, so a build that reuses the configuration cache has a new one too. */
-abstract class VeridgerRun implements BuildService<BuildServiceParameters.None> {
+/**
+ * The id of this build, made as the service is, so a build that reuses the configuration cache has a new one too; and the parts
+ * folders that the build holds.
+ */
+abstract class VeridgerRun implements BuildService<BuildServiceParameters.None>, AutoCloseable {
     // sorts by time: the join of the part files takes the newest one
     final String id = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC).format(Instant.now()) +
             '-' + String.format('%08x', new SecureRandom().nextInt())
+
+    private final Map<File, FileChannel> held = [:]
+
+    /**
+     * Holds the parts below a folder for this build, before a task empties its folder there and until Gradle closes the service,
+     * after the last task that uses it: another build of the project fails instead of emptying or mixing them. As for every output
+     * of the adapter, the lock file is beside the folder and is never removed, the system releases the lock of a process that
+     * ends, and a file system without locks is used without one.
+     */
+    synchronized void hold(File parts) {
+        File lockFile = new File(parts.parentFile, parts.name + '.lock')
+        if (held.containsKey(lockFile)) {
+            return
+        }
+        lockFile.parentFile.mkdirs()
+        FileChannel channel = FileChannel.open(lockFile.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                LinkOption.NOFOLLOW_LINKS)
+        try {
+            if (channel.tryLock() == null) {
+                channel.close()
+                throw new GradleException("veridger: another build is writing the test results in ${parts}; run one build "
+                        + "of a project at a time")
+            }
+        } catch (IOException unlockable) {
+            Logging.getLogger(VeridgerRun).warn("veridger: ${parts} cannot be kept from other builds: ${unlockable.message}")
+        }
+        held[lockFile] = channel
+    }
+
+    @Override
+    synchronized void close() {
+        held.values().each { FileChannel channel -> channel.close() }
+        held.clear()
+    }
 }
 
 /** The options of the test JVMs, put together as the task starts, when the id of the build is known. */
@@ -108,6 +149,7 @@ class VeridgerInitPlugin implements Plugin<Project> {
                             + "result; take the class path from a source set, or add the adapter to it")
                 }
                 File folder = parts.getOrNull()
+                run.get().hold(folder.parentFile)
                 folder.mkdirs()
                 folder.listFiles().each { File file ->
                     if (file.isFile()) {

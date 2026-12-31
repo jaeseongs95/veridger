@@ -215,6 +215,8 @@ public class JavaModulePlugin implements Plugin<Project> {
             task.getMainClass().set("org.veridger.adapter.junit5.VeridgerRunParts");
             task.classpath(adapter);
             task.mustRunAfter(project.getTasks().withType(Test.class));
+            // the service of the adapter holds the parts folder until its last user ends, so the join is one
+            task.usesService(project.getGradle().getSharedServices().getRegistrations().getByName("veridgerRun").getService());
             task.getInputs().files(parts).withPropertyName("parts");
             task.getOutputs().files(manifest, results);
             task.args("--tool=veridger-gradle-adapter");
