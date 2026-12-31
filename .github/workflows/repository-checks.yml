@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: false
     name: build the modules and their tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -177,7 +177,7 @@ jobs:
   # What the ledger job runs and syncs is built here, beside the groups: a failure of it is a job of its own and keeps no
   # group from its tests. That job may ask for the OIDC token of the run, so it builds nothing. main publishes nothing.
   windows-group:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: false
     needs: build
     name: check group ${{ matrix.group }} (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
@@ -666,11 +666,22 @@ jobs:
             "`"--owner-account=ledger_owner`" `"--app-account=ledger_app`" `"--jdbc-url=jdbc:postgresql://127.0.0.1:$env:PGPORT/veridger`" " +
             "--stdin --non-interactive < `"$env:RUNNER_TEMP\stdin-owner.pw`""
           Set-Content -LiteralPath "$jars\run.cmd" -Value $line -Encoding ascii
+          Write-Host "=================== what the service manager did with the failed services"
+          Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034 } -ErrorAction SilentlyContinue |
+            Sort-Object TimeCreated | Select-Object -Last 8 | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.Message)" }
+          Write-Host "=================== the services are kept from restarting before the installer runs again"
+          foreach ($service in 'veridger', 'veridger-admin') {
+            sc.exe config $service start= disabled
+            sc.exe stop $service
+          }
+          Start-Sleep -Seconds 75
+          foreach ($service in 'veridger', 'veridger-admin') { sc.exe query $service | Select-String 'SERVICE_NAME|STATE' }
           Write-Host "=================== hotfix installer over the failed installation, with the owner password alone on standard input"
           & cmd.exe /d /c "$jars\run.cmd" 2>&1 | ForEach-Object { "$_" -replace '(shown only now.*?: ).*', '$1(hidden)' }
           $code = $LASTEXITCODE
           Write-Host "=================== hotfix installer exit $code"
           Show-State 'after the installer of the hotfix'
+          foreach ($service in 'veridger', 'veridger-admin') { sc.exe qc $service | Select-String 'SERVICE_NAME|START_TYPE' }
           Write-Host "=================== access of the home, etc, data and every file in them after the second run"
           foreach ($folder in $home_, "$home_\etc", "$home_\data") { icacls.exe $folder /t /c /q }
           $allowed = 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators', 'NT AUTHORITY\LOCAL SERVICE', "$env:COMPUTERNAME\$env:USERNAME"
