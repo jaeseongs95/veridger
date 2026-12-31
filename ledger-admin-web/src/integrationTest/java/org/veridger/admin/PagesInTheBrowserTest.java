@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,9 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
+import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService;
+import org.veridger.application.admin.ReviewGuidelineService;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.CiTokenService.IssueCommand;
@@ -95,6 +99,7 @@ import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.model.ReviewGuidelines;
 import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -872,11 +877,15 @@ class PagesInTheBrowserTest {
 
     private final Seeds seeds;
 
+    private final ProjectService projects;
+
     private final AdrService adrs;
 
     private final RecordDeliverableService deliverables;
 
     private final RecordVerificationService verifications;
+
+    private final ReviewGuidelineService guidelines;
 
     private final OAuthAdminService oauthAdmin;
 
@@ -1482,6 +1491,10 @@ class PagesInTheBrowserTest {
         workRulePublish.publishAsOwner(ruleSet, "A rule with a long title", null, TestOwners.OWNER);
         try (DevToolsBrowser browser = chrome.get().page(1366, 768)) {
             signIn(browser, Device.DESKTOP);
+            browser.open(base() + "/projects/" + encode(project.project()) + "/rules?tab=rules", 1366, 768, Device.DESKTOP);
+            ConsolePages.drawn(browser);
+            assertThat(browser.evaluate("(() => {" + WORDS_AND_COLUMNS + "return wordsAndColumns(); })()"))
+                    .as("what is broken in the list with the long rule title").isEmpty();
         }
     }
 
@@ -1489,7 +1502,14 @@ class PagesInTheBrowserTest {
     @Test
     @DisplayName("a menu and a dialog stay inside every window of a phone, a tablet and a desktop, also at a zoom of 200%")
     void menusAndDialogsStayInsideTheWindow() throws Exception {
-        records();
+        // projects of its own, narrowed to by name: where the last button stands must not hang on how many others there are. Twelve rows
+        // are one page in every window, and more than a phone shows without scrolling
+        String code = seeds.project().code();
+        String own = "Menu check " + code + " row";
+        for (int number = 1; number <= 12; number++) {
+            projects.add(ProjectCommand.of(code.toLowerCase(Locale.ROOT) + "menu" + number, code + "M" + number, own + " " + number),
+                    TestOwners.OWNER);
+        }
         List<String> problems = new ArrayList<>();
         for (Windows windows : DEVICES) {
             try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
@@ -1498,6 +1518,9 @@ class PagesInTheBrowserTest {
                     String where = " at " + size[0] + "x" + size[1] + " on a " + windows.device();
                     browser.open(base() + "/projects", size[0], size[1], windows.device());
                     ConsolePages.drawn(browser);
+                    browser.evaluate("document.querySelector('main search input').focus()");
+                    browser.type(own);
+                    browser.until("document.querySelector('main output').textContent.startsWith('12 ')");
                     pressButton(browser, "More actions");
                     browser.until("document.querySelector('[role=menu]')");
                     browser.settle();
@@ -1724,6 +1747,154 @@ class PagesInTheBrowserTest {
                 }
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWY05")
+    @Test
+    @DisplayName("the record coverage, the review guidelines, the rule sets, a verification record, the permissions of a session, the "
+            + "files of an attachment and the rule proposals stay within a few windows and never scroll sideways when they hold many "
+            + "records")
+    void screensOfManyRecordsStayShort() throws Exception {
+        @Nullable ReviewGuidelines before = guidelines.newest().orElse(null);
+        List<String> sharedSets = new ArrayList<>();
+        try {
+            lookAtScreensOfManyRecords(screensOfManyRecords(before == null ? 0 : before.version(), sharedSets));
+        } finally {
+            // the guidelines and the shared sets are of the whole server
+            guidelines.newest().ifPresent(now -> guidelines.save(before == null ? "" : before.text(), now.version(), TestOwners.OWNER));
+            sharedSets.forEach(set -> workRuleSets.retireSharedSet(set, TestOwners.OWNER));
+        }
+    }
+
+    /** A screen that holds many records, and a text of one of them, which tells that the screen shows them. */
+    private record LongScreen(String address, String shows) {
+    }
+
+    private void lookAtScreensOfManyRecords(List<LongScreen> screens) throws Exception {
+        List<String> problems = new ArrayList<>();
+        for (Windows windows : DEVICES) {
+            if (windows.device() == Device.TABLET) {
+                continue;
+            }
+            int[] size = windows.sizes().get(1);
+            int limit = windows.device() == Device.PHONE ? 10 : 6;
+            try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
+                signIn(browser, windows.device());
+                for (LongScreen screen : screens) {
+                    browser.open(base() + screen.address(), size[0], size[1], windows.device());
+                    ConsolePages.drawn(browser);
+                    String where = screen.address() + " on a " + windows.device();
+                    assertThat(browser.evaluate("document.querySelector('main').innerText").asString()).as(where)
+                            .contains(screen.shows());
+                    measure(browser, size[0], limit, where, problems);
+                    // the tabs inside a tab are there once their tab is open
+                    for (int tab = 0; tab < browser.evaluate("document.querySelectorAll('main [role=tab]').length").asInt(); tab++) {
+                        browser.evaluate("document.querySelectorAll('main [role=tab]')[%d].click()".formatted(tab));
+                        browser.settle();
+                        measure(browser, size[0], limit, where + ", tab " + tab, problems);
+                    }
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    /** Notes a page that is wider than its window, or longer than the given number of windows. */
+    private static void measure(DevToolsBrowser browser, int width, int limit, String where, List<String> problems) {
+        JsonNode page = browser.evaluate("""
+                ({ width: document.documentElement.scrollWidth, windows: document.documentElement.scrollHeight / innerHeight })""");
+        if (page.path("width").asInt() > width) {
+            problems.add(where + " scrolls sideways: " + page.path("width").asInt() + "px in a window of " + width + "px");
+        }
+        if (page.path("windows").asDouble() >= limit) {
+            problems.add(where + " is " + page.path("windows").asDouble() + " windows long, not less than " + limit);
+        }
+    }
+
+    /**
+     * Makes the records of the screens of {@link #screensOfManyRecordsStayShort}: the guidelines over the version that was read, and
+     * the shared rule sets, whose codes are added to {@code sharedSets}.
+     */
+    private List<LongScreen> screensOfManyRecords(long guidelinesVersion, List<String> sharedSets) {
+        Seeded project = seeds.project();
+        String id = project.project();
+        attributes.set(id, List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, id, List.of("test_sync", "test_scope", "verification_record"), null, null),
+                TestOwners.OWNER);
+        seeds.milestone(project, "1.0.0");
+        seeds.saveAll(IntStream.rangeClosed(1, 40).<BatchOpInput>mapToObj(number -> new BatchOpInput.Save("spec",
+                Seeds.fieldsOf(Map.of("project_id", id, "title", "Covered record with a title that takes some room " + number,
+                        "summary", "s", "acceptance_criteria", "Works")), Seeds.REASON, null, 0L, "1.0.0", null)).toList());
+
+        guidelines.save(IntStream.rangeClosed(1, 300)
+                .mapToObj(number -> "## Guideline section " + number + "\n\nRead the whole record before the verdict.\n")
+                .collect(Collectors.joining("\n")), guidelinesVersion, TestOwners.OWNER);
+
+        for (int number = 1; number <= 40; number++) {
+            String set = "LS" + project.code() + "N" + number;
+            workRuleSets.addSharedSet(set, "Long list set with a name that takes some room " + number, TestOwners.OWNER);
+            sharedSets.add(set);
+        }
+        String ruleSet = sharedSets.getFirst();
+        for (int number = 1; number <= 40; number++) {
+            seeds.stageDraft(ruleSet, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "QUALITY",
+                    null, null, null, number, "Long rule with a title that takes some room " + number, "The body of the rule."));
+        }
+        workRulePublish.publishAsOwner(ruleSet, "Many rules", null, TestOwners.OWNER);
+
+        attachmentStore.prepare();
+        String files = seeds.bundle(IntStream.rangeClosed(1, 30).mapToObj(number -> new Seeds.BundleFile(
+                "long-screen-file-" + number + "-of-the-inspection-of-every-device.txt", "text/plain",
+                ("file " + number).getBytes(StandardCharsets.UTF_8))).toList());
+        for (int number = 1; number <= 8; number++) {
+            String issue = seeds.issue(project, "An issue that names the same files, with a title that takes some room " + number);
+            deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(), "issue", issue,
+                    "code_change", "shared-commit-" + number, Seeds.REASON, "https://example.org/commits/" + number,
+                    "Change " + number, "https://example.org/ci/" + number, "passed", null, false, files));
+        }
+
+        List<TargetInput> targets = IntStream.rangeClosed(1, 40)
+                .mapToObj(number -> new TargetInput("task", seeds.task(project, "Task of a long record " + number))).toList();
+        for (int number = 1; number <= 30; number++) {
+            verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(), id,
+                    targets.subList(0, 1), "Earlier method " + number,
+                    List.of(ItemInput.of("The task is done", "Read it", "done", "done", "PASS")), "PASS", Seeds.REASON, null,
+                    "A desk", null));
+        }
+        String verification = verifications.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(
+                UUID.randomUUID().toString(), id, targets, "Long method: read each task.",
+                IntStream.rangeClosed(1, 40).mapToObj(number -> ItemInput.of("Check item with a text that takes some room " + number,
+                        "Read it", "done", "done", "PASS")).toList(),
+                "PASS", Seeds.REASON, null, "A desk", List.of(files))).id();
+
+        String host = "long" + project.code().toLowerCase(Locale.ROOT);
+        String session = host + ":session-0";
+        for (int number = 1; number <= 30; number++) {
+            grants.grant(new GrantCommand(session, seeds.project().project(), List.of("read"), null, null), TestOwners.OWNER);
+            grants.grant(new GrantCommand(host + ":session-" + number, id, List.of("read"), null, null), TestOwners.OWNER);
+        }
+
+        String projectSet = workRulesRead.findProjectSet(id).setCode();
+        String proposer = "codex:" + host + "-proposer";
+        grants.grant(new GrantCommand(proposer, id, List.of("rule_propose"), null, null), TestOwners.OWNER);
+        for (int number = 1; number <= 40; number++) {
+            var proposal = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), id, projectSet,
+                    "ADD", null, "Proposed rule with a title that takes some room " + number, "The body of the proposal.",
+                    "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, "A proposal among many"));
+            if (number % 2 == 0) {
+                workRuleDrafts.decideProposalAsOwner(projectSet, proposal.proposalId(), false, Seeds.REASON, 0L,
+                        seeds.shownDraftRev(projectSet), TestOwners.OWNER);
+            }
+        }
+
+        return List.of(new LongScreen("/coverage?project=" + id + "&milestone=1.0.0", "Covered record"),
+                new LongScreen("/reviews/guidelines", "Guideline section 1"),
+                new LongScreen("/rule-sets", "Long list set"),
+                new LongScreen("/rule-sets/" + ruleSet, "Long rule"),
+                new LongScreen("/verifications/" + encode(verification), "Long method"),
+                new LongScreen("/grants?host=" + host + "&session=" + encode(session), "session-0"),
+                new LongScreen("/attachments/" + encode(files) + "/details", "long-screen-file-"),
+                new LongScreen("/projects/" + id + "/rules?tab=proposals", "Proposed rule"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10513")
