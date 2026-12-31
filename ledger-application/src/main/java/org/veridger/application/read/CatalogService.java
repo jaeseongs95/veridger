@@ -36,6 +36,7 @@ import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.StateGroup;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
@@ -297,6 +298,10 @@ public class CatalogService {
     }
 
     public Page<CodeView> codes(CodesQuery q) {
+        // A group of record states holds no common code; the caller lists the states from their enumeration.
+        if (Tokens.find(q.group(), StateGroup.values()).isPresent()) {
+            return Page.of(List.of(), false, null);
+        }
         CodeGroup group = VisibleText.isBlank("group", q.group()) ? null
                 : Tokens.parse("group", q.group(), CodeGroup.values());
         boolean inactive = q.includeInactive() != null && q.includeInactive();
