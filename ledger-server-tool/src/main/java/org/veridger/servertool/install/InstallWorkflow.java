@@ -185,7 +185,12 @@ final class InstallWorkflow {
             return;
         }
         Optional<String> installed = DeployLayout.installedWindowsAccount(plan.etc());
-        if (installed.isPresent() && !installed.orElseThrow().equals(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT)) {
+        if (installed.isEmpty() || installed.orElseThrow().equals(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT)) {
+            return;
+        }
+        if (plan.layout().usesVirtualAccounts()) {
+            output.info("install: an earlier change to an account for each service did not finish; this run finishes it.");
+        } else {
             output.info("install: both services keep running as " + installed.orElseThrow() + ". To give each service an "
                     + "account of its own, run the installer again with --service-account="
                     + DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT + ".");

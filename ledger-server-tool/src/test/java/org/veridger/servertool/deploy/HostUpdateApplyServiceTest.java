@@ -481,6 +481,22 @@ class HostUpdateApplyServiceTest {
         assertThat(startedJar(argumentFile)).isEqualTo(Path.of(fixture.lib.resolve(DeployLayout.MCP_JAR).toString()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC08")
+    @Test
+    @DisplayName("an update that could not make a cache says why that can be and what to do about it")
+    void anUpdateWithoutCachesSaysWhyAndWhatToDo(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        argumentFile(fixture.lib);
+        fixture.training = spec -> spec.arguments().contains("extract") ? trainingJvm(spec)
+                : new HostCommands.CommandResult(1, "", "", false);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "account of the updater", "secrets",
+                "Run the installer");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
     @Test
     @DisplayName("an installation without ledger-server-tool.jar, as the updater of 18.0.0 leaves it, gets the jar with the update; a failed update takes it away again, and any other missing jar stops the update")

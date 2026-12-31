@@ -3,9 +3,12 @@
 package org.veridger.servertool.install;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -20,7 +23,12 @@ import org.veridger.commandline.SecretOptions;
 import org.veridger.commandline.UsageException;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.files.AclAccess;
+import org.veridger.files.FileKind;
+import org.veridger.files.InstalledServices;
 import org.veridger.files.PathGuards;
+import org.veridger.files.ServiceRole;
+import org.veridger.files.WindowsServiceAccount;
 import org.veridger.release.RepositorySlug;
 import org.veridger.release.SemVer;
 import org.veridger.seed.SeedBundle;
@@ -335,7 +343,8 @@ public record InstallOptions(
 
     /**
      * The account that was asked for; on Windows without one, the account of the installation that is there, else that of a new
-     * installation.
+     * installation. A change to virtual accounts that stopped before the settings said so is finished: the program folder
+     * already names the virtual account of the MCP server, and keeping the former account would leave files that it cannot read.
      */
     private static @Nullable String resolveServiceAccount(InstallOptions options, DeployLayout layout) {
         if (options.serviceAccount() != null || options.platformKind() != InstallPlatform.Kind.WINDOWS) {
@@ -343,11 +352,24 @@ public record InstallOptions(
         }
         Path etc = InstallFiles.hostPath(options.platformKind(), options.root(), layout.etc());
         try {
-            return DeployLayout.installedWindowsAccount(etc).orElse(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT);
+            Optional<String> installed = DeployLayout.installedWindowsAccount(etc);
+            Path lib = InstallFiles.hostPath(options.platformKind(), options.root(), layout.lib());
+            if (installed.isPresent() && !namesVirtualAccount(lib, layout.name())) {
+                return installed.orElseThrow();
+            }
+            return DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT;
         } catch (IOException unreadable) {
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, unreadable,
                     "the settings of the installation cannot be read: " + etc);
         }
+    }
+
+    private static boolean namesVirtualAccount(Path folder, String instanceName) throws IOException {
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) || FileKind.of(folder) != FileKind.ACL) {
+            return false;
+        }
+        String account = new InstalledServices(WindowsServiceAccount.VIRTUAL_SERVICE, instanceName).logonName(ServiceRole.MCP);
+        return AclAccess.read(folder).stream().anyMatch(entry -> entry.principal().getName().equalsIgnoreCase(account));
     }
 
     String windowsHome(String instanceName) {

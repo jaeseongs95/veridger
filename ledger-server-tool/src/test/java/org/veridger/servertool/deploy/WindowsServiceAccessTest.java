@@ -7,9 +7,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
@@ -110,6 +112,24 @@ class WindowsServiceAccessTest {
         }
     }
 
+    /** The names that the change looks up, with the account of the test as the former account of the services. */
+    private WindowsServiceAccess accessFromTheTestAccount() throws IOException {
+        UserPrincipal self = Files.getOwner(tmp);
+        return new WindowsServiceAccess(new RecordingHostAccounts(
+                Map.of("NT SERVICE\\veridger", mcp(), "NT SERVICE\\veridger-admin", admin()), Map.of(),
+                Map.of(WellKnownAccount.SERVICE, self, WellKnownAccount.ADMINISTRATORS, self)));
+    }
+
+    /**
+     * A folder made after {@link #installed()}: it takes only what its parent hands down, so the test writes its ACL to keep its
+     * own access, as its owner may.
+     */
+    private Path added(Path folder, AclEntry other) throws IOException {
+        Files.createDirectories(folder);
+        AclAccess.set(folder, List.of(WindowsAccess.allow(Files.getOwner(folder), WindowsAccess.FULL, true), other));
+        return folder;
+    }
+
     private Map<Path, List<AclEntry>> acls() throws IOException {
         Map<Path, List<AclEntry>> acls = new LinkedHashMap<>();
         for (Path path : everything()) {
@@ -159,6 +179,58 @@ class WindowsServiceAccessTest {
         assertThat(rights(home.resolve("etc/driver-state"), admin())).isEqualTo(WindowsAccess.MODIFY);
         assertThat(rights(home.resolve("etc/update"), mcp())).isEmpty();
         assertThat(rights(home.resolve("data"), admin())).isEqualTo(ServicePrincipalAcl.READ_FOLDER);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRC01")
+    @Test
+    @DisplayName("a folder that can be selected for the attachments can be written by both services")
+    void aSelectableFolderCanBeWrittenByBothServices() throws IOException {
+        Path home = installed();
+        Path selectable = added(tmp.resolve("outside/selectable"),
+                WindowsAccess.allow(localService(), WindowsAccess.MODIFY, true));
+        Files.writeString(home.resolve("etc/local.yaml"),
+                "    allowed-directories:\n      - '" + selectable.toString().replace('\\', '/') + "'\n",
+                StandardOpenOption.APPEND);
+
+        access().apply(separated, host, InstalledServices.localService());
+
+        assertThat(rights(selectable, mcp())).isEqualTo(WindowsAccess.MODIFY);
+        assertThat(rights(selectable, admin())).isEqualTo(WindowsAccess.MODIFY);
+    }
+
+    /**
+     * Only an administrator may give a folder to another account: in an elevated run the folder is checked to be the MCP
+     * server's, in any other run the refusal of that very change is what shows that it was asked for.
+     */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWRC02")
+    @Test
+    @DisplayName("the folder of the signing keys, whose ACL the MCP server writes, is given to the account of the MCP server")
+    void theSigningKeyFolderIsGivenToTheMcpServer() throws IOException {
+        Path home = installed();
+        Path keys = added(home.resolve("oauth-keys"), WindowsAccess.allow(localService(), WindowsAccess.MODIFY, true));
+        Files.writeString(home.resolve("etc/local.yaml"),
+                "  mcp:\n    oauth:\n      key-directory: '" + keys.toString().replace('\\', '/') + "'\n",
+                StandardOpenOption.APPEND);
+        UserPrincipal former = Files.getOwner(keys);
+        Map<Path, List<AclEntry>> before = acls();
+        AttachmentKeyRelocation.Reversal change;
+        try {
+            change = accessFromTheTestAccount().apply(separated, host, InstalledServices.localService());
+        } catch (FileSystemException refused) {
+            assertThat(refused.getFile()).isEqualTo(keys.toString());
+            assertThat(acls()).isEqualTo(before);
+            assertThat(Files.getOwner(keys)).isEqualTo(former);
+            return;
+        }
+        assertThat(Files.getOwner(keys)).isEqualTo(mcp());
+        assertThat(Files.getOwner(home.resolve("logs"))).isNotEqualTo(mcp());
+        // as the MCP server does at its start
+        AclAccess.set(keys, List.of(WindowsAccess.allow(mcp(), WindowsAccess.FULL, true)));
+
+        change.run();
+
+        assertThat(Files.getOwner(keys)).isEqualTo(former);
+        assertThat(AclAccess.read(keys)).isEqualTo(before.get(keys));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10696")

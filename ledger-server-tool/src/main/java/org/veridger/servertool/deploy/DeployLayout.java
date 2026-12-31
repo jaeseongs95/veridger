@@ -223,17 +223,16 @@ public record DeployLayout(Platform platform,
         return platform == Platform.WINDOWS && windowsServiceAccount(serviceAccount) == WindowsServiceAccount.VIRTUAL_SERVICE;
     }
 
-    /** The account that the shared settings of a Windows installation below {@code etc} name; empty when there are none. */
+    /**
+     * The account that the shared settings of a Windows installation below {@code etc} name; empty when there are none. Settings
+     * that lost the mark of the installer still belong to an installation that is there, whose files are made for its account.
+     */
     public static Optional<String> installedWindowsAccount(Path etc) throws IOException {
         Path shared = etc.resolve("application.yaml");
         if (!Files.isRegularFile(shared, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
         }
-        List<String> lines = Files.readAllLines(shared, StandardCharsets.ISO_8859_1);
-        // a file that the installer did not write says nothing about the account of the services
-        return lines.stream().anyMatch(Text::isRendered)
-                ? Optional.of(ServiceSettings.serviceAccountOf(lines))
-                : Optional.empty();
+        return Optional.of(ServiceSettings.serviceAccountOf(Files.readAllLines(shared, StandardCharsets.ISO_8859_1)));
     }
 
     /** The account that {@code name} names on Windows; see {@link #withServiceAccount} for the refusal. */

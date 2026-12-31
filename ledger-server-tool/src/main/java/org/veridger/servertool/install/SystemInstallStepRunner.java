@@ -75,10 +75,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         this.healthTimeout = Objects.requireNonNull(healthTimeout, "healthTimeout");
     }
 
+    private static final String OWN_CHANGE_OF_ACCOUNTS = "--" + DeployOptions.INSTALLER_CHANGES_ACCOUNT + "=true";
+
     @Override
     public void renderDeployCheck(InstallPlan plan) throws IOException, InterruptedException {
         List<String> args = new ArrayList<>();
         args.add(nonexistentSecretsArg(plan));
+        args.add(OWN_CHANGE_OF_ACCOUNTS);
         args.add("render-deploy");
         args.add("--check");
         args.addAll(plan.renderArguments());
@@ -89,6 +92,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     public void prepareHost(InstallPlan plan) throws IOException, InterruptedException {
         List<String> args = new ArrayList<>();
         args.add(nonexistentSecretsArg(plan));
+        args.add(OWN_CHANGE_OF_ACCOUNTS);
         args.add("prepare-host");
         args.add("--jars=" + plan.jars());
         args.add("--driver-jar=" + plan.driverJar());

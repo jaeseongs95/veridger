@@ -70,7 +70,7 @@ public class RenderDeployCommand implements Command {
         ServicePlatform platform = platforms.of(parameters.layout().platform());
         files.requireReachable(platform, root, parameters.layout());
         try {
-            platform.requireSameServiceAccount(parameters.layout(), root);
+            platform.requireSameServiceAccount(parameters.layout(), root, call.settings());
         } catch (IOException e) {
             throw HostFiles.failure(e);
         }

@@ -54,6 +54,8 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
+import org.veridger.commandline.testing.RequiresNonPosixFileSystem;
+import org.veridger.files.AclAccess;
 import org.veridger.files.WindowsServiceAccount;
 import org.veridger.files.InstalledServices;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -838,6 +840,61 @@ class InstallPlatformAndMetadataTest {
         assertThat(registered).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC06")
+    @Test
+    @DisplayName("an interrupt while the services are registered leaves none that this run registered, and is passed on")
+    void anInterruptedRegistrationIsTakenBack() throws IOException {
+        InstallPlan plan = windowsPlan();
+        Set<String> registered = new HashSet<>();
+        HostCommands manager = serviceManager(new ArrayList<>(), registered);
+        SystemInstallPlatform platform = windowsPlatform(spec -> {
+            CommandResult result = manager.run(spec);
+            // the interrupt arrives after the service was registered, before its tool is seen to end
+            if (spec.arguments().contains("create") && spec.arguments().contains("acme-admin")) {
+                throw new InterruptedException("stopped");
+            }
+            return result;
+        });
+
+        assertThatThrownBy(() -> platform.ensureServiceUser(plan)).isInstanceOf(InterruptedException.class);
+        assertThat(registered).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC07")
+    @Test
+    @RequiresNonPosixFileSystem
+    @DisplayName("a change to virtual accounts that stopped before the settings said so is finished by a run without the option")
+    void anUnfinishedChangeOfAccountsIsFinished() throws IOException {
+        Path root = Files.createDirectories(tempDir.resolve("root"));
+        // the virtual account of a service that every Windows has stands for the one of the MCP server
+        InstallOptions options = windowsOptions(root, null, "trustedinstaller");
+        Path home = root.resolve("C/ProgramData/trustedinstaller");
+        Path etc = Files.createDirectories(home.resolve("etc"));
+        Path lib = Files.createDirectories(home.resolve("lib"));
+        Files.writeString(etc.resolve("application.yaml"),
+                "# Rendered by `ledger-server-tool render-deploy` (deploy/install.sh).\n");
+        assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
+        List<AclEntry> acl = new ArrayList<>(AclAccess.read(lib));
+        acl.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPermissions(AclEntryPermission.READ_DATA)
+                .setPrincipal(lib.getFileSystem().getUserPrincipalLookupService()
+                        .lookupPrincipalByName("NT SERVICE\\TrustedInstaller"))
+                .build());
+        AclAccess.set(lib, acl);
+
+        assertThat(InstallOptions.buildPlan(options).serviceAccount()).isEqualTo("virtual");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC09")
+    @Test
+    @DisplayName("an installation whose settings lost the line that says the installer wrote them keeps its account")
+    void settingsWithoutTheMarkOfTheInstallerKeepTheAccount() throws IOException {
+        Path root = Files.createDirectories(tempDir.resolve("root"));
+        Path etc = Files.createDirectories(windowsPlan(root).etc());
+        Files.writeString(etc.resolve("application.yaml"), "ledger:\n  jdbc:\n    pool-size: 4\n");
+
+        assertThat(windowsPlan(root).serviceAccount()).isEqualTo("NT AUTHORITY\\LocalService");
+    }
+
     /** A service manager that knows the services of {@code registered}; every change of it is recorded. */
     private static HostCommands serviceManager(List<String> calls, Set<String> registered) {
         return spec -> {
@@ -869,9 +926,13 @@ class InstallPlatformAndMetadataTest {
     }
 
     private InstallOptions windowsOptions(Path root, @Nullable String serviceAccount) throws IOException {
+        return windowsOptions(root, serviceAccount, "acme");
+    }
+
+    private InstallOptions windowsOptions(Path root, @Nullable String serviceAccount, String name) throws IOException {
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
         return new InstallOptions(
-                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
+                name, InstallPlatform.Kind.WINDOWS, "C:/ProgramData/" + name,
                 "C:/Java/bin/java.exe", Files.createDirectories(tempDir.resolve("jars")), winsw,
                 createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
                 "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
@@ -991,6 +1052,25 @@ class InstallPlatformAndMetadataTest {
             assertThat(spec.stdinFile()).isNull();
             assertThat(spec.arguments()).doesNotContain("--stdin");
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWRC05")
+    @Test
+    @DisplayName("the installer tells the commands that write the settings that a change of the accounts is its own")
+    void theInstallerNamesItsOwnChangeOfTheAccounts() throws IOException, InterruptedException {
+        InstallPlan plan = windowsPlan();
+        List<CommandSpec> specs = new ArrayList<>();
+        HostCommands commands = spec -> {
+            specs.add(spec);
+            return ok("");
+        };
+        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
+
+        runner.renderDeployCheck(plan);
+        runner.prepareHost(plan);
+
+        assertThat(specs).hasSize(2).allSatisfy(spec ->
+                assertThat(spec.arguments()).contains("--ledger.install.change-service-account=true"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8141")

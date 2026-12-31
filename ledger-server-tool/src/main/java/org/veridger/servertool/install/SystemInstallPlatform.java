@@ -271,10 +271,11 @@ final class SystemInstallPlatform implements InstallPlatform {
                 for (ServiceRole role : ServiceRole.values()) {
                     String service = role.serviceName(plan.instanceName());
                     if (windowsServiceState(plan, service) == WindowsServiceState.ABSENT) {
+                        // before the tool runs: an interrupt can arrive after the service is there
+                        created.add(role);
                         requireSuccess(runTool(plan, List.of(sc.toString(), "create", service, "binPath=",
                                 "\"" + plan.lib().resolve(service + ".exe") + "\"", "start=", "demand", "obj=",
                                 target.logonName(role))), "sc.exe create " + service);
-                        created.add(role);
                     } else {
                         existing.add(role);
                     }
@@ -284,11 +285,14 @@ final class SystemInstallPlatform implements InstallPlatform {
                 access = serviceAccess.apply(plan.layout(),
                         path -> InstallFiles.hostPath(kind, plan.root(), path), former);
             }
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException | InterruptedException | RuntimeException failure) {
             try {
                 removeRegistrations(plan, created);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                failure.addSuppressed(interrupted);
             }
             throw failure;
         }

@@ -578,7 +578,9 @@ public final class HostUpdateApplyService {
         try {
             List<String> missing = AotStart.build(commands, lib, etc, java);
             if (!missing.isEmpty()) {
-                output.warn("No AOT cache for " + String.join(", ", missing) + "; the start is slower without it.");
+                output.warn("No AOT cache for " + String.join(", ", missing) + ": the training start did not succeed. It runs as "
+                        + "the account of the updater, which has to read the settings and secrets of the service. The new JARs "
+                        + "start without a cache, more slowly. Run the installer of this release to make the caches.");
             }
             AotStart.removeUnused(lib);
         } catch (InterruptedException interrupted) {
