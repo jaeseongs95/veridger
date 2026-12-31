@@ -115,10 +115,10 @@ class UploadServiceBranchTest {
         service = new UploadService(gate, uploads, new KeptAttachments(attachments, files, storages),
                 new AttachmentReaders(gate, attachments, history, json), json, properties, storageKeys, clock);
 
-        when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
-        when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
-        when(gate.openWithAnyWriteGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
-        when(gate.openWithAnyWriteGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
+        when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OWNER, Channel.AUTHOR));
+        when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OTHER, Channel.AUTHOR));
+        when(gate.openWithAnyWriteGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OWNER, Channel.AUTHOR));
+        when(gate.openWithAnyWriteGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(GateSession.of(OTHER, Channel.AUTHOR));
         when(uploads.manifestLimitKiB()).thenReturn(64);
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(0L, 0L));
     }

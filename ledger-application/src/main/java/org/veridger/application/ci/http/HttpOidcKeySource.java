@@ -10,8 +10,6 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -33,24 +31,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
-import javax.net.ssl.SSLContext;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.DnsResolver;
-import org.apache.hc.client5.http.classic.methods.HttpGet;
-import org.apache.hc.client5.http.config.ConnectionConfig;
-import org.apache.hc.client5.http.config.RequestConfig;
-import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
-import org.apache.hc.client5.http.impl.classic.HttpClients;
-import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
-import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
-import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
-import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
-import org.apache.hc.core5.http.Header;
-import org.apache.hc.core5.http.HttpEntity;
-import org.apache.hc.core5.ssl.SSLContexts;
-import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.json.LedgerJson;
@@ -471,103 +455,6 @@ public class HttpOidcKeySource implements OidcKeySource {
             return null;
         } catch (IllegalArgumentException | GeneralSecurityException invalid) {
             return null;
-        }
-    }
-
-    /**
-     * The transport of the server: Apache HttpClient with a resolver that answers the host of the request with the checked
-     * addresses only (the HTTP client of the JDK always looks the host up itself). TLS is verified against the host name of the
-     * URI with the trust store of the JVM; no redirect, retry, cookie or proxy of the system is used. Connecting and each read
-     * wait at most the timeout, and a body still arriving once the timeout has passed is refused.
-     */
-    static OidcHttpTransport defaultTransport() {
-        return defaultTransport(System::nanoTime);
-    }
-
-    /**
-     * {@link #defaultTransport()} measuring the time limit of the exchange with the nanosecond clock {@code nanoClock}; a test
-     * that is not about the time limit gives a clock that does not advance, so the load of the machine cannot fail it.
-     */
-    static OidcHttpTransport defaultTransport(LongSupplier nanoClock) {
-        return defaultTransport(nanoClock, HttpOidcKeySource::client);
-    }
-
-    /** Builds the HTTP client of one exchange with the issuer at the checked addresses. */
-    @FunctionalInterface
-    interface ClientFactory {
-        CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit);
-    }
-
-    /**
-     * {@link #defaultTransport(LongSupplier)} building its client with {@code clients}: the time limit of the exchange starts
-     * once the client is built, so a slow build never counts against the issuer.
-     */
-    static OidcHttpTransport defaultTransport(LongSupplier nanoClock, ClientFactory clients) {
-        return (uri, addresses, timeout, maxBytes) -> {
-            try (CloseableHttpClient client = clients.client(uri, addresses, Timeout.of(timeout))) {
-                HttpGet get = new HttpGet(uri);
-                get.setHeader("Accept", "application/json");
-                // the limit is the time of the exchange with the issuer: it starts when the request goes out, after the
-                // client is built, so that building it never counts against the issuer
-                long deadline = nanoClock.getAsLong() + timeout.toNanos();
-                return client.execute(get, response -> {
-                    int status = response.getCode();
-                    Header cacheHeader = response.getFirstHeader("Cache-Control");
-                    String cacheControl = cacheHeader == null ? "" : cacheHeader.getValue();
-                    HttpEntity entity = response.getEntity();
-                    if (status != 200 || entity == null) {
-                        // the client reads what is left of a body to use the connection again, for as long as the issuer sends:
-                        // the connection of an answer that is not read to its end is dropped instead
-                        get.abort();
-                        return new OidcHttpTransport.Response(status, "", cacheControl);
-                    }
-                    try (InputStream in = entity.getContent()) {
-                        byte[] bytes;
-                        try {
-                            bytes = readBounded(in, maxBytes, deadline, nanoClock);
-                        } catch (IOException refused) {
-                            get.abort();
-                            throw refused;
-                        }
-                        // a new decoder reports bytes that are not UTF-8 instead of replacing them
-                        String body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-                        return new OidcHttpTransport.Response(status, body, cacheControl);
-                    }
-                });
-            }
-        };
-    }
-
-    /**
-     * The client of one exchange: connections only to the checked addresses, within the limit, without redirects, retries
-     * or cookies. The client owns its connection manager and closes it; a manager whose client cannot be built is closed here.
-     */
-    static CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit) {
-        return client(uri, addresses, limit, SSLContexts.createDefault());
-    }
-
-    /**
-     * {@link #client(URI, List, Timeout)} with the certificates that {@code tls} trusts; the certificate must name the host of
-     * the URI whatever it trusts.
-     */
-    static CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit, SSLContext tls) {
-        PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
-                .setDnsResolver(new PinnedAddresses(uri.getHost(), addresses))
-                .setTlsSocketStrategy(new DefaultClientTlsStrategy(tls, HostnameVerificationPolicy.BUILTIN, null))
-                .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(limit).setSocketTimeout(limit).build())
-                .build();
-        boolean built = false;
-        try {
-            RequestConfig request = RequestConfig.custom().setRedirectsEnabled(false).setResponseTimeout(limit).build();
-            CloseableHttpClient client = HttpClients.custom().setConnectionManager(connections)
-                    .setDefaultRequestConfig(request).disableRedirectHandling().disableAutomaticRetries()
-                    .disableCookieManagement().build();
-            built = true;
-            return client;
-        } finally {
-            if (!built) {
-                connections.close();
-            }
         }
     }
 

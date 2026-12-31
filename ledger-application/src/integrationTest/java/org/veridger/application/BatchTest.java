@@ -51,7 +51,7 @@ import org.veridger.domain.value.OperationKey;
 class BatchTest {
 
     private BatchOpInput.Save saveIssue(Scenario s, String title) {
-        return new BatchOpInput.Save("issue", Fields.of(s.issueFields(title)), Scenario.REASON, null, null);
+        return BatchOpInput.Save.of("issue", Fields.of(s.issueFields(title)), Scenario.REASON, null, null);
     }
 
     private BatchResult batch(Scenario s, String actor, String operationKey, List<BatchOpInput> ops) {
@@ -65,11 +65,11 @@ class BatchTest {
         String editor = s.actorWith("milestone_update");
         String linker = s.actorWith("spec_update");
         String spec = s.newSpec("milestone specification").id();
-        var create = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, true,
+        var create = BatchOpInput.Milestone.of(s.projectId(), "1.0.0", Scenario.REASON, true,
                 "First milestone", null, null);
         var edit = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false,
                 null, "Updated description", null, null, null, null, null, 0L);
-        var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
+        var link = BatchOpInput.Milestone.of(s.projectId(), "1.0.0", Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(null, List.of(spec), null), null);
 
         Expect.fails(() -> batch(s, editor, Scenario.uuid(), List.of(create)), TrustCode.SESSION_NOT_GRANTED);
@@ -117,9 +117,9 @@ class BatchTest {
             + "operation runs: no issue, no receipt")
     void bat06_aMissingRequiredValueRefusesTheBatch(Scenario s) {
         SaveResult i = s.newIssue("i");
-        assertRefused(s, List.of(new BatchOpInput.Transition("issue", i.id(), null, "DISPUTED", Scenario.REASON, null,
+        assertRefused(s, List.of(BatchOpInput.Transition.of("issue", i.id(), null, "DISPUTED", Scenario.REASON, null,
                 null, null, null)), "ops[0].expected_version");
-        BatchOpInput noReason = new BatchOpInput.Save("issue", Fields.of(s.issueFields("x")), null, null, null);
+        BatchOpInput noReason = BatchOpInput.Save.of("issue", Fields.of(s.issueFields("x")), null, null, null);
         assertRefused(s, List.of(saveIssue(s, "x"), noReason), "ops[1].reason");
     }
 
@@ -128,7 +128,7 @@ class BatchTest {
     @DisplayName("a value that an operation refuses only while it runs has a path below ops[i] too, also in the arguments of the code")
     void aRefusalOfARunningOperationNamesItsPlace(Scenario s) {
         SaveResult i = s.newIssue("i");
-        BatchOpInput badVersion = new BatchOpInput.Save("issue", Fields.of(Map.of("title", "changed")), Scenario.REASON, i.id(),
+        BatchOpInput badVersion = BatchOpInput.Save.of("issue", Fields.of(Map.of("title", "changed")), Scenario.REASON, i.id(),
                 -1L);
         String batchKey = Scenario.uuid();
 
@@ -188,20 +188,20 @@ class BatchTest {
 
         for (int i = 0; i < 2; i++) {
             String title = i == 0 ? "zero" : "one";
-            SaveResult byDerivedKey = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(
+            SaveResult byDerivedKey = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(
                     batchKey.derive(i).toString(), "issue", null, 0L, Fields.of(s.issueFields(title)),
                     Scenario.REASON));
             assertThat(byDerivedKey).isEqualTo(first.results().get(i));
         }
 
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(
                 batchKey.derive(0).toString(), "issue", null, 0L, Fields.of(s.issueFields("other")),
                 Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
         Expect.fails(() -> batch(s, Scenario.AUTHOR, batchId, List.of(saveIssue(s, "zero"))),
                 ConflictCode.OPERATION_CONFLICT);
 
         String saveKey = Scenario.uuid();
-        s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(saveKey, "issue", null, 0L,
+        s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(saveKey, "issue", null, 0L,
                 Fields.of(s.issueFields("a")), Scenario.REASON));
         Expect.fails(() -> batch(s, Scenario.AUTHOR, saveKey, List.of(saveIssue(s, "a"))),
                 ConflictCode.OPERATION_CONFLICT);
@@ -212,8 +212,8 @@ class BatchTest {
     void aBatchRollsBackCreationIfASeparateEditScopeIsMissing(Scenario s) {
         String creator = s.actorWith("spec_create");
         String specId = s.specId(1);
-        var create = new BatchOpInput.Save("spec", Fields.of(s.specFields("Draft")), Scenario.REASON, specId, null);
-        var edit = new BatchOpInput.Save("spec", Fields.of(java.util.Map.of("title", "Edited")),
+        var create = BatchOpInput.Save.of("spec", Fields.of(s.specFields("Draft")), Scenario.REASON, specId, null);
+        var edit = BatchOpInput.Save.of("spec", Fields.of(java.util.Map.of("title", "Edited")),
                 Scenario.REASON, specId, 1L);
 
         LedgerException error = Expect.failure(() -> batch(s, creator, Scenario.uuid(), List.of(create, edit)),
@@ -233,15 +233,15 @@ class BatchTest {
         String sp1 = s.specId(1);
         String t1 = s.taskId(1);
         BatchResult mixed = batch(s, Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("spec", Fields.of(s.specFields("spec one")), Scenario.REASON, sp1, null),
-                new BatchOpInput.Save("task", Fields.of(s.taskFields("task one")), Scenario.REASON, t1, null),
+                BatchOpInput.Save.of("spec", Fields.of(s.specFields("spec one")), Scenario.REASON, sp1, null),
+                BatchOpInput.Save.of("task", Fields.of(s.taskFields("task one")), Scenario.REASON, t1, null),
                 new BatchOpInput.Link("issue_task", i.id(), t1, Scenario.REASON, null),
                 new BatchOpInput.Link("issue_spec", i.id(), sp1, Scenario.REASON, null),
                 new BatchOpInput.Link("spec_task", sp1, t1, Scenario.REASON, null)));
         assertThat(mixed.count()).isEqualTo(5);
 
         java.util.function.Function<String, List<BatchOpInput>> gatedOps = actor -> List.of(
-                new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
+                BatchOpInput.RecordDeliverable.of("issue", i.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
                         "repo/e2e", "Deliverable summary", null, null, null, null, s.archivedAttachment(actor)),
                 new BatchOpInput.RecordCase(i.id(), "seen", Scenario.REASON, null, null, null, null),
                 new BatchOpInput.Correct(i.historyId(), Scenario.REASON, null));
@@ -256,8 +256,8 @@ class BatchTest {
 
         SaveResult d2 = s.newIssue("d2");
         BatchResult chained = batch(s, Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("issue", Fields.of("title", "x1"), Scenario.REASON, d2.id(), 1L),
-                new BatchOpInput.Save("issue", Fields.of("title", "x2"), Scenario.REASON, d2.id(), 2L)));
+                BatchOpInput.Save.of("issue", Fields.of("title", "x1"), Scenario.REASON, d2.id(), 1L),
+                BatchOpInput.Save.of("issue", Fields.of("title", "x2"), Scenario.REASON, d2.id(), 2L)));
         SaveResult second = (SaveResult) chained.results().get(1);
         assertThat(second.version()).isEqualTo(3);
         Snapshot.IssueRow before = s.before(second.historyId(), Snapshot.IssueRow.class);
@@ -276,7 +276,7 @@ class BatchTest {
         String evidence = s.archivedAttachment(Scenario.AUTHOR);
         List<BatchOpInput> ops = List.of(
                 new BatchOpInput.RecordCase(issue.id(), "first case", Scenario.REASON, "ev-1", null, null, evidence),
-                new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('b'),
+                BatchOpInput.RecordDeliverable.of("issue", issue.id(), "code_change", Scenario.ref('b'),
                         Scenario.REASON, "repo/batch", "batch deliverable", null, null, null, false, evidence),
                 new BatchOpInput.Link("issue_spec", issue.id(), spec.id(), Scenario.REASON, false),
                 new BatchOpInput.Link("issue_spec", issue.id(), spec.id(), Scenario.REASON, true));

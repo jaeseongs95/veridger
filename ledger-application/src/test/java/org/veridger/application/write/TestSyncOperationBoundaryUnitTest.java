@@ -147,18 +147,18 @@ class TestSyncOperationBoundaryUnitTest {
 
     /** A call for the milestone {@code milestone}, or for none, with the tests of the suite {@code backend}. */
     private static TestSyncCommand inline(@Nullable String milestone, TestInput... tests) {
-        return new TestSyncCommand("op", "p1", milestone, null, null, null, "backend", List.of(tests), null,
+        return TestSyncCommand.of("op", "p1", milestone, null, null, null, "backend", List.of(tests), null,
                 "sync reason text");
     }
 
     private static TestSyncCommand fromFile(String ingestId, @Nullable String milestone, @Nullable String milestoneName,
             @Nullable List<String> ids, @Nullable List<String> names) {
-        return new TestSyncCommand("op", "p1", milestone, milestoneName, ids, names, null, null, null, ingestId, null,
+        return TestSyncCommand.of("op", "p1", milestone, milestoneName, ids, names, null, null, null, ingestId, null,
                 "sync reason text").withFile(new TestSyncCommand.FileTests("backend", List.of(test("pkg.A.one()", C1)), null));
     }
 
     private static TestSyncCommand staged(@Nullable String milestone, @Nullable List<String> ids, @Nullable List<String> names) {
-        return new TestSyncCommand("op", "p1", milestone, null, ids, names, null, null,
+        return TestSyncCommand.of("op", "p1", milestone, null, ids, names, null, null,
                 new TestResultsCommand.UploadInput(128L, "a".repeat(64), "MANIFEST_NDJSON"), null, null, "sync reason text");
     }
 
@@ -170,11 +170,11 @@ class TestSyncOperationBoundaryUnitTest {
     }
 
     private static WriteContext author() {
-        return context(new GateSession(AuthorId.of(AUTHOR), Channel.AUTHOR));
+        return context(GateSession.of(AuthorId.of(AUTHOR), Channel.AUTHOR));
     }
 
     private static WriteContext context(GateSession session) {
-        return new WriteContext(session, Reason.of("sync reason text"), OperationKey.parse(UUID.randomUUID().toString()));
+        return WriteContext.of(session, Reason.of("sync reason text"), OperationKey.parse(UUID.randomUUID().toString()));
     }
 
     private TestSyncResult sync(TestSyncCommand command) {
@@ -259,15 +259,15 @@ class TestSyncOperationBoundaryUnitTest {
     void aWrongCallIsRefused() {
         List<TestInput> one = List.of(test("pkg.A.one()", C1));
         for (String blank : Arrays.asList(null, " ")) {
-            refused(new TestSyncCommand("op", "p1", null, null, null, null, blank, List.copyOf(one), null, "r"), "suite",
+            refused(TestSyncCommand.of("op", "p1", null, null, null, null, blank, List.copyOf(one), null, "r"), "suite",
                     ValidationReason.REQUIRED);
         }
-        refused(new TestSyncCommand("op", "p1", null, null, null, null, "-x", List.copyOf(one), null, "r"), "suite",
+        refused(TestSyncCommand.of("op", "p1", null, null, null, null, "-x", List.copyOf(one), null, "r"), "suite",
                 ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
         refused(inline(null), "tests", ValidationReason.REQUIRED);
-        refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", null, null, "ing-1", null, "r"), "suite",
+        refused(TestSyncCommand.of("op", "p1", null, null, null, null, "backend", null, null, "ing-1", null, "r"), "suite",
                 ValidationReason.EXISTS_ONLY_FOR, "tests");
-        refused(new TestSyncCommand("op", "p1", null, null, null, null, null, null, null, "r"), "tests",
+        refused(TestSyncCommand.of("op", "p1", null, null, null, null, null, null, null, "r"), "tests",
                 ValidationReason.MUST_BE_EXACTLY_ONE_OF, "tests, upload", "ingest_id");
     }
 
@@ -405,7 +405,7 @@ class TestSyncOperationBoundaryUnitTest {
     void aFileNeedsAStoreAndIsReadFirst() {
         when(store.getIfAvailable()).thenReturn(null);
         refused(staged("ms1", null, null), "upload", ValidationReason.TEST_INGEST_OFF);
-        assertThatThrownBy(() -> op.prepare(new TestSyncCommand("op", "p1", null, null, null, null, null, null, null,
+        assertThatThrownBy(() -> op.prepare(TestSyncCommand.of("op", "p1", null, null, null, null, null, null, null,
                 "ing-1", null, "r"))).isInstanceOf(IllegalStateException.class)
                 .hasMessage("the tests of a manifest file are read before sync");
     }
@@ -518,11 +518,11 @@ class TestSyncOperationBoundaryUnitTest {
     @DisplayName("a suite, a milestone, a source or a kind of a control character is refused for that character, not taken for one that was left out")
     void aControlCharacterIsNoMissingField() {
         List<TestInput> one = List.of(test("pkg.A.one()", C1));
-        refused(new TestSyncCommand("op", "p1", null, null, null, null, "\t", one, null, "r"), "suite",
+        refused(TestSyncCommand.of("op", "p1", null, null, null, null, "\t", one, null, "r"), "suite",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
         when(ingests.find("one")).thenReturn(Optional.of(manifest("one", TestIngestState.STAGED, "ms1", null, T0.plusSeconds(3600))));
         refused(fromFile("one", "\t", null, null, null), "milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
-        refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", one, "a\nb", "r"), "source_ref",
+        refused(TestSyncCommand.of("op", "p1", null, null, null, null, "backend", one, "a\nb", "r"), "source_ref",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
         refused(inline(null, new TestInput("t", "\t", null, null, null, null)), "tests[0].case_kind",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");

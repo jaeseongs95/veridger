@@ -232,7 +232,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-26 an UpgradePath with requireReleaseMark=true rejects a mark whose digest differs, outcome is FAILED, or release line differs")
     void aMarkOfAnotherFormIsNoMark() {
-        UpgradePath markedPath = new UpgradePath(35, "14.2.2");
+        UpgradePath markedPath = UpgradePath.of(35, "14.2.2");
         List<MigrationFile> beyond = SHIPPED.subList(0, 36);
         Sha256 other = SHIPPED.get(33).digest();
         Sha256 v35 = SHIPPED.get(34).digest();
@@ -271,7 +271,7 @@ class UpgradePathMigrationTest {
     @Test
     @DisplayName("CMP-16 the rule as a value: no applied version, a run whose newest file is the minimum or below, a database beyond the minimum or at it with the mark of the release, passes; a database below the minimum or at it without the mark is refused only when the run goes beyond it and the database holds data, which is asked only then; FAILED attempts do not count; the path needs a version and a release")
     void theRule() {
-        UpgradePath path = new UpgradePath(35, "14.2.2");
+        UpgradePath path = UpgradePath.of(35, "14.2.2");
         Sha256 digest = SHIPPED.getFirst().digest();
         List<MigrationFile> to35 = SHIPPED.subList(0, 35);
         List<MigrationFile> beyond = SHIPPED.subList(0, 36);
@@ -313,9 +313,9 @@ class UpgradePathMigrationTest {
         List<MigrationFile> beyond56 = SHIPPED.subList(0, 57);
         SchemaHistory at56 = new SchemaHistory(List.of(new Row(56, 1, "V56", SHIPPED.get(55).digest(), T0, Outcome.SUCCEEDED)));
         unmarked.require(at56, beyond56, notAsked);
-        assertThatThrownBy(() -> new UpgradePath(0, "14.2.2")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new UpgradePath(35, " ")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new UpgradePath(35, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> UpgradePath.of(0, "14.2.2")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> UpgradePath.of(35, " ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> UpgradePath.of(35, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9494")

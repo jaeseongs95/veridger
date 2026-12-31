@@ -311,7 +311,7 @@ class TransitionTest {
         assertThat(returned.to()).isEqualTo(target);
         assertThat(returned.version()).isEqualTo(3);
         assertThat(s.historyRow(returned.historyId()).involvesVerification()).isTrue();
-        var correction = new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON);
+        var correction = CorrectCommand.of(Scenario.uuid(), returned.historyId(), Scenario.REASON);
         Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         assertThat(reviewService.reviewCorrect(reviewer, correction).corrects()).isEqualTo(returned.historyId());

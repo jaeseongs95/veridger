@@ -88,7 +88,7 @@ public class AdrScreens {
         model.put("chainFolded", near.size() < adr.chain().entries().size());
         List<String> targets = AdrService.consoleTargets(AdrStatus.valueOf(adr.status())).stream().map(Enum::name)
                 .toList();
-        model.put("statusChoices", new ItemStatusService.Choices(HistoryEntity.ADR.token(), adr.id(), adr.status(),
+        model.put("statusChoices", ItemStatusService.Choices.of(HistoryEntity.ADR.token(), adr.id(), adr.status(),
                 adr.version(), targets, null));
         DetailScreens.putStatusForm(model, refused);
         return PageModel.of(model);

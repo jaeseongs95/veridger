@@ -2,6 +2,7 @@
 
 package org.veridger.admin;
 
+import org.springframework.security.web.DefaultRedirectStrategy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -206,7 +207,8 @@ class ClientFingerprintTest {
                 .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
 
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
-        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn, repo);
+        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn, repo,
+                new DefaultRedirectStrategy());
         AtomicInteger chainCalls = new AtomicInteger();
         FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },

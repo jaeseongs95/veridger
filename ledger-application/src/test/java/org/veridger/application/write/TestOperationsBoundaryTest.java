@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import org.veridger.application.tests.RecordItems;
+import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -108,7 +110,7 @@ class TestOperationsBoundaryTest {
     private static final String SHA = Sha256.ofText("payload").hex();
 
     private static WriteContext ctx() {
-        return new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), Reason.of("valid boundary test reason"),
+        return WriteContext.of(GateSession.of(AUTHOR, Channel.AUTHOR), Reason.of("valid boundary test reason"),
                 OperationKey.parse(UUID.randomUUID().toString()));
     }
 
@@ -183,9 +185,9 @@ class TestOperationsBoundaryTest {
         assertThat(TestRuns.source(AUTHOR)).isEqualTo(TestRunSource.LOCAL);
 
         // prepare() entries validation: empty, null item (the fields of a result: TestResultRowsTest).
-        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")),
+        assertValidation(() -> op.prepare(TestResultsCommand.of("op", "P1", "M1", null, null, null, List.of(), "r")),
                 "results", ValidationReason.REQUIRED);
-        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
+        assertValidation(() -> op.prepare(TestResultsCommand.of("op", "P1", "M1", null, null, null,
                 Collections.singletonList(null), "r")),
                 "results[0]", ValidationReason.REQUIRED);
 
@@ -194,7 +196,7 @@ class TestOperationsBoundaryTest {
         when(milestones.activeMilestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0L, 0L));
         when(runs.runByKey("P1", "rk-1")).thenReturn(Optional.empty());
-        var prepByCaseId = op.prepare(new TestResultsCommand("op", "P1", "M1", null, "rk-1", null,
+        var prepByCaseId = op.prepare(TestResultsCommand.of("op", "P1", "M1", null, "rk-1", null,
                 List.of(pass("ACME-TC-UNIT-0001"), pass("ACME-TC-UNIT-0002")), "r"));
 
         // Empty milestone -> TEST_MILESTONE_EMPTY.
@@ -242,7 +244,7 @@ class TestOperationsBoundaryTest {
         TestRunRepository.Run pubSame = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
                 "rk-up", upDigest, null, TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 2L, 1, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, NOW, 1L);
-        TestIngestRepository.Ingest purgedFile = new TestIngestRepository.Ingest("ing-p", "P1", "M1", "ACME-TR-0002",
+        TestIngestRepository.Ingest purgedFile = TestIngestRepository.Ingest.of("ing-p", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.PURGED, null, null, AUTHOR.value(), NOW, NOW);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(pubSame));
         when(ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
@@ -270,7 +272,7 @@ class TestOperationsBoundaryTest {
 
         // publishIngest errors: OPEN+STAGED, SEALED+FAILED, SEALED missing shards.
         var prepPub = op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-pub", "r"));
-        TestIngestRepository.Ingest stagedPub = new TestIngestRepository.Ingest("ing-pub", "P1", "M1", "ACME-TR-0002",
+        TestIngestRepository.Ingest stagedPub = TestIngestRepository.Ingest.of("ing-pub", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.STAGED, null, null, AUTHOR.value(), NOW, NOW);
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(openSame));
@@ -280,7 +282,7 @@ class TestOperationsBoundaryTest {
         TestRunRepository.Run sealedRun = new TestRunRepository.Run("ACME-TR-0002", "P1", "M1", 2,
                 "rk-up", upDigest, null, TestRunSource.LOCAL, null, null, null, 2, TestRunState.SEALED, null, 0, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, null, 0L);
-        TestIngestRepository.Ingest failedIng = new TestIngestRepository.Ingest("ing-pub", "P1", "M1", "ACME-TR-0002",
+        TestIngestRepository.Ingest failedIng = TestIngestRepository.Ingest.of("ing-pub", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.FAILED, 1L, "BAD", AUTHOR.value(), NOW, NOW);
         when(runs.run("ACME-TR-0002")).thenReturn(Optional.of(sealedRun));
         when(ingests.find("ing-pub")).thenReturn(Optional.of(failedIng));
@@ -312,7 +314,8 @@ class TestOperationsBoundaryTest {
             WriteTools tools = new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class), CLOCK);
             NewLinks newLinks = new NewLinks(tools, catalog, new TestTags(mock(TestTagRepository.class)), scopes);
             LinkSubjects subjects = new LinkSubjects(tools, mock(IssueCaseRepository.class), mock(AdrRepository.class),
-                    mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(PurposeRepository.class));
+                    mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(PurposeRepository.class),
+                        new RecordItems(new LedgerApplicationConfiguration().recordItemParser()));
             CaseMilestones caseMilestones = new CaseMilestones(catalog, mock(TestRunRepository.class),
                     mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
             operation = new TestLinkOperation(tools, milestones, scopes, subjects, newLinks,

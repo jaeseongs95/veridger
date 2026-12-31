@@ -100,7 +100,7 @@ class FileTools {
             files.add(path(file.asString("")));
         }
         if (files.isEmpty()) {
-            throw new CallRefusedException("VALIDATION_FAILED", "files: give the absolute path of at least one file.");
+            throw new CallRefusedException("VALIDATION_FAILED", "files: give the absolute path of at least one file.", null);
         }
         ObjectNode bundle = mapper.createObjectNode();
         for (String given : List.of("operationKey", "purpose")) {
@@ -160,7 +160,7 @@ class FileTools {
             }
             if (!targets.add(target)) {
                 throw new CallRefusedException(FILE_INVALID, "The attachment has more than one file with the name " + name
-                        + ", and one folder cannot take them. Use artifact_read and ledger-cli attachments-download for each.");
+                        + ", and one folder cannot take them. Use artifact_read and ledger-cli attachments-download for each.", null);
             }
             long size = file.path("size").asLong(-1);
             String sha256 = file.path("sha256").asString("");
@@ -177,7 +177,7 @@ class FileTools {
         PreparedFile found = transfers.prepare(List.of(target)).getFirst();
         if (found.size() != size || !Objects.equals(sha256, found.sha256())) {
             throw new CallRefusedException(FILE_INVALID, "Another file is already at " + target
-                    + ", and it is not replaced. Nothing was written. Give another folder.");
+                    + ", and it is not replaced. Nothing was written. Give another folder.", null);
         }
         return true;
     }
@@ -191,12 +191,12 @@ class FileTools {
             throw invalid(given, refused.getReason(), refused);
         }
         if (!path.isAbsolute()) {
-            throw new CallRefusedException(FILE_INVALID, "The path " + given + " cannot be used: it has to be absolute.");
+            throw new CallRefusedException(FILE_INVALID, "The path " + given + " cannot be used: it has to be absolute.", null);
         }
         try {
             if (privateFolders.hold(path, connections.folder().directory())) {
                 throw new CallRefusedException(FILE_INVALID, "The path " + given
-                        + " cannot be used: it is in a folder where the client hook keeps its keys and tokens.");
+                        + " cannot be used: it is in a folder where the client hook keeps its keys and tokens.", null);
             }
         } catch (IOException unreadable) {
             throw invalid(given, "the folders above it cannot be read", unreadable);

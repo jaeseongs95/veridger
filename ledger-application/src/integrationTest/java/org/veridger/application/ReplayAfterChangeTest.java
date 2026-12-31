@@ -102,7 +102,7 @@ class ReplayAfterChangeTest {
     void replayOfABatchAfterTheTaskWasVerified(Scenario s) {
         SaveResult task = s.newTask("t");
         String batchKey = Scenario.uuid();
-        List<BatchOpInput> ops = List.of(new BatchOpInput.Transition("task", task.id(), 1L, "ACTIVE", Scenario.REASON,
+        List<BatchOpInput> ops = List.of(BatchOpInput.Transition.of("task", task.id(), 1L, "ACTIVE", Scenario.REASON,
                 null, null, null, null));
         BatchResult answered = s.bean(BatchService.class).batch(Scenario.AUTHOR, batchKey, ops);
         completedAndVerified(s, task.id());

@@ -394,7 +394,7 @@ class MilestoneWorkspaceTest {
         }
         milestones.changeItemLink(project.project(), milestone.id(), kind, shorter, true);
         milestones.changeItemLink(external.project(), externalMilestone.id(), kind, longer, true);
-        var result = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        var result = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), kind.token(), longer, "code_change", "evidence-ref", Seeds.REASON,
                 "repo/evidence", "Release evidence", null, null, null, false, seeds.archivedAttachment()));
         var historyIds = List.of(result.historyId());
@@ -547,7 +547,7 @@ class MilestoneWorkspaceTest {
     void awm09_widestBulkSelectionFitsTheRequestLimit() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         String project = ("awm-" + suffix + "-" + suffix).substring(0, 64);
-        projects.add(new ProjectCommand(project, "AWM" + suffix.substring(0, 8).toUpperCase(Locale.ROOT),
+        projects.add(ProjectCommand.of(project, "AWM" + suffix.substring(0, 8).toUpperCase(Locale.ROOT),
                 "Widest identifiers"), TestOwners.OWNER);
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < 50; i++) {
@@ -778,7 +778,7 @@ class MilestoneWorkspaceTest {
 
     private String run(Seeds.Seeded project, String milestone) {
         String testCase = seeds.testCase(project, "UNIT", "Case of " + milestone, milestone);
-        return testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+        return testSync.results(Seeds.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(), project.project(), null,
                 milestone, "run-" + milestone, "linux", List.of(new ResultInput(testCase, "PASS", false, 1, 12L, null, null)),
                 Seeds.REASON)).runId();
     }

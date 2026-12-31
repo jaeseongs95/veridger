@@ -72,26 +72,26 @@ class ReadGateIsolationRegressionTest {
         LinkService links = s.bean(LinkService.class);
 
         String issueA1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to B")),
+                SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to B")),
                         Scenario.REASON)).id();
         String issueA2 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A linked to B task")),
+                SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A linked to B task")),
                         Scenario.REASON)).id();
         String issueA3 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A same-proj target")),
+                SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A same-proj target")),
                         Scenario.REASON)).id();
         String issueA4 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to A")),
+                SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projA, "A merged to A")),
                         Scenario.REASON)).id();
         String taskA1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projA, "A local task")),
+                SaveCommand.of(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projA, "A local task")),
                         Scenario.REASON)).id();
 
         String issueB1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projB, "B secret target")),
+                SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(Scenario.issueFieldsIn(projB, "B secret target")),
                         Scenario.REASON)).id();
         String taskB1 = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projB, "B secret task")),
+                SaveCommand.of(Scenario.uuid(), "task", null, 0L, Fields.of(Scenario.taskFieldsIn(projB, "B secret task")),
                         Scenario.REASON)).id();
 
         // Cross-project merge (A1 -> B1), same-project merge (A4 -> A3), cross-project link (A2 <-> B-T1), local link (A3 <-> A-T1)
@@ -129,7 +129,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(getWithDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
 
         Page<IssueItem> listedA = catalogReads.issues(readerA,
-                new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));
+                IssuesQuery.of(projA, null, null, null, null, null, null, null, null, null, 50, null));
         Map<String, @Nullable String> mergedByIdA = new LinkedHashMap<>();
         listedA.items().forEach(item -> mergedByIdA.put(item.id(), item.mergedInto()));
         assertThat(mergedByIdA.get(issueA1)).isNull();
@@ -137,10 +137,10 @@ class ReadGateIsolationRegressionTest {
 
         // 2. readerA filtering issues(project=A, taskId=B-T-1) returns an empty page identical to a nonexistent task
         Page<IssueItem> crossTaskPage = catalogReads.issues(readerA,
-                new IssuesQuery(projA, null, null, null, null, null, null, null, taskB1, null, 50, null));
+                IssuesQuery.of(projA, null, null, null, null, null, null, null, taskB1, null, 50, null));
         String nonexistentTaskB = taskB1.substring(0, taskB1.lastIndexOf('-') + 1) + "9999";
         Page<IssueItem> missingTaskPage = catalogReads.issues(readerA,
-                new IssuesQuery(projA, null, null, null, null, null, null, null, nonexistentTaskB, null, 50, null));
+                IssuesQuery.of(projA, null, null, null, null, null, null, null, nonexistentTaskB, null, 50, null));
         assertThat(crossTaskPage.items()).isEmpty();
         assertThat(crossTaskPage.truncated()).isFalse();
         assertThat(crossTaskPage.nextCursor()).isNull();
@@ -148,18 +148,18 @@ class ReadGateIsolationRegressionTest {
 
         // Same-project taskId filter still works for readerA
         Page<IssueItem> localTaskPage = catalogReads.issues(readerA,
-                new IssuesQuery(projA, null, null, null, null, null, null, null, taskA1, null, 50, null));
+                IssuesQuery.of(projA, null, null, null, null, null, null, null, taskA1, null, 50, null));
         assertThat(localTaskPage.items()).extracting(IssueItem::id).containsExactly(issueA3);
 
         // 3. readerAB (projA + projB) sees cross-project mergedInto and can filter by taskB1
         assertThat(detailReads.get(readerAB, List.of(issueA1), false).read().result().items().getFirst().mergedInto())
                 .isEqualTo(issueB1);
         Page<IssueItem> listedAB = catalogReads.issues(readerAB,
-                new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));
+                IssuesQuery.of(projA, null, null, null, null, null, null, null, null, null, 50, null));
         assertThat(listedAB.items()).filteredOn(i -> issueA1.equals(i.id()))
                 .singleElement().extracting(IssueItem::mergedInto).isEqualTo(issueB1);
         Page<IssueItem> crossTaskPageAB = catalogReads.issues(readerAB,
-                new IssuesQuery(projA, null, null, null, null, null, null, null, taskB1, null, 50, null));
+                IssuesQuery.of(projA, null, null, null, null, null, null, null, taskB1, null, 50, null));
         assertThat(crossTaskPageAB.items()).extracting(IssueItem::id).containsExactly(issueA2);
     }
 
@@ -207,11 +207,11 @@ class ReadGateIsolationRegressionTest {
         }
 
         // McpCatalogReadService enforces ReadGate on every project-scoped and any-read endpoint; which callers it refuses is checked above
-        Expect.fails(() -> catalogReads.issues(ungranted, new IssuesQuery(projA, null, null, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.issues(ungranted, IssuesQuery.of(projA, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> catalogReads.specs(ungranted, new SpecsQuery(projA, null, null, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.specs(ungranted, SpecsQuery.of(projA, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> catalogReads.tasks(ungranted, new TasksQuery(projA, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.tasks(ungranted, TasksQuery.of(projA, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.tests(ungranted, new TestReadService.Query(projA, null, null, "catalog",
                 null, null, null, null, null, null, null, null, null, 10, null, null)), TrustCode.SESSION_NOT_GRANTED);
@@ -222,22 +222,22 @@ class ReadGateIsolationRegressionTest {
                 TrustCode.SESSION_NOT_GRANTED);
 
         // Wrong-project isolation on McpCatalogReadService, McpDetailReadService, and McpQueryReadService
-        Expect.fails(() -> catalogReads.issues(readerA, new IssuesQuery(projB, null, null, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.issues(readerA, IssuesQuery.of(projB, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> catalogReads.issues(readerA, new IssuesQuery(ghostProject, null, null, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.issues(readerA, IssuesQuery.of(ghostProject, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> detailReads.adrs(readerA, new AdrReadService.ListQuery(projB, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> detailReads.get(ungranted, List.of(s.issueId(1)), false), TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> queryReads.search(readerA, new SearchService.SearchQuery(projB, null, List.of("test"),
+        Expect.fails(() -> queryReads.search(readerA, SearchService.SearchQuery.of(projB, null, List.of("test"),
                 null, null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> queryReads.attention(readerA, new AttentionService.AttentionQuery(projB, null, 10, null), false),
+        Expect.fails(() -> queryReads.attention(readerA, AttentionService.AttentionQuery.of(projB, null, 10, null), false),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> queryReads.stats(readerA, new StatsService.StatsQuery(projB, null)),
+        Expect.fails(() -> queryReads.stats(readerA, StatsService.StatsQuery.of(projB, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> queryReads.history(readerA, new HistoryService.HistoryQuery(null, null, null, null, null,
                 projB, null, null, null, null, null, 10, null, null, null)), TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> queryReads.verifications(readerA, new VerificationReadService.Query(projB, null, null, null,
+        Expect.fails(() -> queryReads.verifications(readerA, VerificationReadService.Query.of(projB, null, null, null,
                 null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
     }
 }

@@ -69,7 +69,7 @@ class TestScopeMoveTest {
 
     /** A task that is an item of each of the milestones. */
     private static String task(Scenario s, String... milestones) {
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("work that moves")), Scenario.REASON, milestones[0])).id();
         for (int i = 1; i < milestones.length; i++) {
             item(s, task, milestones[i], true);

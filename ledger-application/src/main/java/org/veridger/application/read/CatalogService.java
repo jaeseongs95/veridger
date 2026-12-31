@@ -52,8 +52,8 @@ public class CatalogService {
 
     public record ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor, @Nullable String project,
             @Nullable String displayName) {
-        public ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor) {
-            this(maxRows, cursor, null, null);
+        public static ProjectsQuery of(@Nullable Number maxRows, @Nullable String cursor) {
+            return new ProjectsQuery(maxRows, cursor, null, null);
         }
     }
 
@@ -93,32 +93,32 @@ public class CatalogService {
             this.defaultProject = defaultProject;
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate, long rulesRev, @Nullable String rulesSha256, String rulesEnforce) {
-            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, rulesRev, rulesSha256, rulesEnforce, false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired, @Nullable Map<String, List<String>> attributes, boolean testsEnabled,
                 boolean testGate) {
-            this(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, attributes, testsEnabled,
                     testGate, 0L, null, "NONE", false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version,
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version,
                 boolean verificationRequired) {
-            this(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
+            return new ProjectView(id, code, title, displayName, active, version, verificationRequired, Map.of(), false, false, 0L, null,
                     "NONE", false);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, boolean active, long version) {
-            this(id, code, title, displayName, active, version, true);
+        public static ProjectView of(String id, String code, String title, String displayName, boolean active, long version) {
+            return ProjectView.of(id, code, title, displayName, active, version, true);
         }
 
-        public ProjectView(String id, String code, String title, String displayName, long version) {
-            this(id, code, title, displayName, true, version);
+        public static ProjectView of(String id, String code, String title, String displayName, long version) {
+            return ProjectView.of(id, code, title, displayName, true, version);
         }
     }
 
@@ -160,9 +160,9 @@ public class CatalogService {
             this.attributes = attributes == null ? Map.of() : attributes;
         }
 
-        public CodeView(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
+        public static CodeView of(String group, String code, String nameKo, String nameEn, @Nullable String descriptionKo,
                 @Nullable String descriptionEn, int sortOrder, CodeState state, CodeDirection direction) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
+            return new CodeView(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, Map.of());
         }
     }
 
@@ -337,6 +337,6 @@ public class CatalogService {
         List<R> items = ordered.subList(start, end).stream().map(view).toList();
         boolean more = end < ordered.size();
         String next = more ? cursors.encode(kind, criteria, null, key.apply(ordered.get(end - 1))) : null;
-        return new Page<>(items, more, next);
+        return Page.of(items, more, next);
     }
 }

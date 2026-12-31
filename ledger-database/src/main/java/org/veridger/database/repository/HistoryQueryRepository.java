@@ -75,11 +75,11 @@ public class HistoryQueryRepository {
         public static final Filter NONE = new Filter(List.of(), null, null, List.of(), null, null, List.of(), List.of(), null,
                 null, null);
 
-        public Filter(List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
+        public static Filter of(List<Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
                 List<HistoryEntity> entities, @Nullable String entityId, @Nullable ProjectId project,
                 List<HistoryOp> ops, List<String> authors, @Nullable Instant atFrom,
                 @Nullable Instant atTo) {
-            this(ids, idFrom, idTo, entities, entityId, project, ops, authors, atFrom, atTo, null);
+            return new Filter(ids, idFrom, idTo, entities, entityId, project, ops, authors, atFrom, atTo, null);
         }
 
         /** Whether the criteria ask for the test cases alone, whose ids of before and after the change are then one record. */

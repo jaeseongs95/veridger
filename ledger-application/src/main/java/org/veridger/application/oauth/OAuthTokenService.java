@@ -72,9 +72,9 @@ public class OAuthTokenService {
     public record TokenPolicy(String issuer, String expectedResourceUri, Duration accessTokenTtl,
             Duration refreshTokenTtl, Duration retiredKeyLifetime) {
 
-        public TokenPolicy(String issuer, String expectedResourceUri, Duration accessTokenTtl,
+        public static TokenPolicy of(String issuer, String expectedResourceUri, Duration accessTokenTtl,
                 Duration refreshTokenTtl) {
-            this(issuer, expectedResourceUri, accessTokenTtl, refreshTokenTtl, accessTokenTtl);
+            return new TokenPolicy(issuer, expectedResourceUri, accessTokenTtl, refreshTokenTtl, accessTokenTtl);
         }
     }
 

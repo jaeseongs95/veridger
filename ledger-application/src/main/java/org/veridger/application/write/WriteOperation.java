@@ -184,7 +184,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
 
     /** For authenticated owner-console calls made within the corresponding service boundary. */
     final R runAsOwner(C command) {
-        return execute(new GateSession(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
+        return execute(GateSession.of(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
     }
 
     /**
@@ -235,7 +235,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                 }
                 case ReceiptService.Reservation.Reserved<R> _ -> {
                     R result = prepared.execute().apply(
-                            new WriteContext(session, reason, operationKey, batch, enforceRulesAck()));
+                            WriteContext.of(session, reason, operationKey, batch, enforceRulesAck()));
                     if (batch == null) {
                         tools.receipts().finish(operationKey, session.author(), result);
                     } else {

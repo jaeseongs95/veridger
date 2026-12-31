@@ -25,7 +25,6 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.DefaultRedirectStrategy;
-import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
@@ -126,6 +125,12 @@ public class AdminSecurityConfiguration {
         return new SessionFormTokens(new HttpSessionCsrfTokenRepository());
     }
 
+    /** The redirects of the sign-in chain, one bean for the handlers and filters that answer with one. */
+    @Bean
+    DefaultRedirectStrategy redirectStrategy() {
+        return new DefaultRedirectStrategy();
+    }
+
     @Bean
     SecurityFilterChain adminSecurity(HttpSecurity http, AdminMode mode, LedgerAdminProperties properties,
             AdminTokenProvider tokens, SecurityFailures failures, ObjectProvider<ClientRegistrationRepository> clients,
@@ -135,7 +140,7 @@ public class AdminSecurityConfiguration {
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
             CorrelatedAuthorizationRequestRepository oauth2AuthRequests, SessionFormTokens formTokens,
-            RequestCache pagesAskedFor) {
+            RequestCache pagesAskedFor, DefaultRedirectStrategy redirects) {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -210,7 +215,7 @@ public class AdminSecurityConfiguration {
             // after the filter that writes the security headers, because this one ends some answers itself
             http.addFilterAfter(sessionFilter, HeaderWriterFilter.class);
             passkeys(http, failures, parties.getObject(), guards.getObject(), gates.getObject(), codes.getObject(),
-                    sessionContextRepository);
+                    sessionContextRepository, redirects);
         }
         if (console && properties.effectiveSignIn() == SignInMethod.TOKEN) {
             // the admin token as the password of the application's own page (the personal edition): the budget of checks
@@ -297,8 +302,7 @@ public class AdminSecurityConfiguration {
      */
     private static void passkeys(HttpSecurity http, SecurityFailures failures, PasskeyRelyingParty party,
             PasskeyLoginGuard guard, PasskeyEndpointGate gate, EnrollmentTokenService codes,
-            AdminSessionContextRepository sessionContextRepository) {
-        RedirectStrategy redirects = new DefaultRedirectStrategy();
+            AdminSessionContextRepository sessionContextRepository, DefaultRedirectStrategy redirects) {
         // the gate stands in front of the guard: a refused sign-in is not a check that counts against the budget
         http.addFilterBefore(guard, LogoutFilter.class).addFilterBefore(gate, PasskeyLoginGuard.class)
                 .webAuthn(web -> web.rpName(party.rpName()).rpId(party.rpId()).allowedOrigins(party.origins())

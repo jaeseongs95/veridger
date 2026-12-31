@@ -57,7 +57,7 @@ class ReadEdgeCasesTest {
     private static final String GROUP = "ISSUE_CATEGORY";
 
     private static CodeCommand code(String code, int order, @Nullable String state) {
-        return new CodeCommand(GROUP, code, "이름 " + code, "Name " + code, null, null, order, state);
+        return CodeCommand.of(GROUP, code, "이름 " + code, "Name " + code, null, null, order, state);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8565")
@@ -191,10 +191,10 @@ class ReadEdgeCasesTest {
         String actor = s.actorWith("milestone_create", "spec_update");
         s.grant(actor, other, "milestone_create", "spec_update");
         var batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "1.0.0",
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(), "1.0.0",
                 Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(null, List.of(plainId), null), null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(other, "1.0.0", Scenario.REASON,
                 true, null, new BatchOpInput.MilestoneItems(null, List.of(prefixedId), null),
                 null)));
         DeliverableKeys keys = DeliverableKeys.recorded(s, plainId, prefixedId, ref);
@@ -266,9 +266,9 @@ class ReadEdgeCasesTest {
         String actor = s.actorWith("milestone_create", target + "_update");
         s.grant(actor, other, "milestone_create", target + "_update");
         var batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "1.0.0",
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(), "1.0.0",
                 Scenario.REASON, true, null, milestoneItems(target, plainId), null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, "1.0.0", Scenario.REASON,
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(other, "1.0.0", Scenario.REASON,
                 true, null, milestoneItems(target, longId), null)));
         deliver(s, target, plainId, "code_change", "abc@def");
         String key = HistoryKey.deliverableEntityId(target, plainId, "code_change", "abc@def");
@@ -291,7 +291,7 @@ class ReadEdgeCasesTest {
     /** One item of each linkable kind in a milestone of {@code project}. */
     private static void inMilestone(Scenario s, String actor, String project, String milestone, String issue, String spec,
             String task) {
-        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(project,
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(project,
                 milestone, Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), List.of(task)),
                 null)));
@@ -315,7 +315,7 @@ class ReadEdgeCasesTest {
         LinkService links = s.bean(LinkService.class);
         List<Long> rowsA = List.of(
                 s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                        new RecordCaseCommand(Scenario.uuid(), issueA, "seen", Scenario.REASON, null, null, null))
+                        RecordCaseCommand.of(Scenario.uuid(), issueA, "seen", Scenario.REASON, null, null, null))
                         .historyId(),
                 links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueA, taskA,
                         Scenario.REASON, null)).historyId(),
@@ -351,10 +351,10 @@ class ReadEdgeCasesTest {
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", spec, Scenario.ref('w'))));
         BatchService batch = s.bean(BatchService.class);
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "4.0.0",
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(), "4.0.0",
                 Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), null), null)));
-        batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "5.0.0",
+        batch.batch(actor, Scenario.uuid(), List.of(BatchOpInput.Milestone.of(s.projectId(), "5.0.0",
                 Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,

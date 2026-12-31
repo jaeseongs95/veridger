@@ -122,18 +122,18 @@ class LinkTest {
     void ldir07_newDirectedKind(Scenario s) {
         String kind = "DIR_" + s.code();
         CommonCodeService codes = s.bean(CommonCodeService.class);
-        codes.set(new CodeCommand("RELATION_KIND", kind, "방향", "Directed", null, null, 61, null, "GIVEN"),
+        codes.set(CodeCommand.of("RELATION_KIND", kind, "방향", "Directed", null, null, 61, null, "GIVEN"),
                 TestOwners.OWNER);
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
         assertThat(link(s, kind, i2.id(), i1.id(), null).id()).isEqualTo(i2.id() + "|" + i1.id() + "|" + kind);
-        codes.set(new CodeCommand("RELATION_KIND", kind, "방향", "Directed", null, null, 61, "INACTIVE"),
+        codes.set(CodeCommand.of("RELATION_KIND", kind, "방향", "Directed", null, null, 61, "INACTIVE"),
                 TestOwners.OWNER);
         Expect.fails(() -> link(s, kind, i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
         Expect.fails(() -> link(s, kind, i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
         assertThat(link(s, kind, i2.id(), i1.id(), true).removed()).isTrue();
         String plain = "PLN_" + s.code();
-        codes.set(new CodeCommand("RELATION_KIND", plain, "일반", "Plain", null, null, 62, null), TestOwners.OWNER);
+        codes.set(CodeCommand.of("RELATION_KIND", plain, "일반", "Plain", null, null, 62, null), TestOwners.OWNER);
         assertThat(link(s, plain, i2.id(), i1.id(), null).id()).isEqualTo(i1.id() + "|" + i2.id() + "|" + plain);
     }
 
@@ -143,23 +143,23 @@ class LinkTest {
     void ldir09_directionInUse(Scenario s) {
         String kind = "USE_" + s.code();
         CommonCodeService codes = s.bean(CommonCodeService.class);
-        codes.set(new CodeCommand("RELATION_KIND", kind, "사용", "Use", null, null, 63, null, "GIVEN"), TestOwners.OWNER);
-        codes.set(new CodeCommand("RELATION_KIND", kind, "사용", "Use", null, null, 63, null, "CANONICAL"),
+        codes.set(CodeCommand.of("RELATION_KIND", kind, "사용", "Use", null, null, 63, null, "GIVEN"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("RELATION_KIND", kind, "사용", "Use", null, null, 63, null, "CANONICAL"),
                 TestOwners.OWNER);
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
         link(s, kind, i2.id(), i1.id(), null);
-        LedgerException refused = Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용", "Use",
+        LedgerException refused = Expect.failure(() -> codes.set(CodeCommand.of("RELATION_KIND", kind, "사용", "Use",
                 null, null, 63, null, "GIVEN"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.DIRECTION_IN_USE);
         assertThat(Expect.firstIssue(refused).reasonArgs()).containsExactly("1");
-        codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null, "CANONICAL"),
+        codes.set(CodeCommand.of("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null, "CANONICAL"),
                 TestOwners.OWNER);
-        codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, "INACTIVE"),
+        codes.set(CodeCommand.of("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, "INACTIVE"),
                 TestOwners.OWNER);
-        Expect.refused(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
+        Expect.refused(() -> codes.set(CodeCommand.of("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
                 "SIDEWAYS"), TestOwners.OWNER), "direction", ValidationReason.UNKNOWN_VALUE, "SIDEWAYS");
-        Expect.refused(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
+        Expect.refused(() -> codes.set(CodeCommand.of("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
                 null, "GIVEN"), TestOwners.OWNER), "direction", ValidationReason.EXISTS_ONLY_FOR, "RELATION_KIND");
     }
 

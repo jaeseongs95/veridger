@@ -28,8 +28,8 @@ class AdminServiceDependenciesTest {
     void projectScreensUseTheWorkRuleReader() {
         ChoiceLists choices = mock(ChoiceLists.class);
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
-        when(choices.projects()).thenReturn(List.of(new ProjectView("p1", "P1", "One", "One", true, 1L),
-                new ProjectView("p2", "P2", "Two", "Two", true, 1L)));
+        when(choices.projects()).thenReturn(List.of(ProjectView.of("p1", "P1", "One", "One", true, 1L),
+                ProjectView.of("p2", "P2", "Two", "Two", true, 1L)));
         when(workRules.unackedAuthorCounts()).thenReturn(Map.of("p1", 2));
         ProjectScreens screens = new ProjectScreens(choices, mock(ProjectService.class), mock(ProjectAttributeService.class),
                 mock(CommonCodeService.class), JsonMapper.builder().build(), workRules);

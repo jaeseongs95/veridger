@@ -59,7 +59,7 @@ class AttachmentAccessMatrixTest {
     private static Linked deliverable(Scenario s, String entity, String id) {
         String attachment = upload(s, Scenario.AUTHOR);
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", Scenario.ref('a'), Scenario.REASON,
+                RecordDeliverableCommand.of(Scenario.uuid(), entity, id, "code_change", Scenario.ref('a'), Scenario.REASON,
                         "repo/e2e", "Deliverable summary", null, null, null, null, attachment));
         return new Linked(Scenario.AUTHOR, attachment);
     }

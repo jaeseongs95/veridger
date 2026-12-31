@@ -208,7 +208,7 @@ class ConsoleFormOperationKeyTest {
         return s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("task", task)),
                         "Ran the checks of the change.",
-                        List.of(new ItemInput("the change", "ran it", "it works", "it works", "PASS")), "PASS",
+                        List.of(ItemInput.of("the change", "ran it", "it works", "it works", "PASS")), "PASS",
                         Scenario.REASON, null, "local workstation", null))
                 .id();
     }

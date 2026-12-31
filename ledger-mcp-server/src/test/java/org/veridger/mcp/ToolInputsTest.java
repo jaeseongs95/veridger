@@ -68,7 +68,7 @@ class ToolInputsTest {
                 new BatchOpInput.Save("ISSUE", fields.toInput(), "default", "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOpInput.Link("issue_task", "a", "b", "own reason", true),
                 new BatchOpInput.Correct(9L, "default", "att"),
-                new BatchOpInput.Save("TASK", null, "default", null, null, null),
+                BatchOpInput.Save.of("TASK", null, "default", null, null, null),
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", null, "Purpose", null, null, null, null, null,
                         null, "P1", List.of("fast"), null, List.of("ms-1"), null, "default"));
         assertThat(Objects.requireNonNull(((BatchOpInput.Save) Objects.requireNonNull(inputs.getFirst())).fields())

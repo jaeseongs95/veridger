@@ -509,7 +509,7 @@ class DatabaseAuditRegressionTest {
         assertThat(all).hasSize(25);
 
         for (Set<String> given : combinations(conditions.keySet())) {
-            IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(
+            IssueQueryRepository.Filter filter = IssueQueryRepository.Filter.of(
                     FilterValues.one(given.contains("status") ? IssueStatus.OPEN : null),
                             FilterValues.one(given.contains("severity") ? CodeValue.of("P1") : null),
                     FilterValues.one(given.contains("category") ? CodeValue.of("PROCESS") : null),
@@ -562,7 +562,7 @@ class DatabaseAuditRegressionTest {
         assertThat(all).hasSize(24);
 
         for (Set<String> given : combinations(conditions.keySet())) {
-            TaskQueryRepository.Filter filter = new TaskQueryRepository.Filter(
+            TaskQueryRepository.Filter filter = TaskQueryRepository.Filter.of(
                     FilterValues.one(given.contains("state") ? TaskState.COMPLETED : null),
                     FilterValues.one(given.contains("owner") ? owner : null),
                             FilterValues.one(given.contains("attention") ? AttentionKind.DONE_NOT_VERIFIED : null));
@@ -618,13 +618,13 @@ class DatabaseAuditRegressionTest {
     /** The ids of the list of issues, tasks or specifications filtered by the kind. */
     private List<String> filteredList(Project of, AttentionKind kind, @Nullable String milestone) {
         return switch (kind.entity()) {
-            case ISSUE -> issueIds(of, new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(),
+            case ISSUE -> issueIds(of, IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null, List.of(),
                     List.of(kind)), DateQuery.NONE,
                     milestone);
-            case TASK -> taskIds(of, new TaskQueryRepository.Filter(List.of(), List.of(), List.of(kind)), DateQuery.NONE,
+            case TASK -> taskIds(of, TaskQueryRepository.Filter.of(List.of(), List.of(), List.of(kind)), DateQuery.NONE,
                     milestone);
             default -> ctx.bean(SpecQueryRepository.class).page(of.id(),
-                    new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of(kind)), MaxRows.of(10),
+                    SpecQueryRepository.Filter.of(List.of(), null, List.of(), List.of(), List.of(kind)), MaxRows.of(10),
                             DateQuery.NONE, null, milestone)
                     .rows().stream().map(row -> row.id().value()).toList();
         };
@@ -664,13 +664,13 @@ class DatabaseAuditRegressionTest {
     private long filteredCount(Project of, AttentionKind kind, @Nullable String milestone) {
         return switch (kind.entity()) {
             case ISSUE -> ctx.bean(IssueQueryRepository.class).count(of.id(),
-                    new IssueQueryRepository.Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(kind)),
+                    IssueQueryRepository.Filter.of(List.of(), List.of(), List.of(), null, null, List.of(), List.of(kind)),
                             DateQuery.NONE, milestone);
-            case TASK -> ctx.bean(TaskQueryRepository.class).count(of.id(), new TaskQueryRepository.Filter(List.of(), List.of(),
+            case TASK -> ctx.bean(TaskQueryRepository.class).count(of.id(), TaskQueryRepository.Filter.of(List.of(), List.of(),
                     List.of(kind)),
                     DateQuery.NONE, milestone);
             default -> ctx.bean(SpecQueryRepository.class).count(of.id(),
-                    new SpecQueryRepository.Filter(List.of(), null, List.of(), List.of(), List.of(kind)), DateQuery.NONE,
+                    SpecQueryRepository.Filter.of(List.of(), null, List.of(), List.of(), List.of(kind)), DateQuery.NONE,
                             milestone);
         };
     }

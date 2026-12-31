@@ -161,7 +161,7 @@ class AttachmentPagesTest extends AttachmentFolders {
         byte[] report = {2, 4, 6};
         String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
                 new BundleFile("report.bin", "application/octet-stream", report)));
-        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "document", "inline-evidence", Seeds.REASON, null, "Inline bundle",
                 null, null, null, false, attachment)).deliverableId();
         Browser browser = Browser.signedIn(mvc);
@@ -188,7 +188,7 @@ class AttachmentPagesTest extends AttachmentFolders {
     void dlm16_configuredAttachmentWithoutFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence whose file is gone");
         String attachment = seeds.archivedAttachment();
-        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "document", "gone-evidence", Seeds.REASON, null, "Gone", null, null, null, false,
                 attachment)).deliverableId();
         Browser browser = Browser.signedIn(mvc);
@@ -207,7 +207,7 @@ class AttachmentPagesTest extends AttachmentFolders {
         byte[] report = {1, 3, 5, 7};
         String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
                 new BundleFile("report.bin", "application/octet-stream", report)));
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "document", "details-evidence", Seeds.REASON, null, "Archived bundle",
                 null, null, null, false, attachment));
 

@@ -41,12 +41,12 @@ public class StatsService {
     public record StatsQuery(@Nullable String project, @Nullable String bucket, @Nullable String milestone,
             @Nullable String milestoneId) {
 
-        public StatsQuery(@Nullable String project, @Nullable String bucket, @Nullable String milestone) {
-            this(project, bucket, milestone, null);
+        public static StatsQuery of(@Nullable String project, @Nullable String bucket, @Nullable String milestone) {
+            return new StatsQuery(project, bucket, milestone, null);
         }
 
-        public StatsQuery(@Nullable String project, @Nullable String bucket) {
-            this(project, bucket, null);
+        public static StatsQuery of(@Nullable String project, @Nullable String bucket) {
+            return StatsQuery.of(project, bucket, null);
         }
 
         public StatsQuery {
@@ -83,19 +83,19 @@ public class StatsService {
             List<DayCount> createdPerDay, @Nullable ReadinessSummary readiness,
             @Nullable Map<String, Long> projectsByKind) {
 
-        public Stats(long issues, long specs, long tasks,
+        public static Stats of(long issues, long specs, long tasks,
                 Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
                 Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
                 List<DayCount> createdPerDay, @Nullable ReadinessSummary readiness) {
-            this(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
+            return new Stats(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
                     createdPerDay, readiness, null);
         }
 
-        public Stats(long issues, long specs, long tasks,
+        public static Stats of(long issues, long specs, long tasks,
                 Map<String, Long> issuesByStatus, Map<String, Long> issuesBySeverity,
                 Map<String, Long> specsByStatus, Map<String, Long> tasksByState,
                 List<DayCount> createdPerDay) {
-            this(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
+            return Stats.of(issues, specs, tasks, issuesByStatus, issuesBySeverity, specsByStatus, tasksByState,
                     createdPerDay, null);
         }
     }

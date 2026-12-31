@@ -53,7 +53,7 @@ class MilestoneVerdictTest {
         TestRuns.attribute(s, "coverage_gate", "N");
         TestRuns.attribute(s, "test_gate", "N");
         TestRuns.sync(s, milestone, test);
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("task of " + milestone)), Scenario.REASON, milestone)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(s.projectId(),
                 "task", task, "add", null, milestone, null, "CASE", TestRuns.caseId(s, test), null, null, Scenario.REASON)));
@@ -91,7 +91,7 @@ class MilestoneVerdictTest {
         });
 
         var readiness = Objects.requireNonNull(s.bean(StatsService.class)
-                .stats(new StatsService.StatsQuery(s.projectId(), null, "18.9.0")).readiness());
+                .stats(StatsService.StatsQuery.of(s.projectId(), null, "18.9.0")).readiness());
         assertThat(readiness.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
         assertThat(readiness.uncheckedRecords()).containsExactly(new MilestoneVerdicts.Unchecked(
                 org.veridger.domain.rule.HistoryEntity.TASK, task, RecordChecks.Standing.NOT_RUN));
@@ -140,7 +140,7 @@ class MilestoneVerdictTest {
         assertThat(catalog.milestonesByProject(project, true).get(s.projectId())).singleElement()
                 .extracting(CatalogService.MilestoneView::readinessState).isEqualTo(MilestoneReadinessState.BLOCKED);
         assertThat(Objects.requireNonNull(s.bean(StatsService.class)
-                .stats(new StatsService.StatsQuery(s.projectId(), null, "18.9.0")).readiness()).readinessState())
+                .stats(StatsService.StatsQuery.of(s.projectId(), null, "18.9.0")).readiness()).readinessState())
                 .isEqualTo(MilestoneReadinessState.BLOCKED);
         for (MilestoneStatus target : List.of(MilestoneStatus.CLOSED, MilestoneStatus.ARCHIVED)) {
             assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(id),
@@ -160,7 +160,7 @@ class MilestoneVerdictTest {
     void aPageReadsTheRecordsOfWhatItShows(Scenario s) {
         TestRuns.enable(s, "18.9.0");
         TestRuns.attribute(s, "coverage_gate", "Y");
-        s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("open work")), Scenario.REASON, "18.9.0"));
         String open = stored(s, "18.9.0").id();
         int workspace = workspaceStatements(s, open);

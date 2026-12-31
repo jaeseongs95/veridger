@@ -106,7 +106,7 @@ final class OAuthEndpoints implements AutoCloseable {
     static OAuthEndpointPolicy policy() {
         OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
         when(policy.issuer()).thenReturn("https://mcp.example.test");
-        when(policy.tokenPolicy()).thenReturn(new TokenPolicy("https://mcp.example.test",
+        when(policy.tokenPolicy()).thenReturn(TokenPolicy.of("https://mcp.example.test",
                 "https://mcp.example.test/mcp", Duration.ofMinutes(15), Duration.ofDays(30)));
         return policy;
     }

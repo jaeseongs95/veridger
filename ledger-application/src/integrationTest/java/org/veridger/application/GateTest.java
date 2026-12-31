@@ -100,7 +100,7 @@ class GateTest {
                 }),
                 Named.of("a batch operation", s -> {
                     SaveResult i = s.resolvedIssue("i");
-                    s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Transition(
+                    s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(BatchOpInput.Transition.of(
                             "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null,
                             null)));
                 }));
@@ -179,13 +179,13 @@ class GateTest {
                 new Op("record_deliverable", Scope.DELIVERABLE_ADD, s -> {
                     SaveResult i = s.newIssue("g");
                     return a -> s.bean(RecordDeliverableService.class).recordDeliverable(a, s.withEvidence(a,
-                            new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('b'),
+                            RecordDeliverableCommand.of(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('b'),
                                     Scenario.REASON, "repo/e2e", "Deliverable", null, null, null, null)));
                 }),
                 new Op("record_case", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
                     return a -> s.bean(RecordCaseService.class).recordCase(a,
-                            new RecordCaseCommand(Scenario.uuid(), i.id(), "seen", Scenario.REASON, null, null, null));
+                            RecordCaseCommand.of(Scenario.uuid(), i.id(), "seen", Scenario.REASON, null, null, null));
                 }),
                 new Op("link issue_task", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
@@ -214,23 +214,23 @@ class GateTest {
                 new Op("correct an issue row", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
                     return a -> s.bean(CorrectService.class).correct(a,
-                            new CorrectCommand(Scenario.uuid(), i.historyId(), Scenario.REASON));
+                            CorrectCommand.of(Scenario.uuid(), i.historyId(), Scenario.REASON));
                 }),
                 new Op("correct a spec row", Scope.SPEC_UPDATE, s -> {
                     SaveResult sp = s.newSpec("g");
                     return a -> s.bean(CorrectService.class).correct(a,
-                            new CorrectCommand(Scenario.uuid(), sp.historyId(), Scenario.REASON));
+                            CorrectCommand.of(Scenario.uuid(), sp.historyId(), Scenario.REASON));
                 }),
                 new Op("correct a deliverable row", Scope.DELIVERABLE_EDIT, s -> {
                     SaveResult i = s.newIssue("g");
                     long deliverableHistory = s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('c')).historyId();
                     return a -> s.bean(CorrectService.class).correct(a,
-                            new CorrectCommand(Scenario.uuid(), deliverableHistory, Scenario.REASON));
+                            CorrectCommand.of(Scenario.uuid(), deliverableHistory, Scenario.REASON));
                 }),
                 new Op("correct a task row", Scope.TASK_UPDATE, s -> {
                     SaveResult t = s.newTask("g");
                     return a -> s.bean(CorrectService.class).correct(a,
-                            new CorrectCommand(Scenario.uuid(), t.historyId(), Scenario.REASON));
+                            CorrectCommand.of(Scenario.uuid(), t.historyId(), Scenario.REASON));
                 }),
                 new Op("correct a verification row", Scope.VERIFY, s -> {
                     SaveResult i = s.verifiedIssue("g");
@@ -238,7 +238,7 @@ class GateTest {
                             .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState()))
                             .findFirst().orElseThrow().id());
                     return a -> s.bean(ReviewService.class).reviewCorrect(a,
-                            new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON));
+                            CorrectCommand.of(Scenario.uuid(), verification, Scenario.REASON));
                 }),
                 new Op("record a verification", Scope.VERIFICATION_REC, s -> {
                     SaveResult i = s.newIssue("g");
@@ -246,7 +246,7 @@ class GateTest {
                             new org.veridger.application.write.RecordVerificationCommand(Scenario.uuid(), s.projectId(),
                                     List.of(new org.veridger.application.write.RecordVerificationCommand.TargetInput("issue",
                                             i.id())), "Read it through.",
-                                    List.of(new org.veridger.application.write.RecordVerificationCommand.ItemInput("text",
+                                    List.of(org.veridger.application.write.RecordVerificationCommand.ItemInput.of("text",
                                             "read", "fine", "fine", "PASS")), "PASS", Scenario.REASON, null, null, null));
                 }));
     }
@@ -375,13 +375,13 @@ class GateTest {
         String issue = s.newIssue("deliverable permission test").id();
         String reference = Scenario.ref('a');
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
-        var create = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
+        var create = RecordDeliverableCommand.of(Scenario.uuid(), "issue", issue, "code_change", reference,
                 Scenario.REASON, "repo/e2e", "Deliverable for " + issue, null, null, null, null);
         Expect.fails(() -> service.recordDeliverable(editor, s.withEvidence(editor, create)), TrustCode.SESSION_NOT_GRANTED);
         var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
         assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
 
-        var update = s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
+        var update = s.justRead(RecordDeliverableCommand.of(Scenario.uuid(), "issue", issue, "code_change", reference,
                 Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null));
         Expect.fails(() -> service.recordDeliverable(creator, s.withEvidence(creator, update)), TrustCode.SESSION_NOT_GRANTED);
         var amended = service.recordDeliverable(editor, s.withEvidence(editor, update));
@@ -417,7 +417,7 @@ class GateTest {
     void gate13_lastUsedAt(Scenario s) {
         String actor = s.actorWith("issue");
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
-        SaveCommand tooShort = new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("t")), "short");
+        SaveCommand tooShort = SaveCommand.of(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("t")), "short");
         Expect.fails(() -> s.bean(SaveService.class).save(actor, tooShort), ValidationCode.REASON_INVALID);
         assertThat(issueGrant(s, actor).lastUsedAt()).as("refused before the grant is used").isNull();
         s.ctx().clock().set(java.time.Instant.parse("2026-11-05T12:34:56Z"));
@@ -470,9 +470,9 @@ class GateTest {
                 Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> s.bean(TransitionService.class).transition("claude", s.withEvidence("claude", s.move("issue", "no-such-id", 1,
                 "DISPUTED", Scenario.EVIDENCE))), TrustCode.AUTHOR_ID_FORMAT);
-        Expect.fails(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(), null,
+        Expect.fails(() -> s.bean(CorrectService.class).correct(null, CorrectCommand.of(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(null, new CorrectCommand(Scenario.uuid(), null,
+        Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(null, CorrectCommand.of(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
                 "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), "issue_id", ValidationReason.ISSUE_ID_FORMAT);
@@ -482,7 +482,7 @@ class GateTest {
     @Test
     @DisplayName("SVC-GATE-17: a missing grant beats a short reason")
     void gate17_grantBeforeReason(Scenario s) {
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, new SaveCommand(Scenario.uuid(), "issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, SaveCommand.of(Scenario.uuid(), "issue", null,
                 0L, Fields.of(s.issueFields("t")), "short")), TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -491,7 +491,7 @@ class GateTest {
     @DisplayName("SVC-GATE-17: a short reason beats a stale version")
     void gate17_reasonBeforeVersion(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", i.id(),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", i.id(),
                 99L, Fields.of("title", "x"), "short")), ValidationCode.REASON_INVALID);
     }
 

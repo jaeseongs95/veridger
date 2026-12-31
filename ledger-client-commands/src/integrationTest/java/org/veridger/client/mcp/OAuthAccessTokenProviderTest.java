@@ -1188,7 +1188,8 @@ class OAuthAccessTokenProviderTest {
     private OAuthLogin providerWith(HttpClient http, OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, http), Calls.writing(output, KOREAN));
+                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, http,
+                OAuthConfiguration.tokenRequests()), Calls.writing(output, KOREAN));
     }
 
     /** One home and what the providers made on it record: the console lines, the authorization requests and browser opens. */

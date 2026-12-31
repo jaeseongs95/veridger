@@ -75,7 +75,7 @@ class LinkedSeqBoundaryTest {
         String three = TestRuns.caseId(s, "b::three");
         // the scope of the task holds b::two and b::twin, so it keeps a member while b::two is disabled
         publish(s, "PASS", "b::two", "b::twin");
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("gated work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 TestRuns.rule(s, "task", task, null, "CASE", two),
@@ -133,7 +133,7 @@ class LinkedSeqBoundaryTest {
                 .rawToken()).orElseThrow();
         sync(s, Map.of("c::one", false));
         publish(s, "PASS", "c::one");
-        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("gated work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "task", task, null, "CASE", TestRuns.caseId(s, "c::one"))));
@@ -178,7 +178,7 @@ class LinkedSeqBoundaryTest {
 
     private static void publishCaseOneAsCi(Scenario s, CiCaller ci, String milestone, String outcome) {
         later(s);
-        s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(),
+        s.bean(TestSyncService.class).resultsAsCi(ci, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), milestone, null, null, "ci-linux",
                 List.of(TestRuns.result(s, "c::one", outcome)), Scenario.REASON));
     }
@@ -203,7 +203,7 @@ class LinkedSeqBoundaryTest {
     }
 
     private static List<String> queue(Scenario s) {
-        return s.bean(AttentionService.class).attention(new AttentionQuery(s.projectId(), "DONE_THEN_FAILED", null, 100, null))
+        return s.bean(AttentionService.class).attention(AttentionQuery.of(s.projectId(), "DONE_THEN_FAILED", null, 100, null))
                 .items().stream().map(AttentionService.Item::id).toList();
     }
 

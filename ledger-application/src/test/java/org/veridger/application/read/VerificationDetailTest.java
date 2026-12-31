@@ -25,7 +25,7 @@ class VerificationDetailTest {
     @Test
     @DisplayName("a verification record counts its check items by outcome: each outcome its own items, an outcome no item has none")
     void countsItemsByOutcome() {
-        Detail detail = new Detail("V-1", "P1", "PASS", "method", "env", AT, AT, "cli:alice", List.of(),
+        Detail detail = Detail.of("V-1", "P1", "PASS", "method", "env", AT, AT, "cli:alice", List.of(),
                 List.of(item(1, "PASS"), item(2, "FAIL"), item(3, "PASS"), item(4, "NA"), item(5, "PASS")), List.of(), null,
                 7L);
 
@@ -50,7 +50,7 @@ class VerificationDetailTest {
     }
 
     private static Detail detail(List<TargetView> targets) {
-        return new Detail("V-1", "P1", "PASS", "method", "env", AT, AT, "cli:alice", targets, List.of(), List.of(), null, 7L);
+        return Detail.of("V-1", "P1", "PASS", "method", "env", AT, AT, "cli:alice", targets, List.of(), List.of(), null, 7L);
     }
 
     private static TargetView target(String id, RecordEvidence.LastResult... results) {
@@ -62,6 +62,6 @@ class VerificationDetailTest {
     }
 
     private static ItemView item(int no, String outcome) {
-        return new ItemView(no, "what " + no, "how", "expected", "actual", outcome);
+        return ItemView.of(no, "what " + no, "how", "expected", "actual", outcome);
     }
 }

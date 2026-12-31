@@ -27,7 +27,6 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.stereotype.Component;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.DefaultRedirectStrategy;
-import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.csrf.CsrfException;
@@ -72,7 +71,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
     private final LocaleResolver locales;
     private final AdminProblems problems;
     private final AdminMode mode;
-    private final RedirectStrategy redirects = new DefaultRedirectStrategy();
+    private final DefaultRedirectStrategy redirects;
 
     /** No credentials, for a client that wants a problem (the JSON endpoints): 401. */
     @Override

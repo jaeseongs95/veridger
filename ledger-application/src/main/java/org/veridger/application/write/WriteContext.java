@@ -40,18 +40,18 @@ import org.veridger.domain.value.TaskId;
 public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
         WorkRuleHeadCache workRuleHeads, boolean enforceRulesAck) {
 
-    public WriteContext(GateSession session, Reason reason, OperationKey operationKey) {
-        this(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
+    public static WriteContext of(GateSession session, Reason reason, OperationKey operationKey) {
+        return new WriteContext(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
     }
 
-    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch) {
-        this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
+    static WriteContext of(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch) {
+        return new WriteContext(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 true);
     }
 
-    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
+    static WriteContext of(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
             boolean enforceRulesAck) {
-        this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
+        return new WriteContext(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 enforceRulesAck);
     }
 

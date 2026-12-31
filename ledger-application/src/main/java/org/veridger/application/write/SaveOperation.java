@@ -186,7 +186,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                     ctx.pinProject(rows(), project.id());
                 }
                 validateSpecParent(ctx, specId, project.id(), f.parentId().orNull());
-                ItemChecks.requireDistinct("acceptance_criteria", f.acceptanceCriteria().orNull());
+                itemChecks.requireDistinct("acceptance_criteria", f.acceptanceCriteria().orNull());
                 Spec saved = inserted(() -> specs.save(Spec.create(specId, f, now)), HistoryEntity.SPEC,
                         project, specId.value(), issued);
                 ctx.markCreatedSpec(saved.id());
@@ -195,7 +195,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             }
             case TaskFields f -> {
                 TaskId taskId = newIds.task(ctx, project, explicitId);
-                ItemChecks.requireDistinct("success_condition", f.successCondition().orNull());
+                itemChecks.requireDistinct("success_condition", f.successCondition().orNull());
                 Task saved = inserted(() -> tasks.save(Task.plan(taskId, f, now)), HistoryEntity.TASK,
                         project, taskId.value(), issued);
                 ctx.markCreatedTask(saved.id());
@@ -403,7 +403,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 Spec row = rows().specForWrite(specId, expectedVersion);
                 row.requireNotVerified();
                 Spec after = row.edited(f, now);
-                ItemChecks.requireDistinct("acceptance_criteria", after.acceptanceCriteria());
+                itemChecks.requireDistinct("acceptance_criteria", after.acceptanceCriteria());
                 itemTexts = new ItemTexts(row.acceptanceCriteria(), after.acceptanceCriteria());
                 boolean moved = !Objects.equals(row.projectId(), after.projectId());
                 // a completion was decided on the conditions of the project it was reported in, so it does not count in another
@@ -433,7 +433,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 Task row = rows().taskForWrite(taskId, expectedVersion);
                 row.requireNotVerified();
                 Task after = row.edited(f, now);
-                ItemChecks.requireDistinct("success_condition", after.successCondition());
+                itemChecks.requireDistinct("success_condition", after.successCondition());
                 itemTexts = new ItemTexts(row.successCondition(), after.successCondition());
                 boolean moved = !Objects.equals(row.projectId(), after.projectId());
                 // as for a specification: a completion counts only in the project whose conditions it met

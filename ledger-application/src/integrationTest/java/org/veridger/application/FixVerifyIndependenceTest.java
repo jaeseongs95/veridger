@@ -37,7 +37,7 @@ class FixVerifyIndependenceTest {
 
     private static RecordDeliverableCommand deliverable(String issueId, char ref, @Nullable String checkRef,
             @Nullable String checkResult) {
-        return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
+        return RecordDeliverableCommand.of(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
                 Scenario.REASON, "repo/e2e", "Deliverable summary", checkRef, checkResult,
                 checkResult == null ? null : "2026-11-05T09:00:00Z", true);
     }
