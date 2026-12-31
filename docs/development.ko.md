@@ -238,11 +238,9 @@ npx vitest
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
-두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인, 관리 웹 화면의 npm 패키지, 시험 SDK의 wheel을 만드는 pip 패키지는
-패키지 미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
-`NEXUS_MIRROR_PASSWORD`입니다. 비밀은 내려받는 단계에만 전달합니다. 워크플로가 `NEXUS_MIRROR_REQUIRED=true`를
-지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. 이미지 빌드는 Node.js와 npm을 `Dockerfile`의 `NODE_IMAGE` 베이스 이미지에서 가져옵니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
-`release-publish.yml`의 JDK는 미러가 제공하지 않아 배포처에서 받으며, 앞의 둘은 저장소에 고정한 SHA-256으로 확인합니다.
+발행 워크플로(`release-publish.yml`, `docker-publish.yml`, `sdk-publish.yml`)는 Gradle 라이브러리·플러그인, 관리 웹 화면의
+npm 패키지, pip 패키지를 공개 저장소에서 받으며 이를 위한 비밀이 없습니다. Gradle은 받은 파일을
+`gradle/verification-metadata.xml`로 확인합니다.
 
 `release/**` 또는 `hotfix/**`에서 `main`으로 가는 릴리스·핫픽스 풀 리퀘스트는 `.github/workflows/repository-checks.yml` 한 번의 실행으로 검증합니다
 (`.github/workflows/release-candidate-verification.yml`은 PR 전에 필요할 때 수동 `workflow_dispatch`로만 실행하며 `push` 중복 실행을 하지 않습니다). 이 워크플로는
@@ -264,15 +262,13 @@ Quality Gate의 조건입니다. 릴리스해도 되는지는 [목적 시험](#�
 
 저장소 검사는 시험보다 먼저 `build` 작업에서 모듈과 시험 코드를 한 번 컴파일합니다. 이 작업의 빌드 캐시는 빈 상태에서 시작해
 `compiled-modules` 아티팩트로 Ubuntu·Windows 시험 묶음에 전달되므로, 각 묶음은 컴파일된 클래스를 받아 시험만 자기 운영체제에서
-돌립니다. 같은 작업이 모든 검사의 라이브러리를 암호화한 파일 하나로 묶어 그 실행의 캐시 항목에 넣습니다
-(`.github/scripts/hand-over-libraries.sh`). 시험 묶음과 SonarQube 작업은 이를 풀어 읽기 전용 의존성
-캐시(`GRADLE_RO_DEP_CACHE`)로 읽으므로, 라이브러리는 작업마다가 아니라 실행마다 한 번 내려받습니다. 포크처럼 이 파일의
-키가 없는 실행은 공개 저장소와 자기 항목을 씁니다. 같은 브랜치의 다음
-실행은 그 항목으로 시작해 새로 필요한 것만 내려받습니다. GitHub는 이 항목을 다른 브랜치에 주지 않으며, `main`의 항목만 모든
-브랜치가 받습니다. 빌드가 실패하면 시험 묶음은 시작하지 않고 필수 검사는 실패합니다.
+돌립니다. 같은 작업이 모든 검사의 라이브러리를 모아 그 실행의 캐시 항목에 넣습니다. 시험 묶음과 SonarQube 작업은 이를
+읽기 전용 의존성 캐시(`GRADLE_RO_DEP_CACHE`)로 읽으므로, 라이브러리는 작업마다가 아니라 실행마다 한 번 내려받습니다. 같은
+브랜치의 다음 실행은 그 항목으로 시작해 새로 필요한 것만 내려받습니다. GitHub는 이 항목을 다른 브랜치에 주지 않으며,
+`main`의 항목만 모든 브랜치가 받습니다. 빌드가 실패하면 시험 묶음은 시작하지 않고 필수 검사는 실패합니다.
 
 워크플로의 Gradle 의존성 캐시는 모든 브랜치와 풀 리퀘스트의 실행이 복원하는 `main`의 실행(푸시 또는 수동 실행)에서만 저장합니다.
-이 캐시에는 내려받은 라이브러리가 없으며, 라이브러리는 암호화한 파일에만 있습니다.
+이 캐시에는 내려받은 라이브러리가 없으며, 라이브러리는 따로 둔 항목에 있습니다.
 풀 리퀘스트를 포함한 그 밖의 실행은 읽기만 합니다. 릴리스를 병합하면
 `.github/workflows/main-checks.yml`이 `main`에서 저장소 검사를 실행하므로, 모든 실행이 복원하는 두 캐시는 최신 릴리스의
 것입니다.
@@ -292,17 +288,17 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행하고 `.github/scripts/pack-test-sdks.sh`로 시험 SDK를 묶은 뒤 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   서명 키를 비롯한 비밀이 없으며, `./gradlew assemble`을 실행하고 `.github/scripts/pack-test-sdks.sh`로 시험 SDK를 묶은 뒤 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
    `# veridger-required-schema V<n>`, 이어서 jar 여섯 개, 스크립트 여섯 개, 시험 SDK 패키지 세 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
 4. 초안 릴리스를 확인한 다음 공개합니다. 공개하면 `.github/workflows/sdk-publish.yml`이 시작됩니다. 릴리스에서 시험 SDK 패키지 세 개를
-   받아 서명된 `SHA256SUMS`와 대조하고, GitHub Packages와 패키지 미러에 저장소마다 따로 잡 하나로 올립니다. 저장소는 이미 있는 버전을
+   받아 서명된 `SHA256SUMS`와 대조하고, jar와 npm 패키지를 GitHub Packages에 각각 잡 하나로 올립니다(GitHub Packages에는 Python
+   패키지 저장소가 없어 wheel은 릴리스 자산으로만 있습니다). 저장소는 이미 있는 버전을
    거절하므로, 올리다 실패하면 실패한 잡만 다시 시작합니다. 올리는 잡은 첫 잡이 확인한 태그의 커밋을 체크아웃하고 Environment `sdk-publish`에서
    실행합니다. 이 Environment는 `v*` 태그와 `main` 브랜치를 받고 서명 키를 갖지 않습니다(Environment `release`는 `main`만 받는데,
-   공개된 릴리스는 그 태그에서 실행됩니다). 미러에는 별도 로그인인 Environment `sdk-publish`의 비밀 `NEXUS_PUBLISH_USER`, `NEXUS_PUBLISH_PASSWORD`로 올리며, 이 계정에
-   hosted 저장소에 추가하는 권한이 필요합니다. 미러의 읽기 로그인은 쓰지 않습니다. 이 비밀이 없으면 미러에는 올리지 않습니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
+   공개된 릴리스는 그 태그에서 실행됩니다). 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
    ([릴리스 노트 형식](RELEASE_NOTES_FORMAT.md)).
 5. 공개한 직후 노트의 날짜를 GitHub가 릴리스를 공개한 시각과 대조합니다.
 

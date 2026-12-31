@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lets npm take its packages from the package mirror, as configure-nexus-pip-mirror.sh does for pip.
+# Lets npm take its packages from the package mirror, as configure-nexus-gradle-mirror.sh does for Gradle.
 #
 # The address and the login come from the secrets of the workflow. They go into a file of the temporary folder of the job, which
 # no cache and no artifact holds, and never into an argument of a command. The later steps get the name of the file alone.

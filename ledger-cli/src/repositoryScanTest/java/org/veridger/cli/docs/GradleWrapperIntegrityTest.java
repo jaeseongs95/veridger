@@ -121,7 +121,7 @@ class GradleWrapperIntegrityTest {
         }
         // the jobs: five of repository-checks (the build, Ubuntu, Windows, the licenses, SonarQube), one of release-candidate-verification
         // (SonarQube), one of release-publish (the build) and two of sdk-publish (the uploads)
-        assertThat(checked).isEqualTo(9);
+        assertThat(checked).isEqualTo(8);
     }
 
     private static int positive(int index) {
