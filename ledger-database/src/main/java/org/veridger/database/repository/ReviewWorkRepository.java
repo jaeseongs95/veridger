@@ -80,11 +80,15 @@ public class ReviewWorkRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    /** The newest row that reported the item as finished is what it waits with. */
+    /**
+     * The newest row that reported the item as finished is what it waits with. It is looked up for one item at a time, so the
+     * history of the other records is not read.
+     */
     private static String waiting(Kind kind, String narrowing) {
-        return select(kind) + " JOIN history h ON h.id = (SELECT MAX(x.id) FROM history x WHERE x.entity = "
-                + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.to_state = " + StateParameters.of(kind.reported())
-                + ") WHERE w." + kind.state() + " = " + StateParameters.of(kind.reported()) + narrowing;
+        return select(kind) + " CROSS JOIN LATERAL (SELECT x.id, x.entity, x.author_id, x.occurred_at, x.reason FROM history x "
+                + "WHERE x.entity = " + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND x.to_state = "
+                + StateParameters.of(kind.reported()) + " ORDER BY x.id DESC FETCH FIRST 1 ROWS ONLY) h WHERE w." + kind.state()
+                + " = " + StateParameters.of(kind.reported()) + narrowing;
     }
 
     /**
