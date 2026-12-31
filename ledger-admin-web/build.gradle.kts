@@ -201,6 +201,14 @@ tasks.named<VerifyTestCases>("verifyTestCases") {
     dependsOn(frontendTest)
 }
 
+// the same check for a job of the CI that runs the tests of the pages alone, without the Java tests of this module
+tasks.register<VerifyTestCases>("verifyFrontendTestCases") {
+    group = "verification"
+    description = "Runs the tests of the React pages and fails when one names no test case of the ledger."
+    manifests.from(frontendManifest)
+    dependsOn(frontendTest)
+}
+
 // tests of this suite read this script and the workflow of the CI
 tasks.named<Test>("repositoryScanTest") {
     inputs.file("build.gradle.kts").withPropertyName("buildScript").withPathSensitivity(PathSensitivity.RELATIVE)
