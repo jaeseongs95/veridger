@@ -5,6 +5,7 @@ package org.veridger.servertool.install;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.veridger.files.FileKind;
@@ -66,6 +67,11 @@ public interface InstallPlatform {
 
     /** Gives the services that {@link #holdServices} held their start type again. */
     void releaseServices(InstallPlan plan) throws IOException;
+
+    /** The services that the operator had disabled: they are neither started nor waited for. */
+    default Set<String> keptOffServices(InstallPlan plan) {
+        return Set.of();
+    }
 
     /**
      * Stops existing service instances before backing up and replacing binaries or configurations. A service that is not

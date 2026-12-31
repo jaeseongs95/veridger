@@ -65,6 +65,7 @@ public final class AotStart {
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
     private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}(-earlier)?");
     private static final String CACHE = "app.aot";
+    private static final String DRIVER_SETTINGS = "jdbc-driver.yaml";
     /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
     private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
@@ -144,16 +145,20 @@ public final class AotStart {
      * extracted program starts with these settings, makes a cache; a program without one keeps starting from its installed JAR.
      * The services may run meanwhile: a training start takes no port and ends before anything of the program writes.
      *
+     * <p>The training runs with the rights of the caller, an administrator's, so a service is trained only with settings that no
+     * other account can change and with {@code driver}; without them it gets no new cache.
+     *
      * @return the programs that got no cache
      */
-    public static List<String> build(HostCommands commands, Path lib, Path etc, String java) throws InterruptedException {
+    public static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver)
+            throws InterruptedException {
         List<Program> programs = Arrays.stream(Program.values())
                 .filter(program -> Files.isRegularFile(Path.of(program.argumentsFile(slashed(lib))), LinkOption.NOFOLLOW_LINKS))
                 .toList();
         List<Callable<Optional<Path>>> builds = programs.stream()
                 .<Callable<Optional<Path>>>map(program -> () -> {
                     try {
-                        return build(commands, program, lib, etc, java);
+                        return build(commands, program, lib, etc, java, driver);
                     } catch (IOException failure) {
                         return Optional.empty();
                     }
@@ -206,8 +211,8 @@ public final class AotStart {
     }
 
     /** The folder of the build that the program is to start from, empty where no cache could be made. */
-    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java)
-            throws IOException, InterruptedException {
+    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java,
+            @Nullable TrainingDriver driver) throws IOException, InterruptedException {
         Path jar = lib.resolve(program.jar());
         Path programFolder = lib.resolve("run").resolve(program.id());
         Files.createDirectories(programFolder);
@@ -236,6 +241,10 @@ public final class AotStart {
             Files.delete(folder.resolve(CACHE));
         }
 
+        if (service && (driver == null || !canTrain(program, lib, etc, driver))) {
+            FolderRemoval.remove(folder);
+            return Optional.empty();
+        }
         Path cache = folder.resolve(CACHE);
         // what the training run leaves behind as temporary files goes with this folder
         Path temporary = Files.createDirectories(folder.resolve("tmp"));
@@ -252,6 +261,14 @@ public final class AotStart {
             // beside the running services, which have their pools open: the start needs next to none
             train.add("--ledger.jdbc.pool-size=2");
             train.add("--spring.config.import=" + configImport(program, lib, etc));
+            TrainingDriver trusted = Objects.requireNonNull(driver, "driver");
+            // above every file: the driver that the caller trusts, never the one that the admin web registered
+            train.add("--ledger.jdbc.driver.jar=" + slashed(trusted.jar()));
+            train.add("--ledger.jdbc.driver.sha256=" + trusted.sha256());
+            train.add("--ledger.jdbc.driver.class-name=" + trusted.className());
+            if (program == Program.ADMIN) {
+                train.add("--ledger.admin.driver-file=" + slashed(etc.resolve(DRIVER_SETTINGS)));
+            }
         } else {
             train.add("--help");
         }
@@ -324,10 +341,39 @@ public final class AotStart {
         }
     }
 
+    /** The settings that a training start imports: those of the service, without the folder that the admin web writes. */
     private static String configImport(Program program, Path lib, Path etc) {
+        DeployLayout layout = layout(lib, etc);
+        return DeployRenderer.configImport(layout, service(program, layout))
+                .replace(",optional:file:" + layout.driverStateDirectory() + "/" + DRIVER_SETTINGS, "");
+    }
+
+    /** Whether nothing that the training start of a service reads can be changed by another account than the caller's. */
+    private static boolean canTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
+        DeployLayout layout = layout(lib, etc);
+        Service service = service(program, layout);
+        List<Path> read = new ArrayList<>(List.of(etc, driver.jar()));
+        Stream.of("application.yaml", service.settingsFile(), "local.yaml", DRIVER_SETTINGS).map(etc::resolve).forEach(read::add);
+        service.secretFolders().forEach(folder -> read.add(Path.of(layout.secretFolder(folder))));
+        for (Path path : read) {
+            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    OwnedPath.requireWherePosix(path);
+                } catch (FileSystemException changeable) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static DeployLayout layout(Path lib, Path etc) {
         // the sources of a service depend on the settings folder alone
-        DeployLayout layout = new DeployLayout(DeployLayout.Platform.LINUX, "veridger", slashed(lib), slashed(etc), "", null);
-        return DeployRenderer.configImport(layout, program == Program.MCP ? Service.mcp(layout) : Service.admin(layout));
+        return new DeployLayout(DeployLayout.Platform.LINUX, "veridger", slashed(lib), slashed(etc), "", null);
+    }
+
+    private static Service service(Program program, DeployLayout layout) {
+        return program == Program.MCP ? Service.mcp(layout) : Service.admin(layout);
     }
 
     private static HostCommands.CommandResult run(HostCommands commands, List<String> command, Path folder)

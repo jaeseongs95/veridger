@@ -54,6 +54,11 @@ public interface HostUpdateServiceControl {
      */
     void releaseServices() throws IOException;
 
+    /** Whether the operator had disabled {@code service}: it is neither started nor waited for. */
+    default boolean keptOff(String service) {
+        return false;
+    }
+
     /** Queries the current runtime state of {@code serviceName}. */
     ServiceState queryState(String serviceName) throws IOException, InterruptedException;
 }

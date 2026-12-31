@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -29,11 +30,13 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.files.AclAccess;
 import org.veridger.files.InstalledServices;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
@@ -49,6 +52,7 @@ import org.veridger.files.WindowsServiceAccount;
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public final class WindowsServiceAccess implements ServiceAccess {
 
     private static final String ATTACHMENTS = "ledger.attachments.directory";
@@ -60,7 +64,7 @@ public final class WindowsServiceAccess implements ServiceAccess {
     private final WindowsTools tools;
 
     /** What a path had before it was changed. */
-    private record Saved(Path path, UserPrincipal owner, List<AclEntry> acl) {
+    private record Saved(Path path, UserPrincipal owner, List<AclEntry> acl, boolean keptOut) {
     }
 
     /** The folders with their rights, and the folder whose ACL the MCP server writes itself when the settings name one. */
@@ -224,6 +228,11 @@ public final class WindowsServiceAccess implements ServiceAccess {
             return;
         }
         boolean directory = attributes.isDirectory();
+        // an entry for a file with another name would reach a file that is not part of the installation
+        if (!directory && hasAnotherName(path)) {
+            LOG.warn("the access of {} is left as it is: the file has another name (a hard link)", path);
+            return;
+        }
         if (!kept.contains(path)) {
             Saved before = read(path, principals);
             saved.add(before);
@@ -235,7 +244,8 @@ public final class WindowsServiceAccess implements ServiceAccess {
                 setOwner(path, principals.administrators(), principals.administrators());
             }
             if (!Objects.equals(changed, before.acl())) {
-                AclAccess.set(path, changed);
+                // a folder outside the home keeps taking what the operator's folders above it give
+                AclAccess.set(path, changed, path.startsWith(lib.getParent()) || before.keptOut());
             }
             if (ours && Objects.equals(path, grants.signingKeys())) {
                 // after the ACL, which the administrators may change as the owner they just became
@@ -253,16 +263,32 @@ public final class WindowsServiceAccess implements ServiceAccess {
         }
     }
 
+    /** Whether the file at {@code path} has another name; one that cannot be asked is taken to have none. */
+    private static boolean hasAnotherName(Path path) throws IOException {
+        Path name = path.getFileName();
+        Path folder = path.getParent();
+        if (name == null || folder == null) {
+            return false;
+        }
+        try (PinnedDirectory pinned = PinnedDirectory.open(folder.toRealPath())) {
+            pinned.isRegularFile(name.toString());
+            return false;
+        } catch (FileSystemException refused) {
+            // also a folder or file that is closed to this account: the change takes those over as before
+            return String.valueOf(refused.getReason()).startsWith("hard link");
+        }
+    }
+
     /** The owner and the ACL; a file that only its service may read is taken over first. */
     private Saved read(Path path, Principals principals) throws IOException {
         try {
-            return new Saved(path, AclAccess.owner(path), AclAccess.read(path));
+            return new Saved(path, AclAccess.owner(path), AclAccess.read(path), AclAccess.keepsOutInherited(path));
         } catch (AccessDeniedException closed) {
             setOwner(path, principals.administrators(), principals.administrators());
             List<AclEntry> acl = AclAccess.read(path);
             UserPrincipal owner = acl.stream().map(AclEntry::principal).filter(principals.stale()::contains).findFirst()
                     .orElse(principals.administrators());
-            return new Saved(path, owner, acl);
+            return new Saved(path, owner, acl, AclAccess.keepsOutInherited(path));
         }
     }
 
@@ -383,11 +409,11 @@ public final class WindowsServiceAccess implements ServiceAccess {
                     continue;
                 }
                 try {
-                    AclAccess.restore(before.path(), before.acl());
+                    AclAccess.restore(before.path(), before.acl(), before.keptOut());
                 } catch (AccessDeniedException closed) {
                     // a service that ran as the new account closed it to the administrators
                     setOwner(before.path(), administrators, administrators);
-                    AclAccess.restore(before.path(), before.acl());
+                    AclAccess.restore(before.path(), before.acl(), before.keptOut());
                 }
                 restoreOwner(before, administrators);
             } catch (IOException notRestored) {

@@ -19,11 +19,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.backoff.BackOff;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
@@ -37,6 +39,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.HostUpdateHealthProbe;
 import org.veridger.servertool.deploy.JvmPreset;
+import org.veridger.servertool.deploy.TrainingDriver;
 import org.veridger.servertool.secret.SecretInput;
 
 /**
@@ -224,7 +227,17 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
-        return AotStart.build(commands, plan.lib(), plan.etc(), plan.java());
+        return AotStart.build(commands, plan.lib(), plan.etc(), plan.java(), installedDriver(plan));
+    }
+
+    /** The driver that this run checked and put into the settings folder, or null where it is not there to be read. */
+    private static @Nullable TrainingDriver installedDriver(InstallPlan plan) {
+        Path driver = plan.installedDriverJar();
+        try {
+            return new TrainingDriver(driver, Sha256Hex.of(Files.readAllBytes(driver)), plan.options().driverClass());
+        } catch (IOException unreadable) {
+            return null;
+        }
     }
 
     @Override
@@ -234,10 +247,19 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     @Override
     public void verifyHealth(InstallPlan plan) throws IOException, InterruptedException {
+        verifyHealth(plan, Set.of());
+    }
+
+    @Override
+    public void verifyHealth(InstallPlan plan, Set<String> keptOff) throws IOException, InterruptedException {
         HealthPolling polling = new HealthPolling(healthWaits, clock, healthTimeout);
         try (HostUpdateHealthProbe probe = healthProbes.get()) {
-            waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
-            waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            if (!keptOff.contains(plan.mcpServiceName())) {
+                waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
+            }
+            if (!keptOff.contains(plan.adminServiceName())) {
+                waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            }
         }
     }
 
