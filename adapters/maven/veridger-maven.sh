@@ -12,8 +12,9 @@
 # --suite names the suite of the files (the framework when it is not given): two manifests of one project need different
 # suites. --variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
-# veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs and fails when
-# Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapter refuses is
+# veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs, lets Maven write files
+# of names of this run beside them and moves those to the named paths, and fails when Maven ends without writing them, so a
+# file of an earlier or another run never passes for this one. A path that the adapter refuses is
 # refused here before anything is deleted: one below a link or a file, a UNC or device path, one with white space at an edge, a
 # character that changes the direction of text, the name of a device or a colon that names no drive.
 
@@ -168,6 +169,43 @@ check_output() {
 }
 check_output "$MANIFEST_OUT"
 check_output "$RESULTS_OUT"
+
+# Maven writes to names that are of this run alone, so that a file which another run puts at a named path never passes for
+# the one of this run.
+run_id="$$-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+MANIFEST_RUN=""
+RESULTS_RUN=""
+own_name() {
+  own="$1"
+  while [ "${own%[\\/]}" != "$own" ]; do
+    own="${own%[\\/]}"
+  done
+  own="$own.run-$run_id-$2"
+  if [ -e "$own" ] || [ -L "$own" ]; then
+    refuse "the file of this run exists already: $own"
+  fi
+}
+if [ -n "$MANIFEST_OUT" ]; then
+  own_name "$MANIFEST_OUT" manifest
+  MANIFEST_RUN="$own"
+fi
+if [ -n "$RESULTS_OUT" ]; then
+  own_name "$RESULTS_OUT" results
+  RESULTS_RUN="$own"
+fi
+# What is left of the names of this run, such as the lock files of the adapter, which no run uses again.
+remove_run_files() {
+  for own in "$MANIFEST_RUN" "$RESULTS_RUN"; do
+    if [ -n "$own" ]; then
+      rm -f -- "$own" "$own.lock" || :
+    fi
+  done
+}
+trap remove_run_files EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Deletes the files of an earlier run; a link is removed itself, never followed.
 for output in "$MANIFEST_OUT" "$RESULTS_OUT"; do
   if [ -n "$output" ]; then
@@ -188,31 +226,43 @@ if [ -n "$VARIANT" ]; then
   set -- "-Dveridger.variant=$VARIANT" "$@"
 fi
 if [ -n "$MANIFEST_OUT" ]; then
-  set -- "-Dveridger.manifest.out=$MANIFEST_OUT" "$@"
+  set -- "-Dveridger.manifest.out=$MANIFEST_RUN" "$@"
 fi
 if [ -n "$RESULTS_OUT" ]; then
-  set -- "-Dveridger.results.out=$RESULTS_OUT" "$@"
+  set -- "-Dveridger.results.out=$RESULTS_RUN" "$@"
 fi
 
 rc=0
 "$MVN_BIN" test "$@" || rc=$?
-if [ "$rc" -ne 0 ]; then
-  exit "$rc"
-fi
-# The run passes only with files of its own at the named paths: a link there stands for a file somewhere else.
+# The run passes only with files of its own, which are moved to the named paths also when tests failed: a link in the place of
+# one stands for a file somewhere else.
+missing=0
 assert_written() {
   if [ -z "$2" ]; then
     return 0
   fi
-  if [ -L "$2" ]; then
+  if [ -L "$3" ]; then
     echo "veridger-maven: expected $1 output is a link, not a file: $2" >&2
-    exit 1
-  fi
-  if [ ! -f "$2" ]; then
+    missing=1
+  elif [ ! -f "$3" ]; then
     echo "veridger-maven: expected $1 output was not created: $2 (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
-    exit 1
+    missing=1
+  else
+    # a link that another put at the path is removed itself: a move would go into the folder behind it
+    if [ -L "$2" ]; then
+      rm -f -- "$2" || missing=1
+    fi
+    if [ -d "$2" ]; then
+      echo "veridger-maven: the output path is a directory: $2" >&2
+      missing=1
+    else
+      mv -f -- "$3" "$2" || missing=1
+    fi
   fi
 }
-assert_written manifest "$MANIFEST_OUT"
-assert_written results "$RESULTS_OUT"
-exit 0
+assert_written manifest "$MANIFEST_OUT" "$MANIFEST_RUN"
+assert_written results "$RESULTS_OUT" "$RESULTS_RUN"
+if [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi
+exit "$missing"
