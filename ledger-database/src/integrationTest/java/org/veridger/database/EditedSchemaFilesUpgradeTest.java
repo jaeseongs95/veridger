@@ -79,7 +79,7 @@ class EditedSchemaFilesUpgradeTest {
                 .query(String.class).list();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEWK701")
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0445")
     @Test
     @DisplayName("a database that ran the released texts of the edited files upgrades with the files of this build, which "
             + "do not run them again")
@@ -94,7 +94,7 @@ class EditedSchemaFilesUpgradeTest {
         assertThat(appliedDigests(ledger)).isEqualTo(digests);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEWK702")
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0446")
     @Test
     @DisplayName("an edited file is refused for a database that applied a text that was never released")
     void anUnknownTextOfAnEditedFileIsRefused(Databases databases) throws IOException {
@@ -110,7 +110,7 @@ class EditedSchemaFilesUpgradeTest {
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DIGEST_MISMATCH);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEWK703")
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0447")
     @Test
     @DisplayName("the edited files leave the same requests, case states and counts over V79 as the released texts did")
     void theEditedFilesLeaveTheSameData(Databases databases) throws IOException {
