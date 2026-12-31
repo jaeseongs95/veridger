@@ -5,11 +5,6 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.util.ArrayList;
-import java.util.Locale;
-import javax.sql.DataSource;
 import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -173,16 +168,11 @@ class OAuthConsentEdgeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9883")
     @Test
     @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
-    void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) throws Exception {
-        List<String> widths = new ArrayList<>();
-        try (Connection c = s.bean(DataSource.class).getConnection();
-                ResultSet rs = c.getMetaData().getColumns(c.getCatalog(), c.getSchema(), null, null)) {
-            while (rs.next()) {
-                if ("client_state".equalsIgnoreCase(rs.getString("COLUMN_NAME"))) {
-                    widths.add(rs.getString("TABLE_NAME").toLowerCase(Locale.ROOT) + "=" + rs.getInt("COLUMN_SIZE"));
-                }
-            }
-        }
+    void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) {
+        List<String> widths = s.ctx().jdbc().sql("""
+                SELECT lower(table_name) || '=' || character_maximum_length FROM information_schema.columns
+                WHERE table_schema = current_schema AND lower(column_name) = 'client_state'
+                """).query(String.class).list();
         assertThat(widths).containsExactlyInAnyOrder("oauth_auth_code=" + OAuthConsentService.MAX_STATE_LENGTH,
                 "oauth_pending_consent=" + OAuthConsentService.MAX_STATE_LENGTH);
     }
