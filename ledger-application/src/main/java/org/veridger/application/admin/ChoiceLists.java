@@ -207,6 +207,16 @@ public class ChoiceLists {
         return all(cursor -> catalog.codes(new CodesQuery(group.name(), false, ALL, cursor)));
     }
 
+    /** The active codes of every group, for a page that offers those of several. */
+    public List<CodeView> activeCodes() {
+        return all(cursor -> catalog.codes(new CodesQuery(null, false, ALL, cursor)));
+    }
+
+    /** The codes of one group among {@code codes}. */
+    static List<CodeView> ofGroup(List<CodeView> codes, CodeGroup group) {
+        return codes.stream().filter(code -> Objects.equals(group.name(), code.group())).toList();
+    }
+
     /** Every code of every group, the retired ones too. */
     public List<CodeView> allCodes() {
         return all(cursor -> catalog.codes(new CodesQuery(null, true, ALL, cursor)));
