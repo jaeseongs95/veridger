@@ -52,7 +52,7 @@ public final class ServiceStartHold {
 
     private final Map<String, String> former = new LinkedHashMap<>();
     private final Set<String> keptOff = new LinkedHashSet<>();
-    private @Nullable Path record;
+    private @Nullable Path recordFile;
 
     /**
      * Disables {@code service}, if it is installed, and remembers how it started, also in the folder {@code lib} of the
@@ -63,7 +63,8 @@ public final class ServiceStartHold {
         if (type.isEmpty()) {
             return;
         }
-        record = lib.resolve(RECORD);
+        Path record = lib.resolve(RECORD);
+        recordFile = record;
         if (!former.containsKey(service)) {
             String before = type.orElseThrow();
             if (Objects.equals(before, DISABLED)) {
@@ -115,8 +116,8 @@ public final class ServiceStartHold {
         if (failure != null) {
             throw failure;
         }
-        if (record != null) {
-            Files.deleteIfExists(record);
+        if (recordFile != null) {
+            Files.deleteIfExists(recordFile);
         }
     }
 

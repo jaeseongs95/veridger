@@ -63,6 +63,17 @@ public class TestScopeRepository {
 
     private static final String LINK_COLUMNS = "project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, "
             + "pattern_kind, pattern, item_key, item_text, carried_from, rule_ver_no, linked_by, linked_at";
+
+    /** The start of a statement for the links of a milestone with one kind of pattern; the condition on the pattern follows. */
+    private static final String LINKS_WITH_PATTERN = "SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project "
+            + "AND milestone_id = :milestone AND pattern_kind = ";
+    private static final String LINKS_OF_CASE_AND_KIND = LINKS_WITH_PATTERN + ":caseKind AND pattern = :case UNION ALL "
+            + LINKS_WITH_PATTERN + ":kindKind AND pattern = :kind";
+    private static final String IN_ORDER_OF_OWNER = " ORDER BY owner_entity, owner_id, link_no";
+    private static final String MATCHING = LINKS_OF_CASE_AND_KIND + IN_ORDER_OF_OWNER;
+    private static final String MATCHING_WITH_TAGS = LINKS_OF_CASE_AND_KIND + " UNION ALL " + LINKS_WITH_PATTERN
+            + ":tagKind AND pattern IN (:tags)" + IN_ORDER_OF_OWNER;
+
     private static final int BATCH = 1000;
     private static final List<String> MEMBER_COLUMNS = List.of("owner_entity", "owner_id", "case_id", "project_id",
             "milestone_id");
@@ -112,12 +123,8 @@ public class TestScopeRepository {
      */
     public Map<Owner, List<Link>> linksMatching(String project, String milestone, String caseId, String kindCode,
             Collection<String> tags) {
-        String head = "SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project AND milestone_id = :milestone "
-                + "AND pattern_kind = ";
-        String sql = head + ":caseKind AND pattern = :case UNION ALL " + head + ":kindKind AND pattern = :kind"
-                + (tags.isEmpty() ? "" : " UNION ALL " + head + ":tagKind AND pattern IN (:tags)")
-                + " ORDER BY owner_entity, owner_id, link_no";
-        JdbcClient.StatementSpec spec = jdbc.sql(sql).param("project", project).param("milestone", milestone)
+        JdbcClient.StatementSpec spec = jdbc.sql(tags.isEmpty() ? MATCHING : MATCHING_WITH_TAGS)
+                .param("project", project).param("milestone", milestone)
                 .param("caseKind", TestPatternKind.CASE.name()).param("case", caseId)
                 .param("kindKind", TestPatternKind.KIND.name()).param("kind", kindCode);
         if (!tags.isEmpty()) {
