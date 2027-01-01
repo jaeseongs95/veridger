@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -29,6 +30,7 @@ import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.UpdateManualClientCommand;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.domain.error.LookupCode;
@@ -54,7 +56,7 @@ class OAuthManualRequestTest {
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final LedgerJson json = mock(LedgerJson.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.fixed(TestClock.START, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
                 new SecureRandom());
 
     private void refused(@Nullable ManualClientCommand command, String path, ValidationReason reason) {

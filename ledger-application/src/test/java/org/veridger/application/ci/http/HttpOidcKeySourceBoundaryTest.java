@@ -487,13 +487,8 @@ class HttpOidcKeySourceBoundaryTest {
             }
             // Wait deterministically until all 7 callers are parked on the single-flight lock while the first fetch is held.
             started.await();
-            long waitDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
-            while (workers.stream().anyMatch(w -> w.getState() != Thread.State.BLOCKED)) {
-                if (System.nanoTime() - waitDeadline > 0) {
-                    throw new AssertionError("expected all 7 concurrent callers to block on the single-flight lock");
-                }
-                Thread.onSpinWait();
-            }
+            Waits.untilOrFail("all 7 concurrent callers block on the single-flight lock", Waits.STUCK,
+                    () -> workers.stream().allMatch(w -> w.getState() == Thread.State.BLOCKED));
             release.countDown();
             for (var call : calls) {
                 assertThat(call.get()).hasSize(1);

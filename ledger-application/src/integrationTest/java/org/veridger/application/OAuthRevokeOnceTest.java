@@ -94,7 +94,7 @@ class OAuthRevokeOnceTest {
         HeldTransaction<Integer> familyHold = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("UPDATE oauth_token_family SET revoked_at = :at, revoked_by = 'other', "
                         + "revocation_reason = 'TOKEN_REVOKED' WHERE family_id = :id")
-                .param("at", java.sql.Timestamp.from(Instant.now())).param("id", familyId).update());
+                .param("at", java.sql.Timestamp.from(ctx.clock().instant())).param("id", familyId).update());
         int familyHolder = familyHold.awaitHeld();
         Future<?> familyRevoke = Parallel.start(() -> admin.revokeTokenFamily(familyId, OWNER));
         LockWaits.awaitWaitingFor(ctx.jdbc(), familyHolder);
@@ -104,7 +104,7 @@ class OAuthRevokeOnceTest {
 
         HeldTransaction<Integer> clientHold = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("UPDATE oauth_client SET revoked_at = :at, revoked_by = 'other' WHERE client_id = :id")
-                .param("at", java.sql.Timestamp.from(Instant.now())).param("id", clientId).update());
+                .param("at", java.sql.Timestamp.from(ctx.clock().instant())).param("id", clientId).update());
         int clientHolder = clientHold.awaitHeld();
         Future<Integer> clientRevoke = Parallel.start(() -> admin.revokeClient(clientId, OWNER));
         LockWaits.awaitWaitingFor(ctx.jdbc(), clientHolder);
