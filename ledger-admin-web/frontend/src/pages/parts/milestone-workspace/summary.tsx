@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { useLimit } from "@/records/filters";
 import { cx } from "@/ui/cx";
 import { Markdown } from "@/ui/markdown";
 import { TextToggle } from "@/ui/more";
@@ -57,6 +58,7 @@ export function Summary() {
   const { milestone: m, tests, project } = useProps<WorkspaceProps>();
   // a phone keeps the summary low, so that the rows are on the first screen
   const phone = useKit().device === "phone";
+  const limit = useLimit();
   const open = m.status === "ACTIVE";
   const testsOnly = m.readinessState === "EMPTY" && tests.members > 0;
   const heading =
@@ -107,7 +109,7 @@ export function Summary() {
                     ·
                   </span>
                 )}
-                <TextLink href={workspaceHref(project, m.id, { kind: one.kind, view: "unverified" })} className="py-1 touch:py-3.5">
+                <TextLink inText href={workspaceHref(project, m.id, { kind: one.kind, view: "unverified", limit })} className="py-1 touch:py-3.5">
                   {t(`milestones.unverified.${one.kind}`, one.count)}
                 </TextLink>
               </span>
