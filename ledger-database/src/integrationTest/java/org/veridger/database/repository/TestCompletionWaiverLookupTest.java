@@ -89,11 +89,12 @@ class TestCompletionWaiverLookupTest {
     }
 
     private static long transition(LedgerTestContext ctx, String issue, IssueStatus from, IssueStatus to) {
-        long historyId = ctx.bean(IdAllocator.class).next(Counter.HISTORY);
+        long historyId = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
         LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> ctx.bean(HistoryRepository.class).insert(
                 new HistoryEntry(historyId, T0, Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED,
                         HistoryEntity.ISSUE, issue, HistoryOp.TRANSITION, from.name(), to.name(), JsonDocument.EMPTY_OBJECT,
-                        null, "moved", null, null, null, OperationKey.parse(UUID.randomUUID().toString()), null, null))));
+                        null, "the issue changes state", null, null, null,
+                        OperationKey.parse(UUID.randomUUID().toString()), null, null))));
         return historyId;
     }
 }
