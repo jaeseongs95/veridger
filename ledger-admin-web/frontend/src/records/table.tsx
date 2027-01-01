@@ -395,9 +395,9 @@ function Table<T>(props: TableProps<T>) {
                               !tall && (address || onOpen) ? "truncate" : "break-words",
                             )
                           : cx(
-                              "whitespace-nowrap",
-                              !fixed && "max-w-96 has-data-whole:max-w-none",
-                              column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal"),
+                              // a value such as a date takes more lines in a column that was made narrower than it
+                              fixed ? "whitespace-normal" : "max-w-96 whitespace-nowrap has-data-whole:max-w-none",
+                              column.wrap && !fixed && "@max-3xl:min-w-32 @max-3xl:whitespace-normal",
                             ),
                       )}
                     >
