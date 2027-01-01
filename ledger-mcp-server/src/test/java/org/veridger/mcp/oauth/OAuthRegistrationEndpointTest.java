@@ -135,7 +135,7 @@ class OAuthRegistrationEndpointTest {
         verifyNoInteractions(unused);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWG01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8871")
     @Test
     @DisplayName("A body that cannot be read is a failure of the server and no refusal of the protocol, and a "
             + "client that went away is not reported as one")

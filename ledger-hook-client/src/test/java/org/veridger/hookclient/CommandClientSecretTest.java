@@ -35,7 +35,7 @@ class CommandClientSecretTest {
         assertThat(CommandClient.mayHoldSecret("attachments-upload", option)).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8863")
     @Test
     @DisplayName("after -- a word is an operand: it asks for no help, names no option that may hold a secret, and the first operand names the command")
     void aWordAfterTheEndOfTheOptionsIsAnOperand() {

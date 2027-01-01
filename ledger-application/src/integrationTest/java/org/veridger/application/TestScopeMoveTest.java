@@ -427,7 +427,7 @@ class TestScopeMoveTest {
         assertThat(members(s, task)).containsExactly(one);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10786")
     @Test
     @DisplayName("a batch that moves a scope pins the summaries of the milestone it leaves and of its target in the order of "
             + "their ids, whichever of the two it leaves: while it waits for the first it does not hold the second")
@@ -458,7 +458,7 @@ class TestScopeMoveTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10787")
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"a link added to the scope", "the case linked to the milestone",
             "all active cases linked to the milestone"})
@@ -496,7 +496,7 @@ class TestScopeMoveTest {
         assertThat(drops.ofMilestone(targetId, List.of(back))).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10788")
     @Test
     @DisplayName("a move of the scope of verified work keeps nothing for a reviewer, as a change of its links does")
     void aMoveOfVerifiedWorkKeepsNothingAsDropped(Scenario s) {

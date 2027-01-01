@@ -120,7 +120,7 @@ class SharedRowsRulesTest {
         assertThat(found.unguarded()).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8870")
     @Test
     @DisplayName("the lock of a method, also of a nested class, ends with that method, and only a lock of the reached rows that "
             + "holds them alone counts, for a revocation of everything and a change of a setting too")

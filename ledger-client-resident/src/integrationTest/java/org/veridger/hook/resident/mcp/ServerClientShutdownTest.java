@@ -22,7 +22,7 @@ import org.veridger.testing.Waits;
 @VeridgerKind("INT")
 class ServerClientShutdownTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10785")
     @Test
     @DisplayName("the program ends although a request of the MCP address to the server has no answer yet, and the request ends with it")
     void theEndOfTheProgramDoesNotWaitForTheServer() throws Exception {

@@ -575,7 +575,7 @@ class TestScopeReviewTest {
         write(s, entity, id, version.getAsLong(), field, "1. Pays\n2. Ships\n");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10789")
     @Test
     @DisplayName("an item asked back whose linked case was retired is shown as not met, as the completion of the specification "
             + "decides it")
@@ -599,7 +599,7 @@ class TestScopeReviewTest {
         Expect.fails(() -> complete(s, "spec", spec, version.getAsLong()), TransitionCode.ITEMS_NOT_RETURNED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10790")
     @Test
     @DisplayName("an item asked back from a task that left the milestone of its links is shown as not met, as the completion "
             + "decides it")

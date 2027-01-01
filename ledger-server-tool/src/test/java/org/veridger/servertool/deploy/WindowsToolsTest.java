@@ -20,7 +20,7 @@ import org.veridger.servertool.deploy.HostCommands.CommandResult;
 @VeridgerKind("UNIT")
 class WindowsToolsTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8861")
     @Test
     @DisplayName("a system tool is run only below an absolute SystemRoot: without one, or with a relative one, nothing is started")
     void noToolIsRunWithoutAnAbsoluteSystemRoot(@TempDir Path temp) {

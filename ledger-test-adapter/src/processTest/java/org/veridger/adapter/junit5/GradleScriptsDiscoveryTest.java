@@ -317,7 +317,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(kept).hasContent("kept");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWD01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1757")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("a build whose parts folder of a task is a link fails and says so, and leaves the files behind the link")
@@ -335,7 +335,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(elsewhere.resolve("kept.txt")).hasContent("kept");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWD02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1758")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("while the daemon of the build itself holds the parts folder, a build fails and says so")

@@ -93,7 +93,7 @@ class HelpEntryPointTest {
         assertThat(captured.getAll()).contains("Unknown command.").contains(Bundles.ENGLISH.load().getProperty("usage.header"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1755")
     @Test
     @DisplayName("--help after -- is the argument of the command and no request for help: install-default refuses it with exit code 2")
     void helpAfterTheEndOfTheOptionsIsAnArgument() throws Exception {

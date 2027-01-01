@@ -97,7 +97,7 @@ class AdapterRepositoryContractTest {
                 .check(adapterClasses);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8868")
     @Test
     @DisplayName("Both Gradle scripts hold and empty the parts folders with the same code")
     void theGradleScriptsHoldThePartsAlike() throws IOException {

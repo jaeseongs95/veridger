@@ -137,7 +137,7 @@ class ServiceStartHoldTest {
         assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8860")
     @Test
     @DisplayName("the record that an ended run left goes with the new registration, also when no service is installed to be held")
     void aLeftRecordGoesWhenNoServiceWasInstalled() throws Exception {

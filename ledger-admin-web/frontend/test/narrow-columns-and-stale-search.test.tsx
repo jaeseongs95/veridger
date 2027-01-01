@@ -42,7 +42,7 @@ async function searched(first: string, answers: Record<string, ReturnType<typeof
 
 test(
   "words pasted over searched ones leave nothing of the old answer to Enter, which opens the new answer once it has come",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH01", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8872", async () => {
     const answers = { first: hit("STUDIO-I-0001", "Found first"), second: hit("STUDIO-I-0002", "Found second") };
     const { user, sent, box, release } = await searched("first", answers);
 
@@ -63,7 +63,7 @@ test(
 
 test(
   "a changed last letter of the searched words leaves nothing of the old answer to Enter",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH02", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8873", async () => {
     const answers = { "I-1401": hit("STUDIO-I-1401", "The old one"), "I-1402": hit("STUDIO-I-1402", "The new one") };
     const { user, sent, box, release } = await searched("I-1401", answers);
 
@@ -80,7 +80,7 @@ test(
 
 test(
   "the dialog that links a record offers no record of older words while newer ones are looked for",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH03", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8874", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       Response.json([{ id: "STUDIO-I-0901", title: "Slow start", state: "OPEN", linked: false }]),
     );
@@ -100,7 +100,7 @@ test(
 
 test(
   "an Enter that tells of a composition by its key code alone is held back",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH04", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8875", () => {
     render(<input aria-label="words" onKeyDown={holdComposingEnter} />);
     const input = screen.getByRole("textbox", { name: "words" });
     expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(false);
@@ -110,7 +110,7 @@ test(
 
 test(
   "the links that switch the rows of a list keep the number of rows that the address gives",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH05", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8876", async () => {
     const limitsOf = async (name: string, links: () => HTMLElement[]) => {
       const page = await sample(name);
       await openPage({ ...page, url: `${page.url}&limit=10` });
@@ -131,7 +131,7 @@ test(
 
 test(
   "a link among the words that name what is left out of a milestone has a line under it",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH06", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8877", async () => {
     const page = await sample("ms-issues");
     const milestone = { ...(page.props.milestone as object), closedUnverified: 1, unverifiedIssues: 1 };
     await openPage(withProps(page, { milestone }));
@@ -142,7 +142,7 @@ test(
 
 test(
   "a filled button has a border, which a high contrast theme shows where it takes the background away",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH07", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8878", () => {
     render(
       <KitContext value={kit}>
         <Button look="primary">primary</Button>
@@ -192,7 +192,7 @@ function laidOut() {
 
 test(
   "the button of the columns takes a column of its own where the last one is too narrow to hold it beside its head",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH08", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8879", () => {
     const narrow = table(`name~300.state~${MIN_WIDTH}`);
     expect(laidOut()).toMatchObject({ width: "404", columns: ["300", "56", null], ownColumn: true });
     narrow.unmount();
@@ -204,7 +204,7 @@ test(
 
 test(
   "the column at the end and the width of the table take one width for the button that says how many columns are left out",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH09", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8880", () => {
     // a box of 500 that the chosen widths of 600 overflow, so that the column without one is left out
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(700);
@@ -223,7 +223,7 @@ test(
 
 test(
   "a width is rounded up to a whole pixel and is never under the least one",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH10", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8881", () => {
     expect(clampWidth(100.1)).toBe(101);
     expect(clampWidth(1)).toBe(MIN_WIDTH);
   }),
@@ -231,7 +231,7 @@ test(
 
 test(
   "a value takes more lines in a column of a chosen width, and stays on one where the browser chooses the widths",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH11", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8882", async () => {
     const value = () => screen.getByRole("cell", { name: "open" }).classList;
     const chosen = table("");
     expect(value()).toContain("whitespace-nowrap");
@@ -248,7 +248,7 @@ test(
 
 test(
   "the title of a link in a text shows no character that cannot be seen",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH12", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8883", () => {
     render(<Markdown text={'[there](https://example.com "a\u202eb") [here](/issues "c\u202ed")'} />);
     expect(screen.getByRole("link", { name: "there" }).getAttribute("title")).toBe("ab");
     expect(screen.getByRole("link", { name: "here" }).getAttribute("title")).toBe("cd");
@@ -257,7 +257,7 @@ test(
 
 test(
   "the dot between two parts of the progress goes with the part after it, whose room of the dot is cut off at the start of a line",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWH13", () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8884", () => {
     const counts = { items: 3, closedUnverified: 0, verifiedItems: 1, reportedItems: 1, unworkedItems: 1, itemTestsTotal: 0, testsTotal: 0 };
     render(<MilestoneProgress m={counts as Readiness} />);
 

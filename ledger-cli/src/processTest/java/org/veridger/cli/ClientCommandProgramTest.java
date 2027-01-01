@@ -113,7 +113,7 @@ class ClientCommandProgramTest {
                 .doesNotContain("a-secret");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWC03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1756")
     @Test
     @DisplayName("after -- every word is an operand: a file named --help is measured, and a line whose first operand is no command is refused with every command of ledger-cli")
     void aWordAfterTheEndOfTheOptionsIsAnOperand(@TempDir Path folder) throws Exception {

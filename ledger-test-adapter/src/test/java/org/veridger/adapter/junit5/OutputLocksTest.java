@@ -23,7 +23,7 @@ class OutputLocksTest {
     @TempDir
     Path tmp;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8865")
     @Test
     @DisplayName("A folder in the place of the lock file refuses the run, which leaves its outputs and holds none")
     void aFolderAtTheLockRefuses() throws IOException {
@@ -33,7 +33,7 @@ class OutputLocksTest {
         assertRefused(results);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8866")
     @Test
     @DisplayName("A link or a junction in the place of the lock file refuses the run, which leaves its outputs and holds none")
     void aLinkAtTheLockRefuses() throws IOException {
@@ -45,7 +45,7 @@ class OutputLocksTest {
         assertThat(elsewhere).isEmptyDirectory();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8867")
     @Test
     @DisplayName("A lock file that the run may not write refuses the run, which leaves its outputs and holds none")
     void aReadOnlyLockRefuses() throws IOException {

@@ -298,7 +298,7 @@ class AttachmentKeysCreateTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8885")
     @Test
     @DisplayName("a key folder in a folder that uploads were sent to gets no new key")
     void aKeyFolderInAPlaceForFilesGetsNoNewKey() throws IOException {
@@ -310,7 +310,7 @@ class AttachmentKeysCreateTest {
         assertThat(inPlace).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWI02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8886")
     @Test
     @DisplayName("a key folder that is a link into a folder that uploads were sent to or that can be selected is not read, by id "
             + "or at a start")

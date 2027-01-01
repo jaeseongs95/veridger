@@ -416,7 +416,7 @@ class DynamicCodeRulesTest {
                 .flatMap(List::stream).toList());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8869")
     @Test
     @DisplayName("the rule finds a call that is split over lines, an inline script of Python or Node in a workflow, and a script "
             + "element whose type the next line does not only set to JSON")

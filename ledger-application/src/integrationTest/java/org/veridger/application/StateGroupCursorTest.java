@@ -21,7 +21,7 @@ import org.veridger.domain.error.ValidationReason;
 @LedgerServiceTest
 class StateGroupCursorTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10792")
     @Test
     @DisplayName("a damaged cursor sent with a group of record states is refused, as with any other group, and without one "
             + "the page is empty")

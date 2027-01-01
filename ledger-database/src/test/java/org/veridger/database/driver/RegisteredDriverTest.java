@@ -169,7 +169,7 @@ class RegisteredDriverTest {
                 .isEqualTo("jdbc:sqlserver://host;password=***");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8854")
     @ParameterizedTest
     @ValueSource(strings = {
         "jdbc:oracle:thin:\"alice@corp.com\"/Zq7#Kx9v@//host:1521/svc",
@@ -203,7 +203,7 @@ class RegisteredDriverTest {
         assertThat(JdbcUrlSecrets.carriesPassword(url)).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8855")
     @ParameterizedTest
     @ValueSource(strings = {
         "jdbc:postgresql://host/db",

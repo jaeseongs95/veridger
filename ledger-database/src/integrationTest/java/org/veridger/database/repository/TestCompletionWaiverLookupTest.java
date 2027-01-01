@@ -35,7 +35,7 @@ class TestCompletionWaiverLookupTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWF05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10791")
     @Test
     @DisplayName("no milestone or no record reads nothing, and more than one chunk of milestones is read by one statement each "
             + "with the latest completion of every pair")

@@ -302,7 +302,7 @@ class AotStartTest {
         assertThat(started).noneMatch(command -> command.stream().anyMatch(word -> word.contains("/run/mcp/")));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8856")
     @Test
     @DisplayName("the folder that the account of the services had is taken back with its mode, so a closed folder and the folders "
             + "below it neither lose the cache nor stay behind")
@@ -335,7 +335,7 @@ class AotStartTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8857")
     @Test
     @DisplayName("a file that a writer keeps growing is copied no further than it was when asked, and counts as failed")
     void aGrowingFileIsNotCopiedWithoutEnd() throws Exception {
@@ -352,7 +352,7 @@ class AotStartTest {
         assertThat(copy.toString(StandardCharsets.UTF_8)).isEqualTo("cache");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8858")
     @Test
     @DisplayName("no service is trained with a driver or a folder of secrets that is reached through a link")
     void noServiceIsTrainedThroughALink() throws Exception {
@@ -372,7 +372,7 @@ class AotStartTest {
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8859")
     @Test
     @DisplayName("services are trained with secrets of the caller, and none with a settings file that another account can change")
     void noServiceIsTrainedWithSettingsThatOthersChange() throws Exception {

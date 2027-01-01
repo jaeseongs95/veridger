@@ -67,7 +67,7 @@ class NarrowAndForcedColorsInTheBrowserTest {
         return base() + "/issues?project=" + project.project();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10793")
     @Test
     @DisplayName("in the forced colors of a high contrast theme a filled button keeps a border that shows")
     void aFilledButtonKeepsAnEdgeInForcedColors() throws Exception {
@@ -85,7 +85,7 @@ class NarrowAndForcedColorsInTheBrowserTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10794")
     @Test
     @DisplayName("the link that skips to the content is high enough for a pointer and a finger when it has the focus")
     void theFocusedSkipLinkIsLargeEnoughToPress() throws Exception {
@@ -104,7 +104,7 @@ class NarrowAndForcedColorsInTheBrowserTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10795")
     @Test
     @DisplayName("the last column of a list made as narrow as it gets keeps a link to sort it that a pointer can press")
     void theNarrowestLastColumnKeepsItsSortLink() throws Exception {
@@ -126,7 +126,7 @@ class NarrowAndForcedColorsInTheBrowserTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWH04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10796")
     @Test
     @DisplayName("the column of the button of the columns is wider than the button where chosen widths scroll and hide columns")
     void theColumnOfTheButtonHoldsTheWordsOfTheHiddenColumns() throws Exception {

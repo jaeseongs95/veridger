@@ -155,7 +155,7 @@ class OwnedPathTest {
         assertThatThrownBy(() -> OwnedPath.require(posix.path("/absent"), OWNER.name(), HOST)).isInstanceOf(NoSuchFileException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8862")
     @Test
     @DisplayName("ACL: a path of an account that the caller counts as its own is accepted, with all that it may do")
     void anAccountThatCountsAsOnesOwnIsAccepted() {
