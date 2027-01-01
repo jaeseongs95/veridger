@@ -21,6 +21,7 @@ import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.files.CommandOutput;
+import org.veridger.files.CommandWords;
 
 /**
  * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start}, {@code ... stop} and {@code ... mcp}, and the way
@@ -107,7 +108,7 @@ public final class Main {
             }
         }
         boolean ticket = false;
-        for (String argument : arguments) {
+        for (String argument : CommandWords.beforeEndOfOptions(arguments)) {
             ticket |= argument.startsWith("--") && argument.endsWith(TICKET_FROM_INPUT);
         }
         return new CommandRequest(List.of(arguments), folder.toString(), Locale.getDefault().toLanguageTag(),
@@ -116,7 +117,7 @@ public final class Main {
 
     /** Whether the caller names the settings files itself: {@code spring.config.*} as an option, a system property or a variable. */
     private static boolean namesSettingsFiles(String[] arguments) {
-        for (String argument : arguments) {
+        for (String argument : CommandWords.beforeEndOfOptions(arguments)) {
             if (argument.startsWith("--" + CommandClient.SETTINGS_FILES)) {
                 return true;
             }

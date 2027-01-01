@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -15,6 +14,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.CommandWords;
 
 /**
  * Has the resident program run a command of {@code ledger-cli}. There is one resident program for the PC, so the command goes to the
@@ -84,16 +84,11 @@ public final class CommandClient {
 
     /** Whether the resident program runs this command line of {@code ledger-cli}. A request for help is no command. */
     public static boolean takes(String... arguments) {
-        List<String> words = List.of(arguments);
-        if (words.isEmpty() || COMMANDS.contains(words.getFirst()) && words.contains(HELP)) {
+        if (arguments.length == 0
+                || COMMANDS.contains(arguments[0]) && CommandWords.beforeEndOfOptions(arguments).contains(HELP)) {
             return false;
         }
-        List<String> operands = new ArrayList<>();
-        for (String word : words) {
-            if (!word.startsWith("--")) {
-                operands.add(word);
-            }
-        }
+        List<String> operands = CommandWords.operands(arguments);
         if (operands.isEmpty() || !COMMANDS.contains(operands.getFirst())) {
             return false;
         }
@@ -105,10 +100,11 @@ public final class CommandClient {
      * Whether a command line can hold a secret, which {@code ledger-cli} then looks for itself: its refusal lists the commands of
      * both sides, and the resident program knows those of its own side alone. An option that names one has a dot or the word
      * {@code token} in its name, or a JDBC URL as its value. The name is read as Spring Boot reads a property name: case, dashes
-     * and other characters that are no letter, digit or dot make no difference, so {@code --tok-en} is {@code --token}.
+     * and other characters that are no letter, digit or dot make no difference, so {@code --tok-en} is {@code --token}. A word
+     * after {@code --} is an operand: {@code ledger-cli} refuses no secret in it, so there is nothing to ask it for.
      */
     public static boolean mayHoldSecret(String... arguments) {
-        for (String argument : arguments) {
+        for (String argument : CommandWords.beforeEndOfOptions(arguments)) {
             if (argument.startsWith("--")) {
                 String option = argument.toLowerCase(Locale.ROOT);
                 int value = option.indexOf('=');
