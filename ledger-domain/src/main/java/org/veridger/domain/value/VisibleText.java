@@ -137,6 +137,14 @@ public final class VisibleText {
     }
 
     /**
+     * Whether {@code cp} is an {@link #isInvisibleEdge} or any control character: what a text that a program reads, such as a
+     * URL, may carry unseen around its words.
+     */
+    public static boolean isBlankOrControl(int cp) {
+        return isInvisibleEdge(cp) || Character.isISOControl(cp);
+    }
+
+    /**
      * Trims leading and trailing invisible edge characters (code-point safe). The edge characters include the white space control
      * characters (TAB, LF, CR, VT, FF and U+001C–U+001F): a validator checks the characters first ({@link #text}).
      */
