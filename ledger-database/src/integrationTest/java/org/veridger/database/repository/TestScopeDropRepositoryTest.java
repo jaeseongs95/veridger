@@ -40,7 +40,8 @@ class TestScopeDropRepositoryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10444")
     @Test
     @DisplayName("a dropped case is forgotten when its task or its milestone has it again and stays otherwise, only the named cases "
-            + "are looked at when they are given, and nothing is deleted when there is no drop")
+            + "are looked at when they are given, nothing is deleted when there is no drop, and no read shows a drop of a case "
+            + "that its owner has again in another milestone")
     void returnedCasesAreForgotten() {
         TestCaseRows rows = new TestCaseRows(ctx.jdbc(), project, T0);
         String id = project.id().value();
@@ -72,6 +73,17 @@ class TestScopeDropRepositoryTest {
         ctx.txVoid(() -> drops.deleteReturned(milestone));
         assertThat(kept(milestone)).containsExactlyInAnyOrder(task.entity() + " " + cases.get(1),
                 ofMilestone.entity() + " " + cases.get(2));
+        assertThat(ctx.tx(() -> drops.countOfMilestone(milestone))).isEqualTo(2);
+
+        // the task holds its dropped case in another milestone while the row of the drop remains
+        String other = rows.milestone("2.0", 2);
+        ctx.txVoid(() -> scopes.replaceMembers(task, id, other, List.of(cases.get(1))));
+        assertThat(kept(milestone)).hasSize(2);
+        assertThat(ctx.tx(() -> drops.ofOwner(task, id))).isEmpty();
+        assertThat(ctx.tx(() -> drops.ofMilestone(milestone, cases))).extracting(TestScopeDropRepository.Drop::caseId)
+                .containsExactly(cases.get(2));
+        assertThat(ctx.tx(() -> drops.countOfMilestone(milestone))).isOne();
+        assertThat(ctx.tx(() -> drops.casePage(milestone, null, "", 10))).containsExactly(cases.get(2));
     }
 
     private List<String> kept(String milestone) {
