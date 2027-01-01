@@ -4,6 +4,7 @@ import { router } from "@inertiajs/react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { asAsked, askedFor } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
@@ -15,22 +16,21 @@ import { type GrantsProps, groupOf, groupsOf } from "./model";
 
 function Sheet({ chosen, onClose }: { chosen: string[]; onClose: () => void }) {
   const { scopes, filter, paging } = useProps<GrantsProps>();
-  const [picked, setPicked] = useState(chosen);
+  // the permissions that are asked for now, or else those of the page
+  const [before] = useState(() => askedFor("/grants")?.getAll("scope").flatMap((value) => value.split(",")).filter(Boolean) ?? chosen);
+  const [picked, setPicked] = useState(before);
   const apply = (scope: string[]) => {
     onClose();
-    router.get(
-      href("/grants", {
-        q: filter.q,
-        host: filter.host,
-        project: filter.project,
-        scope: scope.join(","),
-        status: filter.statusValue === "ANY" ? null : filter.statusValue.toLowerCase(),
-        sort: filter.sortValue === "ALIAS" ? null : filter.sortValue.toLowerCase(),
-        limit: paging.limit,
-      }),
-      {},
-      { preserveScroll: true },
-    );
+    if ([...scope].sort().join() === [...before].sort().join()) return;
+    const others = asAsked("/grants", {
+      q: filter.q,
+      host: filter.host,
+      project: filter.project,
+      status: filter.statusValue === "ANY" ? null : filter.statusValue.toLowerCase(),
+      sort: filter.sortValue === "ALIAS" ? null : filter.sortValue.toLowerCase(),
+      limit: paging.limit,
+    });
+    router.get(href("/grants", { ...others, scope: scope.join(",") }), {}, { preserveState: true, preserveScroll: true });
   };
   return (
     <Dialog open onClose={onClose} title={t("grants.filter.scope")} description={t("grants.filter.anySelected")}>

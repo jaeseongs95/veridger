@@ -18,6 +18,8 @@ export function GuidelinesForm({ initial, maxLength, onClose }: Props) {
   // the version is the one of the latest page, so a text saved by someone else is refused
   const form = usePageForm("/reviews/guidelines", { guidelines: initial.guidelines }, { onSaved: onClose, hidden: { version: initial.version } });
   const [fileError, setFileError] = useState<string>();
+  // the question below sends the version that the text was written over, as the form does
+  const [version] = useState(initial.version);
   const box = useRef<HTMLTextAreaElement>(null);
   const { ask, dialog } = useConfirm();
   const { sheet } = useKit();
@@ -30,7 +32,7 @@ export function GuidelinesForm({ initial, maxLength, onClose }: Props) {
       body: t("reviewGuidelines.clear.body"),
       submit: t("reviewGuidelines.clear.submit"),
       action: "/reviews/guidelines",
-      fields: { guidelines: form.data.guidelines, version: String(initial.version) },
+      fields: { guidelines: form.data.guidelines, version: String(version) },
       onDone: onClose,
     });
   };

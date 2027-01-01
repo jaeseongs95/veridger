@@ -308,7 +308,7 @@ test(
 test(
   "the dot between two parts of the progress goes with the part after it, whose room of the dot is cut off at the start of a line",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8884", () => {
-    const counts = { items: 3, closedUnverified: 0, verifiedItems: 1, reportedItems: 1, unworkedItems: 1, itemTestsTotal: 0, testsTotal: 0 };
+    const counts = { items: 3, closedUnverified: 0, verifiedItems: 1, reportedItems: 1, unworkedItems: 1, testsTotal: 0 };
     render(<MilestoneProgress m={counts as Readiness} />);
 
     const dots = [...screen.getByRole("img").parentElement!.querySelectorAll('[aria-hidden="true"]')].filter((one) => one.textContent === "·");

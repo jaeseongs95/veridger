@@ -9,6 +9,7 @@ import { cx } from "./cx";
 import { FooterPlace } from "./dialog-footer";
 import { DialogForms, keepFocus, wayBack } from "./dialog-state";
 import { useLeaveGuard } from "./leave-guard";
+import { Lock } from "./lock";
 import { useScrollStop } from "./scrolls";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
@@ -72,7 +73,7 @@ export function Dialog({
     return () => keepFocus(false, way.current);
   }, [open]);
   const { guard, question } = useLeaveGuard(onClose);
-  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
+  const [foot, setFoot] = useState<HTMLFieldSetElement | null>(null);
   const place = sheet
     ? "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-lg [@media(max-height:500px)]:max-h-dvh pb-[env(safe-area-inset-bottom)] data-starting-style:translate-y-full data-ending-style:translate-y-full"
     : side
@@ -101,13 +102,15 @@ export function Dialog({
           <Content inside={inside} open={open} name={title}>
             <DialogForms value={guard}>
               <FooterPlace value={foot}>
-                {/* opened again before it has left, it starts anew */}
-                <Fragment key={opening.current.times}>{children}</Fragment>
+                {/* opened again before it has left, it starts anew; its page may be old, such as after a return of the browser */}
+                <Lock>
+                  <Fragment key={opening.current.times}>{children}</Fragment>
+                </Lock>
               </FooterPlace>
             </DialogForms>
           </Content>
           {/* the actions of the content are drawn here: after it in the order of the focus, and never over it */}
-          <div ref={setFoot} inert={!open} className="border-t px-5 py-3 empty:hidden" />
+          <Lock ref={setFoot} inert={!open} className="border-t px-5 py-3 empty:hidden" />
           {question}
         </Base.Popup>
       </Base.Portal>

@@ -2,12 +2,16 @@
 
 package org.veridger.admin.console;
 
+import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.util.WebUtils;
 
 /**
  * Paging of a list that the services page by cursor. The page keeps the cursors of the pages before it in the
@@ -25,6 +29,12 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
     public static final int DEFAULT_LIMIT = 25;
     public static final int MAX_LIMIT = 100;
     public static final int MAX_TRAIL = 200;
+    /**
+     * The cookie in which a browser tells the rows of its lists ({@code rows.ts}): the number the person chose, or else, after
+     * {@value #FITTING}, the number its window showed last. A number that is none of {@link #SIZES} is ignored.
+     */
+    public static final String ROWS_COOKIE = "LEDGER_ADMIN_ROWS";
+    private static final String FITTING = "fit-";
     private static final String FIRST_PAGE = "-";
     private static final String CURSOR = "cursor";
     private static final String BACK = "back";
@@ -36,9 +46,39 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
      */
     public static final List<Integer> SIZES = List.of(10, 15, 25, 50, 100);
 
-    /** The rows per page asked for, within 1 to {@value #MAX_LIMIT}; {@value #DEFAULT_LIMIT} when absent. */
+    /**
+     * The rows per page of a list page: those its address asks for, within 1 to {@value #MAX_LIMIT}; without them those of
+     * the cookie of the browser, else {@value #DEFAULT_LIMIT}.
+     */
     public static int limitOf(@Nullable Integer requested) {
+        return limitOf(requested, DEFAULT_LIMIT);
+    }
+
+    /**
+     * As {@link #limitOf(Integer)} for a list that has {@code otherwise} rows while the browser tells none. It takes a chosen
+     * number as it is, but one that only fitted a window no higher than {@code otherwise}.
+     */
+    static int limitOf(@Nullable Integer requested, int otherwise) {
+        return requested == null ? toldByBrowser(otherwise) : Math.clamp(requested, 1, MAX_LIMIT);
+    }
+
+    /** The rows per page of a request that is no list page, which reads no cookie. */
+    public static int apiLimitOf(@Nullable Integer requested) {
         return requested == null ? DEFAULT_LIMIT : Math.clamp(requested, 1, MAX_LIMIT);
+    }
+
+    private static int toldByBrowser(int otherwise) {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
+            return otherwise;
+        }
+        Cookie cookie = WebUtils.getCookie(attributes.getRequest(), ROWS_COOKIE);
+        if (cookie == null) {
+            return otherwise;
+        }
+        boolean fitting = cookie.getValue().startsWith(FITTING);
+        String number = fitting ? cookie.getValue().substring(FITTING.length()) : cookie.getValue();
+        return SIZES.stream().filter(size -> size.toString().equals(number)).findFirst()
+                .map(size -> fitting ? Math.min(size, otherwise) : size).orElse(otherwise);
     }
 
     /**

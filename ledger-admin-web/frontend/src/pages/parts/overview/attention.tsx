@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
 import { ChevronDown, List } from "lucide-react";
 import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
@@ -12,6 +11,7 @@ import { Disclosure, Empty, Section } from "@/ui/layout";
 import { Menu } from "@/ui/menu";
 import { Code, None, Time } from "@/ui/text";
 import type { AttentionCount, OverviewProps } from "./types";
+import { Link } from "@/ui/link";
 
 /** The rows the overview shows of a queue; the list of a kind has the rest. */
 const SHOWN = 10;
@@ -23,6 +23,8 @@ function KindChip({ address, current, name, count }: { address: string; current:
     <li>
       <Link
         href={address}
+        // the same page with other rows: the chip keeps the focus
+        preserveState
         preserveScroll
         aria-current={current ? "true" : undefined}
         className="flex min-h-8 min-w-11 items-center justify-center gap-1.5 rounded-md border border-control bg-surface px-3 text-sm hover:bg-hover aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent touch:min-h-11"
@@ -152,7 +154,8 @@ export function Attention() {
     >
       {/* a phone keeps the kinds closed, so that the rows are on the first screen */}
       {device === "phone" ? (
-        <Disclosure title={`${t("overview.attention.kinds")}: ${selected ? label("attention", selected) : t("overview.attention.all")}`}>
+        // closed again once a kind is chosen, so that its rows are on the first screen
+        <Disclosure key={selected} title={`${t("overview.attention.kinds")}: ${selected ? label("attention", selected) : t("overview.attention.all")}`}>
           {tabs}
         </Disclosure>
       ) : (

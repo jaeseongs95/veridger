@@ -8,7 +8,8 @@ import { label, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
 import type { Paging, Refusal } from "@/lib/types";
 import { anyOption, useFilters } from "@/records/filters";
-import { RecordLink, TextParts, textPart } from "@/records/item/sections";
+import { RecordLink } from "@/records/item/references";
+import { TextParts, textPart } from "@/records/item/sections";
 import { Button, ButtonLink } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
@@ -200,7 +201,7 @@ function Results() {
           )
         }
       />
-      <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} />
+      <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} part />
     </Section>
   );
 }

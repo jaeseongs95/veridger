@@ -2,12 +2,14 @@
 import { router, usePage } from "@inertiajs/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { askedFor, stepAsAsked, useAsked } from "@/lib/asked";
 import { count } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { chooseRows, chosenRows, fittingRows } from "@/lib/rows";
+import { chooseRows, fittingRows, rememberRows } from "@/lib/rows";
 import type { Paging } from "@/lib/types";
 import { Button, ButtonLink } from "@/ui/button";
 import { Select } from "@/ui/field";
+import { PAGE_ROWS } from "@/ui/more";
 
 /** The present address with another number of rows, from its first page. */
 function sized(url: string, size: string): string {
@@ -18,36 +20,43 @@ function sized(url: string, size: string): string {
   return `${path}?${parameters}`;
 }
 
-/** The pages that were read again for their rows; two lists of one page ask once. */
-const reread = new WeakSet<object>();
-
 /**
- * A list that the address gives no size is read again with the size the person chose, or else with as many rows as the window
- * shows. Only a first page that the server drew from its list address is read again: a message or a refused form stays.
+ * Remembers for the next openings how many rows of this list the window shows; the list on the screen stays as the server
+ * answered it. The count goes up to the rows of a list without a choice, also where this answer holds fewer. A list that is a
+ * part of a page stands lower, so what the window shows of it is not remembered.
  */
-function useRowsOfTheWindow(paging: Paging, shown: number, sizes: number[] | undefined) {
+function useRememberedRows(sizes: number[] | undefined, part: boolean) {
   const { url, props } = usePage();
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
+    if (!sizes?.length) return;
+    // a message or a refused form takes room above the list, which it does not take at the next opening
     const { flashKey, flashWarningKey, errors, dialogRefused } = props as Record<string, unknown>;
-    if (!sizes?.length || paging.number !== 1 || reread.has(props) || new URLSearchParams(url.split("?", 2)[1]).has("limit")) return;
     if (flashKey || flashWarningKey || dialogRefused || Object.keys(errors ?? {}).length > 0) return;
-    const chosen = chosenRows();
-    const wanted =
-      chosen !== null && sizes.includes(chosen) ? chosen : fittingRows(nav.current?.previousElementSibling, sizes, paging.limit);
-    // a list that is shown whole stays so
-    if (wanted === null || wanted === paging.limit || !(paging.nextHref || shown > wanted)) return;
-    reread.add(props);
-    router.get(sized(url, String(wanted)), {}, { replace: true, preserveState: true, preserveScroll: true });
-    // once for each address: what the page shows after a form of its own stays as the server drew it
+    rememberRows(part ? null : fittingRows(nav.current?.previousElementSibling, sizes, PAGE_ROWS));
+    // once for each address
   }, [url]);
   return nav;
 }
 
 /** Which rows of the list are on the screen, and the ways to the rows before and after them. */
-export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?: number | null; shown: number; sizes?: number[] }) {
+export function Pager({
+  paging,
+  total,
+  shown,
+  sizes,
+  part = false,
+}: {
+  paging: Paging;
+  total?: number | null;
+  shown: number;
+  sizes?: number[];
+  /** The list is a part of the page of a record or a milestone. */
+  part?: boolean;
+}) {
   const { url } = usePage();
-  const nav = useRowsOfTheWindow(paging, shown, sizes);
+  const nav = useRememberedRows(sizes, part);
+  useAsked();
   if (shown === 0) return null;
   const first = (paging.number - 1) * paging.limit + 1;
   const range = `${count(first)}–${count(first + shown - 1)}`;
@@ -67,14 +76,16 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
           options={sizes.map((size) => ({ value: String(size), label: t("ui.rows", size) }))}
           onChange={(event) => {
             chooseRows(Number(event.target.value));
-            router.get(sized(url, event.target.value), {}, { preserveState: true });
+            const [path = ""] = url.split("?", 1);
+            const asked = askedFor(path);
+            router.get(sized(asked ? `${path}?${asked}` : url, event.target.value), {}, { preserveState: true });
           }}
         />
       )}
       {(paging.previousHref || paging.nextHref) &&
         steps.map((step) =>
           step.href ? (
-            <ButtonLink key={step.rel} keep rel={step.rel} href={step.href} label={step.label} icon={step.icon} />
+            <ButtonLink key={step.rel} keep rel={step.rel} href={stepAsAsked(step.href, url)} label={step.label} icon={step.icon} />
           ) : (
             <Button key={step.rel} label={step.label} icon={step.icon} disabled />
           ),

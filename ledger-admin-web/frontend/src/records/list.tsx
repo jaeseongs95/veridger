@@ -4,6 +4,7 @@ import { ArrowUpDown, Flag } from "lucide-react";
 import type { ReactNode } from "react";
 import { type Column, type Filter, useKit } from "@/devices/kit";
 import { useApp, useProps } from "@/lib/app";
+import { sortAsAsked, useAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { type LabelKind, label, localName } from "@/lib/labels";
 import type { CodeValue, DateFilter, DateSort, ListPage, Paging, ProjectChoice } from "@/lib/types";
@@ -156,6 +157,7 @@ export const TimeFact = ({ name, at }: { name: string; at: string }) => (
  */
 export function SortMenu({ sorts }: { sorts: { name: string; sort: DateSort | undefined }[] }) {
   const { device } = useKit();
+  useAsked();
   const known = sorts.filter((one): one is { name: string; sort: DateSort } => !!one.sort);
   if (device !== "phone" || known.length === 0) return null;
   const now = known.find((one) => one.sort.ariaSort);
@@ -171,7 +173,7 @@ export function SortMenu({ sorts }: { sorts: { name: string; sort: DateSort | un
       }
       actions={known.map(({ name, sort }) => ({
         label: t(sort.ariaSort === "descending" ? "sort.oldest" : "sort.newest", name),
-        href: sort.href,
+        href: sortAsAsked(sort.href),
         keep: true,
       }))}
     />

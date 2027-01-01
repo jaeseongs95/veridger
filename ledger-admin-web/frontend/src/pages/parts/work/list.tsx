@@ -9,7 +9,7 @@ import {
   createdColumn, type DatedList, datesFilter, EmptyList, idColumn, type ListProps, milestoneColumn, milestoneFilter, MilestoneFact, type MilestoneOptions, useOwnerFilter, SortMenu, TimeFact, updatedColumn,
   valueOptions,
 } from "@/records/list";
-import { Who } from "@/records/item/sections";
+import { Who } from "@/records/item/references";
 import { Status } from "@/ui/status";
 
 export interface WorkRow {

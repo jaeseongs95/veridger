@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Popover } from "@base-ui/react/popover";
-import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
+import { sortAsAsked, useAsked } from "@/lib/asked";
 import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
@@ -12,14 +12,16 @@ import { useRows } from "@/ui/more";
 import { useColumnMove } from "./column-drag";
 import { ColumnHandle } from "./column-handle";
 import { ColumnSettings, ColumnSettingsButton } from "./column-settings";
+import { Link } from "@/ui/link";
 
 function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   const { sort } = column;
+  useAsked();
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
     <Link
-      href={sort.href}
+      href={sortAsAsked(sort.href)}
       preserveScroll
       preserveState
       draggable={false}

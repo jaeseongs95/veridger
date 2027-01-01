@@ -8,6 +8,7 @@
  "oauthEnabled": true,
   "attachments": true,
  "sourceUrl": "https://github.com/jaeseongs95/veridger",
+ "keep": true,
  "csrf": "csrf-token",
  "reauthErrorKey": null,
  "reauthSpent": false,

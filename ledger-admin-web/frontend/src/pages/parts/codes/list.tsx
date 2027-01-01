@@ -60,6 +60,7 @@ export function CodeList({ group, edit, changeState }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox live label={t("codes.search.label")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         <SelectPill
+          atOnce
           filter={{
             type: "select",
             multiple: true,

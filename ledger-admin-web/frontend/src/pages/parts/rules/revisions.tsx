@@ -3,6 +3,7 @@ import { router } from "@inertiajs/react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { asAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import type { Ask } from "@/ui/confirm";
 import { label, useNames } from "@/lib/labels";
@@ -67,14 +68,16 @@ function Comparison({ space }: { space: Space }) {
   const to = String(toRev ?? "");
   const options = revisions.map((revision) => ({ value: String(revision.revNo), label: String(revision.revNo) }));
   // a choice is compared at once, as a filter is applied
-  const compare = (fromRev: string, toRev: string) => router.get(href(space.path, { tab: "revisions", fromRev, toRev }), {}, { preserveScroll: true, preserveState: true });
+  // the side that was not chosen now is the one asked for last, if that is still on its way
+  const compare = (changed: { fromRev?: string; toRev?: string }) =>
+    router.get(href(space.path, { tab: "revisions", ...asAsked(space.path, { fromRev: from, toRev: to }), ...changed }), {}, { preserveScroll: true, preserveState: true });
   return (
     <Section quiet title={t("rules.revisions.diffTitle")}>
       <div className="flex flex-wrap items-end gap-3">
         <Field label={t("rules.revisions.fromRev")}>
-          {(control) => <Select {...control} value={from} onChange={(event) => compare(event.target.value, to)} options={[{ value: "0", label: t("rules.revisions.revZero") }, ...options]} />}
+          {(control) => <Select {...control} value={from} onChange={(event) => compare({ fromRev: event.target.value })} options={[{ value: "0", label: t("rules.revisions.revZero") }, ...options]} />}
         </Field>
-        <Field label={t("rules.revisions.toRev")}>{(control) => <Select {...control} value={to} onChange={(event) => compare(from, event.target.value)} options={options} />}</Field>
+        <Field label={t("rules.revisions.toRev")}>{(control) => <Select {...control} value={to} onChange={(event) => compare({ toRev: event.target.value })} options={options} />}</Field>
       </div>
       {revDiff && revDiff.added.length + revDiff.changed.length + revDiff.retired.length === 0 && <p className="text-muted">{t("rules.revisions.diffNone")}</p>}
       {revDiff && (

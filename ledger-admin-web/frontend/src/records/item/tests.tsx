@@ -18,7 +18,8 @@ import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
 import { useStepBack } from "@/ui/step-back";
 import { Code, None, TextLink, Time } from "@/ui/text";
-import { RecordLink, WaivedNotice, Who } from "./sections";
+import { RecordLink, Who } from "./references";
+import { WaivedNotice } from "./sections";
 import type { ItemPage, TestsCard } from "./types";
 
 type Asked = TestsCard["asked"][number];

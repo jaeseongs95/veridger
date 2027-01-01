@@ -4,7 +4,7 @@ import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { WorkDetail, type WorkItem } from "@/pages/parts/work/detail";
 import { type SpecCase, SpecCases } from "@/pages/parts/work/spec-cases";
-import { RecordLink } from "@/records/item/sections";
+import { RecordLink } from "@/records/item/references";
 import type { Change, ItemPage } from "@/records/item/types";
 import { Badge } from "@/ui/status";
 

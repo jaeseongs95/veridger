@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.page;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.context.MessageSource;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.FlashMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
+import org.veridger.admin.app.AdminMode;
+import org.veridger.admin.app.LedgerSourceProperties;
+import org.veridger.admin.console.OAuthUiProperties;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** What a browser is told beside a page: the scripts to fetch at once, and what it may keep of the page. */
+@VeridgerKind("UNIT")
+class PageFirstVisitTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private PageRenderer renderer(AdminMode mode) {
+        return beans.open(givens -> {
+            givens.registerBean(AdminMode.class, () -> mode);
+            givens.registerBean(LedgerSourceProperties.class,
+                    () -> new LedgerSourceProperties(LedgerSourceProperties.PUBLIC_REPOSITORY));
+            givens.registerBean(OAuthUiProperties.class, () -> new OAuthUiProperties(false, "http://127.0.0.1:8765/mcp"));
+            givens.registerBean(ServerProperties.class, ServerProperties::new);
+            givens.registerBean("messageSource", MessageSource.class, () -> {
+                StaticMessageSource messages = new StaticMessageSource();
+                messages.addMessage("app.name", Locale.KOREAN, "Veridger");
+                return messages;
+            });
+            givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
+        }, AdminTestBeans.Rendering.class).getBean(PageRenderer.class);
+    }
+
+    /** Signed in without being the owner, so the shell reads no catalog. */
+    private static void signIn() {
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated("someone", null,
+                List.of(new SimpleGrantedAuthority("ROLE_PASSKEY"))));
+    }
+
+    /** A request of a browser at an address that it trusts. */
+    private static MockHttpServletRequest trusted() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+        request.addHeader("Sec-Fetch-Mode", "navigate");
+        return request;
+    }
+
+    private static JsonNode page(PageRenderer renderer, String component, MockHttpServletRequest request) {
+        request.addHeader("X-Inertia", "true");
+        return JSON.readTree(renderer.render(component, Map.of(), request, Locale.KOREAN).body());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8930")
+    @Test
+    @DisplayName("the document of a first visit preloads the chunks of the page, its kit and its texts, each once and not the "
+            + "entry script")
+    void theDocumentPreloadsItsChunks() throws IOException {
+        JsonNode manifest;
+        try (InputStream in = new ClassPathResource("static/app/manifest.json").getInputStream()) {
+            manifest = JSON.readTree(in.readAllBytes());
+        }
+
+        String document = renderer(AdminMode.CONSOLE)
+                .render("login", Map.of(), new MockHttpServletRequest("GET", "/login"), Locale.KOREAN).body();
+
+        List<String> preloaded = Pattern.compile("<link rel=\"modulepreload\" href=\"([^\"]+)\">").matcher(document)
+                .results().map(found -> found.group(1)).toList();
+        assertThat(preloaded).doesNotHaveDuplicates()
+                .contains(file(manifest, "src/pages/shared/login.tsx"), file(manifest, "src/devices/desktop/kit.tsx"),
+                        file(manifest, "virtual:messages/ko"))
+                .doesNotContain(file(manifest, "src/main.tsx"), file(manifest, "virtual:messages/en"));
+    }
+
+    private static String file(JsonNode manifest, String key) {
+        assertThat(manifest.path(key).path("file").isString()).as(key).isTrue();
+        return "/app/" + manifest.path(key).path("file").asString();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8931")
+    @Test
+    @DisplayName("a page may be kept, except one that a redirect brought values to, an error page, one without a sign-in and "
+            + "one of the setup")
+    void whatMayBeKept() {
+        PageRenderer console = renderer(AdminMode.CONSOLE);
+        assertThat(page(console, "tasks", trusted()).at("/props/app/keep").asBoolean(true)).isFalse();
+
+        signIn();
+
+        assertThat(page(console, "tasks", trusted()).at("/props/app/keep").asBoolean(false)).isTrue();
+        MockHttpServletRequest redirected = trusted();
+        FlashMap flash = new FlashMap();
+        flash.put("createdCiToken", "shown once");
+        redirected.setAttribute(DispatcherServlet.INPUT_FLASH_MAP_ATTRIBUTE, flash);
+        assertThat(page(console, "tasks", redirected).at("/props/app/keep").asBoolean(true)).isFalse();
+        assertThat(page(console, PageShell.ERROR_PAGE, trusted()).at("/props/app/keep").asBoolean(true)).isFalse();
+        assertThat(page(renderer(AdminMode.SETUP), "driver", trusted()).at("/props/app/keep").asBoolean(true)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8932")
+    @Test
+    @DisplayName("the history is encrypted for a signed-in console at a trusted address and cleared by the sign-in page")
+    void theHistoryOfThePages() {
+        PageRenderer console = renderer(AdminMode.CONSOLE);
+        JsonNode signIn = page(console, "login", trusted());
+        assertThat(signIn.path("clearHistory").asBoolean(false)).isTrue();
+        assertThat(signIn.has("encryptHistory")).isFalse();
+        JsonNode anonymous = page(console, "tasks", trusted());
+        assertThat(anonymous.has("encryptHistory")).isFalse();
+        assertThat(anonymous.has("clearHistory")).isFalse();
+
+        signIn();
+
+        JsonNode signedIn = page(console, "tasks", trusted());
+        assertThat(signedIn.path("encryptHistory").asBoolean(false)).isTrue();
+        assertThat(signedIn.has("clearHistory")).isFalse();
+        // plain HTTP from another machine, where the browser cannot encrypt
+        assertThat(page(console, "tasks", new MockHttpServletRequest("GET", "/")).has("encryptHistory")).isFalse();
+        assertThat(page(renderer(AdminMode.SETUP), "driver", trusted()).has("encryptHistory")).isFalse();
+    }
+}

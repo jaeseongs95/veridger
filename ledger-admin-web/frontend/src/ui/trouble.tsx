@@ -4,6 +4,8 @@ import { router } from "@inertiajs/react";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { t } from "@/lib/i18n";
+import { usePageState } from "@/lib/page-state";
+import { isAhead } from "@/lib/page-visits";
 import { tellTrouble, useTrouble } from "@/lib/trouble";
 import { Button } from "./button";
 import { refusalClaimed } from "./refusal";
@@ -22,10 +24,11 @@ function useLoading(): boolean {
     };
     const stops = [
       router.on("start", ({ detail: { visit } }) => {
+        if (isAhead(visit) || visit.cancelled) return;
         end();
         if (visit.method === "get") timer = window.setTimeout(() => setLoading(true), LOADING_MS);
       }),
-      router.on("finish", end),
+      router.on("finish", ({ detail: { visit } }) => void (isAhead(visit) || end())),
       end,
     ];
     return () => stops.forEach((stop) => stop());
@@ -37,12 +40,13 @@ function useLoading(): boolean {
 export function RequestTrouble() {
   const trouble = useTrouble();
   const loading = useLoading();
+  const { standing } = usePageState();
   // the form that was sent tells it itself
   const shown = trouble && !(trouble.write && refusalClaimed());
   return (
     <>
       <p aria-live="polite" className="sr-only">
-        {loading && t("navigation.loading")}
+        {standing === "checking" ? t("navigation.checking") : loading && t("navigation.loading")}
       </p>
       <div aria-live="assertive" className="fixed inset-x-4 top-4 z-60 mx-auto max-w-120 empty:hidden">
         {shown && (

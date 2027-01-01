@@ -10,6 +10,7 @@ import { StepUp, type StepUpState } from "@/records/reauth";
 import { Button } from "./button";
 import { DialogForms, keepFocus } from "./dialog-state";
 import { useLeaveGuard } from "./leave-guard";
+import { Lock } from "./lock";
 import { claimRefusal, RefusalNotice } from "./refusal";
 
 export interface Question {
@@ -82,9 +83,11 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <AlertDialog.Close disabled={busy} render={<Button>{t("common.cancel")}</Button>} />
               {!locked && (
-                <Button look={question?.harmless ? "primary" : "danger"} onClick={send} disabled={busy} aria-busy={busy}>
-                  {question?.submit}
-                </Button>
+                <Lock className="contents">
+                  <Button look={question?.harmless ? "primary" : "danger"} onClick={send} disabled={busy} aria-busy={busy}>
+                    {question?.submit}
+                  </Button>
+                </Lock>
               )}
             </div>
             {leaving}

@@ -1278,8 +1278,9 @@ class PagesInTheBrowserTest {
     private void load(Visit visit) {
         DevToolsBrowser browser = visit.browser();
         int[] window = visit.window();
-        // a press may have changed what the browser keeps, such as the columns of a list
-        browser.evaluate("localStorage.clear(), sessionStorage.clear()");
+        // a press may have changed what the browser keeps, such as the columns of a list, and a list tells the server its rows
+        browser.evaluate("localStorage.clear(), sessionStorage.clear(), document.cookie = '" + Paging.ROWS_COOKIE
+                + "=; Path=/; Max-Age=0'");
         browser.open(base() + visit.path(), window[0], window[1], visit.windows().device());
         ConsolePages.drawn(browser);
         browser.settleRequests();

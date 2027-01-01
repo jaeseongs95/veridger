@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Element, ElementContent, Root } from "hast";
 import type { Nodes, Parents, Root as Text, Table } from "mdast";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -109,19 +109,22 @@ function isPage(address: string): boolean {
 }
 
 /** The first line of such a text, without its marks: for a row of a list. */
-export const MarkdownLine = ({ text }: { text: string }) => (
+export const MarkdownLine = memo(({ text }: { text: string }) => (
   <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} rehypePlugins={[settle]} allowedElements={[]} unwrapDisallowed>
     {text.trim().split("\n", 1)[0]!.slice(0, 1_000)}
   </ReactMarkdown>
-);
+));
 
 /** A long line scrolls inside its block, also with the keyboard. */
 function CodeBlock({ children }: { children?: ReactNode }) {
   return <pre {...useScrollStop<HTMLPreElement>()}>{children}</pre>;
 }
 
-/** Text that a person or an agent wrote in Markdown. HTML in it is shown as text, and only web and page addresses are links. */
-export function Markdown({ text, under, className }: { text: string | null | undefined; /** The level of the heading that the text stands under. */ under?: number; className?: string }) {
+/**
+ * Text that a person or an agent wrote in Markdown. HTML in it is shown as text, and only web and page addresses are links. A long
+ * one takes a while to read, so it is drawn again only when what it is given changes.
+ */
+export const Markdown = memo(function Markdown({ text, under, className }: { text: string | null | undefined; /** The level of the heading that the text stands under. */ under?: number; className?: string }) {
   if (!text?.trim()) return <p className="text-muted">{t("item.noContent")}</p>;
   if (text.length > MAX_LENGTH) return <p className={cx("max-w-[80ch] break-words whitespace-pre-wrap", className)}>{visible(text)}</p>;
   return (
@@ -156,4 +159,4 @@ export function Markdown({ text, under, className }: { text: string | null | und
       </ReactMarkdown>
     </div>
   );
-}
+});

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The whole menu of a tablet and a phone.
 import { Dialog as Base } from "@base-ui/react/dialog";
-import { Link } from "@inertiajs/react";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -10,6 +9,7 @@ import { cx } from "@/ui/cx";
 import { useEdges } from "@/ui/edges";
 import { groupLabel, navHref, navLabel } from "./nav";
 import { useNav } from "./shared";
+import { Link } from "@/ui/link";
 
 export function NavPanel({ open, onClose, footer, full }: { open: boolean; onClose: () => void; footer?: ReactNode; /** Takes the whole screen. */ full?: boolean }) {
   const { groups, current, project } = useNav();
