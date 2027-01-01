@@ -3,13 +3,17 @@
 package org.veridger.mcp.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.EOFException;
+import java.io.IOException;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -111,16 +115,40 @@ class OAuthRegistrationEndpointTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6743")
     @Test
-    @DisplayName("The registration endpoint returns 404 when OFF and 503 temporarily_unavailable when PAUSED")
+    @DisplayName("The registration endpoint returns 404 when OFF or when registration is turned off at run time "
+            + "and 503 temporarily_unavailable when PAUSED, whatever the body is")
     void operationalStateEnforcement() throws Exception {
         OAuthAdminService unused = mock(OAuthAdminService.class);
         OAuthEndpointPolicy offPolicy = policy(true);
         when(offPolicy.effectiveState()).thenReturn(OAuthOperationalState.OFF);
-        assertThat(register(offPolicy, unused, BODY).getStatus()).isEqualTo(404);
-
         OAuthEndpointPolicy pausedPolicy = policy(true);
         when(pausedPolicy.effectiveState()).thenReturn(OAuthOperationalState.PAUSED);
-        refused(register(pausedPolicy, unused, BODY), 503, OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
+
+        for (String body : Arrays.asList(BODY, "{", "[]", null)) {
+            for (OAuthEndpointPolicy gone : List.of(offPolicy, policy(false))) {
+                MockHttpServletResponse answer = register(gone, unused, body);
+                assertThat(answer.getStatus()).as(body).isEqualTo(404);
+                assertThat(answer.getContentAsString()).as(body).isEmpty();
+            }
+            refused(register(pausedPolicy, unused, body), 503, OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
+        }
+        verifyNoInteractions(unused);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWG01")
+    @Test
+    @DisplayName("A body that cannot be read is a failure of the server and no refusal of the protocol, and a "
+            + "client that went away is not reported as one")
+    void aBodyThatCannotBeRead() throws Exception {
+        OAuthAdminService unused = mock(OAuthAdminService.class);
+        try (OAuthEndpoints endpoints = OAuthEndpoints.registering(policy(true), unused, true)) {
+            assertThatThrownBy(() -> endpoints.registerLosing(new IOException("the disk of the body failed")))
+                    .hasRootCauseInstanceOf(IOException.class);
+
+            MockHttpServletResponse gone = endpoints.registerLosing(new EOFException());
+            assertThat(gone.getStatus()).isEqualTo(500);
+            assertThat(gone.getContentAsString()).isEmpty();
+        }
         verifyNoInteractions(unused);
     }
 
@@ -132,7 +160,7 @@ class OAuthRegistrationEndpointTest {
     void theEndpointExistsOnlyWhenItIsTurnedOn() throws Exception {
         OAuthAdminService unused = mock(OAuthAdminService.class);
         try (OAuthEndpoints server = OAuthEndpoints.registering(policy(true), unused, false)) {
-            for (String body : new String[] {BODY, "{", null}) {
+            for (String body : Arrays.asList(BODY, "{", null)) {
                 assertThat(server.register(body).getStatus()).as(body).isEqualTo(404);
             }
         }
