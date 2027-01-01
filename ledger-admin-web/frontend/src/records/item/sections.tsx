@@ -92,12 +92,12 @@ export function TextParts({ parts: given }: { parts: ({ title: string; content: 
 }
 
 /** The number of a record as a link to its page, with its title or its state behind it. */
-export const RecordLink = ({ entity, id, children }: { entity: string; id: string; children?: ReactNode }) => {
+export const RecordLink = ({ entity, id, children, inText }: { entity: string; id: string; children?: ReactNode; inText?: boolean }) => {
   const page = recordHref(entity, id);
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2.5">
       {page ? (
-        <TextLink href={page} className="font-mono text-[0.92em] whitespace-nowrap">
+        <TextLink href={page} className="font-mono text-[0.92em] whitespace-nowrap" inText={inText}>
           {id}
         </TextLink>
       ) : (

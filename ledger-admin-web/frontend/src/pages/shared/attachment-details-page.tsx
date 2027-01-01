@@ -31,7 +31,7 @@ export default function AttachmentDetailsPage() {
                 {/* the way back above already leads to a single owner */}
                 {!only && (
                   <>
-                    <TextLink href={`/deliverables/${owner.id}`}>{t("deliverable.title", owner.id)}</TextLink>
+                    <TextLink inText href={`/deliverables/${owner.id}`}>{t("deliverable.title", owner.id)}</TextLink>
                     {" · "}
                   </>
                 )}

@@ -108,10 +108,10 @@ export default function AdrPage() {
         {adr.supersededBy !== null && (
           <Notice tone="warn" title={t("adr.superseded", adr.supersededBy)}>
             <p className="flex flex-wrap gap-x-4 gap-y-1">
-              <TextLink href={`/adrs/${encodeURIComponent(adr.supersededBy)}`}>{t("adr.supersededView", adr.supersededBy)}</TextLink>
+              <TextLink inText href={`/adrs/${encodeURIComponent(adr.supersededBy)}`}>{t("adr.supersededView", adr.supersededBy)}</TextLink>
               {current !== null && current !== adr.supersededBy && (
                 <span>
-                  {t("adr.currentIs")} <RecordLink entity="adr" id={current} />
+                  {t("adr.currentIs")} <RecordLink inText entity="adr" id={current} />
                 </span>
               )}
             </p>
