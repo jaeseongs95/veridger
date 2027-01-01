@@ -242,7 +242,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 List.of("RESOLVED"), null);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(false))).thenReturn(stubChoices);
-        when(itemStatus.rulesCheckStatus(anyString(), anyString()))
+        when(itemStatus.rulesCheckStatus(anyString(), anyString(), anyString(), any()))
                 .thenReturn(new RuleCheckStatus(false, 0L, List.of()));
 
         PageModel issuePage = screens.issue("PRJ-I-0001");

@@ -55,7 +55,7 @@ function leftText(m: Readiness) {
 }
 
 export function Summary() {
-  const { milestone: m, tests, project } = useProps<WorkspaceProps>();
+  const { milestone: m, tests, itemTests, project } = useProps<WorkspaceProps>();
   // a phone keeps the summary low, so that the rows are on the first screen
   const phone = useKit().device === "phone";
   const limit = useLimit();
@@ -96,7 +96,7 @@ export function Summary() {
           </p>
         )}
         {m.readinessState === "EMPTY" && !testsOnly && open && <p className="text-sm text-muted">{t("milestones.progress.emptyHint")}</p>}
-        {(m.items > 0 || m.testsTotal > 0) && <MilestoneProgress m={m} excluded={false} className="text-sm" />}
+        {(m.items > 0 || m.testsTotal > 0) && <MilestoneProgress m={m} excluded={false} itemTests={itemTests} className="text-sm" />}
         {m.closedUnverified > 0 && (
           // the kinds are what the number is made of, so they stand in its brackets
           <p className="flex flex-wrap items-center text-xs text-muted">

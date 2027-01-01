@@ -92,6 +92,19 @@ class AdrRepositoryTest {
                 .extracting(adr -> adr.id().value()).containsExactly(first.id().value(), second.id().value());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10813")
+    @Test
+    @DisplayName("the records of a project are named by id and title in the order of their numbers, without those of another project")
+    void namesOfOneProject() {
+        Project project = seed.project();
+        Adr first = insert(project, "First", AdrStatus.ACCEPTED, null);
+        insert(seed.project(), "Elsewhere", AdrStatus.PROPOSED, null);
+        Adr second = insert(project, "Second", AdrStatus.PROPOSED, null);
+
+        assertThat(adrs.namesOfProject(project.id())).containsExactly(
+                new AdrRepository.Named(first.id().value(), "First"), new AdrRepository.Named(second.id().value(), "Second"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0064")
     @Test
     @DisplayName("ADR-06: a page lists the filter newest number first and stops at the number before; the statuses narrow it, none means "

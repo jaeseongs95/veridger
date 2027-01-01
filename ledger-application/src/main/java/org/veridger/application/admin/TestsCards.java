@@ -8,7 +8,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -113,10 +112,12 @@ public class TestsCards {
         if (entity == HistoryEntity.SPEC) {
             return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
                     false, false, linkViews, List.of(), List.of(), false, List.of(), List.of(), List.of(), completionWaivers, List.of(),
-                    List.of(), items, droppedItems, caseTitles(projectId, links, List.of()));
+                    List.of(), items, droppedItems,
+                    caseTitles(titles(projectId, linkedCases(links).toList()), links, List.of()));
         }
         List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
-        List<AskedCaseView> asked = testGate.askedBack(owner, projectId).entrySet().stream()
+        TestGate.Shown gate = testGate.shown(entity, id, ProjectId.of(projectId), attrs.testGate(), links);
+        List<AskedCaseView> asked = gate.askedBack().entrySet().stream()
                 .map(e -> new AskedCaseView(e.getKey().caseId(), e.getKey().title(), e.getKey().demandedBy(),
                         e.getKey().demandedAt(), e.getKey().reason(), e.getKey().historyId(), e.getValue())).toList();
         boolean owes = asked.stream().anyMatch(a -> !a.met());
@@ -125,39 +126,50 @@ public class TestsCards {
                     attrs.testGate() || owes, owes, List.of(), List.of(), List.of(), false, List.of(), List.of(), List.of(),
                     completionWaivers, dropped, asked, items, droppedItems, Map.of());
         }
-        TestGate.Status status = testGate.status(entity, id, ProjectId.of(projectId));
+        TestGate.Status status = gate.status();
         String milestoneId = Objects.requireNonNull(links.getFirst().milestoneId());
         String milestoneName = milestoneRepo.findById(projectId, milestoneId)
                 .map(MilestoneRepository.Stored::name).orElse(milestoneId);
-        Map<String, TestStanding> scoped = testGate.standingsOf(owner, projectId, milestoneId);
+        Map<String, TestStanding> scoped = gate.standings();
         TestTally tally = TestTally.of(scoped.values());
         List<Map.Entry<String, TestStanding>> unmet = scoped.entrySet().stream().filter(e -> !e.getValue().satisfied()).toList();
         List<String> met = scoped.entrySet().stream().filter(e -> e.getValue().satisfied()).map(Map.Entry::getKey).toList();
-        Map<String, TestCaseRepository.Case> cases = unmet.isEmpty() ? Map.of()
-                : testCases.cases(unmet.stream().map(Map.Entry::getKey).toList());
-        List<UnmetScopeCaseView> unmetViews = unmet.stream().map(e -> {
-            TestCaseRepository.Case found = cases.get(e.getKey());
-            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
-        }).toList();
+        // one read of the titles of every case that the card names
+        List<String> named = Stream.of(met, status.outside(), status.retired()).flatMap(List::stream).toList();
+        Map<String, String> titles = titles(projectId, Stream.concat(unmet.stream().map(Map.Entry::getKey),
+                Stream.concat(named.stream(), linkedCases(links))).toList());
+        List<UnmetScopeCaseView> unmetViews = unmet.stream()
+                .map(e -> new UnmetScopeCaseView(e.getKey(), titles.getOrDefault(e.getKey(), e.getKey()), e.getValue().name()))
+                .toList();
         int shown = Math.min(unmetViews.size(), TESTS_UNMET_PREVIEW);
         boolean blocks = owes || (attrs.testGate() && !status.met());
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
                 tally.members(), tally.met(), tally.unmet(), blocks, owes, linkViews, status.outside(), status.retired(),
                 status.milestoneLeft(),
                 unmetViews.subList(0, shown), unmetViews.subList(shown, unmetViews.size()), met, completionWaivers, dropped, asked,
-                items, droppedItems, caseTitles(projectId, links,
-                        Stream.of(met, status.outside(), status.retired()).flatMap(List::stream).toList()));
+                items, droppedItems, caseTitles(titles, links, named));
+    }
+
+    /** The titles of the cases of the project among {@code ids}, by id. */
+    private Map<String, String> titles(String projectId, List<String> ids) {
+        return ids.isEmpty() ? Map.of() : testCases.titlesOfProject(projectId, new LinkedHashSet<>(ids));
+    }
+
+    /** The cases that the links name one by one. */
+    private static Stream<String> linkedCases(List<TestScopeRepository.Link> links) {
+        return links.stream().filter(link -> link.kind() == TestPatternKind.CASE).map(TestScopeRepository.Link::pattern);
     }
 
     /** The titles of the cases that the card names by their number only: those the links name and those of {@code named}. */
-    private Map<String, String> caseTitles(String projectId, List<TestScopeRepository.Link> links, List<String> named) {
-        Set<String> ids = new LinkedHashSet<>(named);
-        links.stream().filter(link -> link.kind() == TestPatternKind.CASE).forEach(link -> ids.add(link.pattern()));
-        if (ids.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, String> titles = new LinkedHashMap<>();
-        testCases.casesOfProject(projectId, ids).forEach((id, found) -> titles.put(id, found.title()));
-        return titles;
+    private static Map<String, String> caseTitles(Map<String, String> titles, List<TestScopeRepository.Link> links,
+            List<String> named) {
+        Map<String, String> out = new LinkedHashMap<>();
+        Stream.concat(named.stream(), linkedCases(links)).forEach(id -> {
+            String title = titles.get(id);
+            if (title != null) {
+                out.put(id, title);
+            }
+        });
+        return out;
     }
 }

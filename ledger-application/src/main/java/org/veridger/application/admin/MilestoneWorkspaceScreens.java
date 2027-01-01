@@ -21,6 +21,7 @@ import org.veridger.application.admin.TestRunScreens.RunListRequest;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.tests.MilestoneItemTests;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.domain.error.LookupCode;
@@ -83,6 +84,7 @@ public class MilestoneWorkspaceScreens {
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final MilestoneCasesTab casesTab;
+    private final MilestoneItemTests itemTests;
     private final TestRunScreens runScreens;
     private final MilestoneReleaseChecks releaseChecks;
     private final ConsoleTestService consoleTests;
@@ -196,7 +198,8 @@ public class MilestoneWorkspaceScreens {
         model.put("projectName", choices.projectName(project));
         model.put("milestone", milestone);
         model.put("tests", tests);
-        releaseChecks.put(model, project, milestone.id(), tests.enabled());
+        model.put("itemTests", itemTests.of(project, milestone.id()));
+        releaseChecks.put(model, project, milestone.id(), tests.enabled(), listing.coverage().get(milestone.id()));
         model.put("kind", kind.token());
         model.put("tabs", tabs(project, milestone, tests));
         model.put("q", TestScreens.cleanQuery(request.q()));

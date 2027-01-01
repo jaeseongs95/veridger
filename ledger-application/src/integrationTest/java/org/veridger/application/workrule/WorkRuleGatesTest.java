@@ -410,7 +410,8 @@ class WorkRuleGatesTest {
     void aRuleCheckedInTheMeantimeIsNoOverride(Scenario s) throws Exception {
         String task = uncheckedTask(s);
         long version = s.task(task).version();
-        String ruleId = s.bean(ConsoleTransitionService.class).rulesCheckStatus("task", task).missing().getFirst().ruleId();
+        String ruleId = s.bean(ConsoleTransitionService.class).rulesCheckStatus("task", task, s.projectId(), null)
+                .missing().getFirst().ruleId();
         HeldTransaction<Boolean> checking = HeldTransaction.start(s.ctx(), () -> {
             verifyTask(s, task, ruleId);
             return true;

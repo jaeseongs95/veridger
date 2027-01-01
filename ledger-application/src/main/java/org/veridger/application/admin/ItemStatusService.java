@@ -78,16 +78,19 @@ public class ItemStatusService {
                 found.reopen());
     }
 
-    /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
+    /** As {@link ConsoleTransitionService#rulesCheckStatus}. */
     @Transactional(readOnly = true)
-    public RuleCheckStatus rulesCheckStatus(String entity, String id) {
-        return transitions.rulesCheckStatus(entity, id);
+    public RuleCheckStatus rulesCheckStatus(String entity, String id, String project, @Nullable String passedVerification) {
+        return transitions.rulesCheckStatus(entity, id, project, passedVerification);
     }
 
-    /** What holds the completion of the record besides the test gate and takes the same waiver reason. */
+    /**
+     * What holds the completion of the record besides the test gate and takes the same waiver reason
+     * ({@link ConsoleTransitionService#completionHolds}).
+     */
     @Transactional(readOnly = true)
-    public List<Hold> completionHolds(String entity, String id) {
-        return transitions.completionHolds(entity, id);
+    public List<Hold> completionHolds(String entity, String id, String project, String state) {
+        return transitions.completionHolds(entity, id, project, state);
     }
 
     /**

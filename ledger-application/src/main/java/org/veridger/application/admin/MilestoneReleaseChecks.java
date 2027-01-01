@@ -25,12 +25,20 @@ public class MilestoneReleaseChecks {
     private final PurposeChecks purposeChecks;
     private final RecordChecks recordChecks;
 
-    /** Puts the checks of the milestone into the model of the page. */
-    void put(Map<String, @Nullable Object> model, String project, String milestoneId, boolean testsEnabled) {
+    /**
+     * Puts the checks of the milestone into the model of the page; {@code read} is the coverage of its records where the page
+     * has read it already.
+     */
+    void put(Map<String, @Nullable Object> model, String project, String milestoneId, boolean testsEnabled,
+            RecordChecks.@Nullable Coverage read) {
         model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("purposeChecks", testsEnabled ? purposeChecks.ofMilestone(project, milestoneId) : List.of());
-        model.put("recordCoverage", testsEnabled ? new RecordCounts(recordChecks.milestone(project, milestoneId).kinds().stream()
-                .map(of -> new KindCounts(of.kind(), of.counts())).toList()) : null);
+        model.put("recordCoverage", testsEnabled ? counts(read != null ? read : recordChecks.milestone(project, milestoneId))
+                : null);
+    }
+
+    private static RecordCounts counts(RecordChecks.Coverage coverage) {
+        return new RecordCounts(coverage.kinds().stream().map(of -> new KindCounts(of.kind(), of.counts())).toList());
     }
 
     /** How many records of each kind stand how: the page shows the counts and links to the records behind them. */

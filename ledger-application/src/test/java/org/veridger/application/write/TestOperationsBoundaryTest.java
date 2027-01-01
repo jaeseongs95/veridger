@@ -80,6 +80,7 @@ import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
@@ -578,8 +579,8 @@ class TestOperationsBoundaryTest {
     void aScopeWithoutCasesBlocks() {
         GateBench bench = new GateBench();
 
-        assertThat(bench.gate.status(HistoryEntity.SPEC, "ACME-S-0001", ProjectId.of("P1")).required()).isFalse();
-        assertThat(bench.gate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
+        assertThat(bench.gate.waiverOf(ctx(), HistoryEntity.SPEC, "ACME-S-0001", ProjectId.of("P1"), SpecStatus.COMPLETED,
+                null)).isNull();
         assertThatThrownBy(() -> bench.resolve("ACME-I-0001", null))
                 .satisfies(failedWith(TransitionCode.TESTS_INCOMPLETE, "issue", "ACME-I-0001", "members=0", "M1"));
         verify(bench.pin).pin("P1", "M1");

@@ -572,9 +572,6 @@
     "reportedIssues": 0,
     "reportedSpecs": 0,
     "reportedTasks": 0,
-    "itemTestsTotal": 0,
-    "itemTestsUnmet": 0,
-    "itemTestsPassed": 0,
     "testsPassed": 0
    },
    {
@@ -608,9 +605,6 @@
     "reportedIssues": 0,
     "reportedSpecs": 0,
     "reportedTasks": 0,
-    "itemTestsTotal": 0,
-    "itemTestsUnmet": 0,
-    "itemTestsPassed": 0,
     "testsPassed": 62
    },
    {
@@ -644,9 +638,6 @@
     "reportedIssues": 0,
     "reportedSpecs": 0,
     "reportedTasks": 0,
-    "itemTestsTotal": 0,
-    "itemTestsUnmet": 0,
-    "itemTestsPassed": 0,
     "testsPassed": 59
    }
   ],

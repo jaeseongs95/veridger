@@ -46,7 +46,6 @@ import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.TestGate;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
-import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -130,7 +129,7 @@ class AdminScreensAndServicesBoundaryTest {
                 .thenReturn(VerificationReadService.ForTarget.of(false, true, "NONE", null, List.of(), 0L, List.of()));
         when(transitions.choices(eq("task"), eq("P1-T-1"), eq("ACTIVE"), eq(1L), eq(false)))
                 .thenReturn(ItemStatusService.Choices.of("task", "P1-T-1", "ACTIVE", 1L, List.of("COMPLETED"), null));
-        when(transitions.rulesCheckStatus("task", "P1-T-1"))
+        when(transitions.rulesCheckStatus("task", "P1-T-1", "P1", null))
                 .thenReturn(new RuleCheckStatus(true, 1L, List.of(new MissingRule("R-1", 1L, "Check"))));
         when(testCompletionWaivers.ofTarget(any(), any())).thenReturn(List.of());
 
@@ -153,6 +152,8 @@ class AdminScreensAndServicesBoundaryTest {
                 mock(TaskRepository.class), mock(RecordChecks.class), mock(ConsoleRetractionService.class),
                 mock(EntityLookupRepository.class), mock(org.veridger.application.write.ConsoleTestService.class)));
 
+        stubShown(testGate, Map.of());
+
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
         when(testScopes.links(any(), any())).thenReturn(List.of());
@@ -169,11 +170,6 @@ class AdminScreensAndServicesBoundaryTest {
                         "claude:s1", T0);
         when(testScopes.links(any(), any())).thenReturn(List.of(sel));
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.empty());
-        when(testGate.standingsOf(any(), any(), any())).thenReturn(Map.of());
-        // the status of the gate counts the standings of the scope, as the gate does
-        TestScopeRepository.Owner scoped = new TestScopeRepository.Owner("TASK", "P1-T-1");
-        when(testGate.status(HistoryEntity.TASK, "P1-T-1", ProjectId.of("P1"))).thenAnswer(_ -> new TestGate.Status(true, "m-1",
-                TestTally.of(testGate.standingsOf(scoped, "P1", "m-1").values()), List.of(), List.of(), List.of(), false, false));
         TestsCards.TestsCardView noMembersCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(noMembersCard.milestoneId()).isEqualTo("m-1");
@@ -189,9 +185,9 @@ class AdminScreensAndServicesBoundaryTest {
         for (int i = 1; i <= 7; i++) {
             overflow.put("P1-TC-UNIT-000" + i, TestStanding.FAIL);
         }
-        TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "P1-T-1");
-        when(testGate.standingsOf(task, "P1", "m-1")).thenReturn(overflow);
-        when(testCases.cases(any())).thenReturn(TestCases.byId(TestCases.active("P1-TC-UNIT-0001", "P1")));
+        stubShown(testGate, overflow);
+        when(testCases.titlesOfProject(eq("P1"), any()))
+                .thenReturn(Map.of("P1-TC-UNIT-0001", "Title P1-TC-UNIT-0001"));
         TestsCards.TestsCardView overflowCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(overflowCard.milestoneName()).isEqualTo("v1.0");
@@ -203,11 +199,18 @@ class AdminScreensAndServicesBoundaryTest {
 
         // 4. All satisfied cases with gate off -> unmetPreview empty, blocks false
         when(attributes.of("P1")).thenReturn(enabledGateOff);
-        when(testGate.standingsOf(task, "P1", "m-1")).thenReturn(Map.of("c0", TestStanding.MET));
+        stubShown(testGate, Map.of("c0", TestStanding.MET));
         TestsCards.TestsCardView metCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(metCard.unmetPreview()).isEmpty();
         assertThat(metCard.blocks()).isFalse();
+    }
+
+    /** The gate shows these standings, its status counts them as the gate does, and no case was asked back. */
+    private static void stubShown(TestGate testGate, Map<String, TestStanding> standings) {
+        when(testGate.shown(eq(HistoryEntity.TASK), eq("P1-T-1"), eq(ProjectId.of("P1")), anyBoolean(), any())).thenReturn(
+                new TestGate.Shown(new TestGate.Status(true, "m-1", TestTally.of(standings.values()), List.of(), List.of(),
+                        List.of(), false, false), standings, Map.of()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8410")
@@ -332,12 +335,13 @@ class AdminScreensAndServicesBoundaryTest {
         when(milestones.listing(eq("P1"), any())).thenReturn(new MilestoneService.Listing(
                 List.of(new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L)),
                 List.of(MilestoneService.Readiness.of("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1,
-                        MilestoneReadinessState.BLOCKED, 1L))));
+                        MilestoneReadinessState.BLOCKED, 1L)), Map.of()));
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = TestBeans.assemble(MilestoneWorkspaceScreens.class, List.of(choices, milestones,
                 attributes, testStandings, mock(TestScopeDropRepository.class), runScreens, workRules,
-                mock(PurposeChecks.class), recordChecks, mock(org.veridger.application.write.ConsoleTestService.class)));
+                mock(PurposeChecks.class), recordChecks, mock(org.veridger.application.tests.MilestoneItemTests.class),
+                mock(org.veridger.application.write.ConsoleTestService.class)));
 
         // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
@@ -363,6 +367,19 @@ class AdminScreensAndServicesBoundaryTest {
                 .containsEntry("tests", new MilestoneCasesTab.MilestoneTestsView(true, false, false, 15, 3, 11, 1, 12))
                 .containsEntry("recordCoverage", new MilestoneReleaseChecks.RecordCounts(
                         List.of(new MilestoneReleaseChecks.KindCounts(HistoryEntity.TASK, counts))));
+
+        // what the verdict of the milestone has read of its records is shown without reading it again
+        Map<RecordChecks.Standing, Integer> read = Map.of(RecordChecks.Standing.CONFIRMED, 2);
+        when(milestones.listing(eq("P1"), any())).thenReturn(new MilestoneService.Listing(
+                List.of(new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L)),
+                List.of(MilestoneService.Readiness.of("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 0, 2, 0, 0, 0, 0,
+                        MilestoneReadinessState.READY_TO_CLOSE, 1L)),
+                Map.of("m-1", new RecordChecks.Coverage("P1", "m-1",
+                        List.of(new RecordChecks.OfKind(HistoryEntity.ISSUE, List.of(), read, List.of()))))));
+        assertThat(screens.page(testCasesPage()).attributes()).containsEntry("recordCoverage",
+                new MilestoneReleaseChecks.RecordCounts(
+                        List.of(new MilestoneReleaseChecks.KindCounts(HistoryEntity.ISSUE, read))));
+        verify(recordChecks).milestone("P1", "m-1");
     }
 
     private static MilestoneWorkspaceScreens.WorkspaceRequest testCasesPage() {

@@ -173,12 +173,17 @@ public class DetailScreens {
         String completion = entity == HistoryEntity.ISSUE
                 ? IssueStatus.RESOLVED.name()
                 : TaskState.COMPLETED.name();
+        String passedVerification = null;
         if (page.attributes().get("verification") instanceof VerificationReadService.ForTarget state) {
             boolean blocks = state.enforced() && state.required() && !state.isPassed();
             choices = choices.withVerification(completion, blocks ? state.status() : null);
+            VerificationReadService.Summary latest = state.latest();
+            passedVerification = state.isPassed() && latest != null ? latest.id() : null;
         }
+        // the gates below get the project and the state that the page loaded, so that the record is not read again
+        String project = projectOf(page, entity);
         List<ConsoleTransitionService.Hold> holds = choices.targets().contains(completion)
-                ? transitions.completionHolds(entity.token(), id) : List.of();
+                ? transitions.completionHolds(entity.token(), id, project, choices.state()) : List.of();
         if (page.attributes().get("testsCard") instanceof TestsCardView tc && tc.blocks()) {
             choices = choices.withTests(completion, true, tc.unmet(), tc.members(), tc.milestoneId());
         } else if (!holds.isEmpty()) {
@@ -187,7 +192,7 @@ public class DetailScreens {
         model.put("statusChoices", choices);
         model.put("completionHolds", holds);
         if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
-            RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id);
+            RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id, project, passedVerification);
             if (ruleStatus.hasMissing()) {
                 model.put("ruleCheckWarning", ruleStatus);
                 model.put("ruleCheckCompletion", completion);
@@ -219,6 +224,16 @@ public class DetailScreens {
             case DetailService.TaskDetail d -> transitions.choices(HistoryEntity.TASK.token(), d.id(), d.state(),
                     d.version(), false);
             case null, default -> transitions.choices(entity.token(), id);
+        };
+    }
+
+    /** The project of the record that the page shows. */
+    private static String projectOf(PageModel page, HistoryEntity entity) {
+        return switch (page.attributes().get(entity.token())) {
+            case DetailService.IssueDetail d -> d.projectId();
+            case DetailService.SpecDetail d -> d.projectId();
+            case DetailService.TaskDetail d -> d.projectId();
+            case null, default -> throw new IllegalStateException("the page shows no record");
         };
     }
 

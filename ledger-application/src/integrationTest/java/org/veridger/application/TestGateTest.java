@@ -687,6 +687,41 @@ class TestGateTest {
         assertThat(card.blocks()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10811")
+    @Test
+    @DisplayName("the card of a returned task counts no result from before the return, and counts a new one")
+    void theCardCountsAsTheGateDoesAfterAReturn(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "Y");
+        sync(s, "card::one");
+        String one = TestRuns.caseId(s, "card::one");
+        String task = taskIn(s);
+        scope(s, task, "card");
+        publish(s, "PASS", "card::one");
+        completeAndReturn(s, task);
+
+        TestsCards.TestsCardView returned = card(s, task);
+
+        assertThat(returned.met()).isZero();
+        assertThat(returned.unmet()).isEqualTo(1);
+        assertThat(returned.blocks()).isTrue();
+        assertThat(returned.unmetPreview()).containsExactly(new TestsCards.UnmetScopeCaseView(one, "card::one", "NOT_RUN"));
+
+        later(s);
+        publish(s, "PASS", "card::one");
+        TestsCards.TestsCardView again = card(s, task);
+
+        assertThat(again.met()).isEqualTo(1);
+        assertThat(again.blocks()).isFalse();
+        assertThat(again.metCases()).containsExactly(one);
+        assertThat(again.caseTitles()).containsEntry(one, "card::one");
+    }
+
+    private static TestsCards.TestsCardView card(Scenario s, String task) {
+        return (TestsCards.TestsCardView) Objects.requireNonNull(
+                s.bean(DetailScreens.class).task(task).attributes().get("testsCard"));
+    }
+
     private static void retire(Scenario s, String caseId, long version) {
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
                 caseId, version, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null,

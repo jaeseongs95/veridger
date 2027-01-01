@@ -93,45 +93,38 @@ public class ConsoleTransitionService {
     private final OwnerAuditWriter audit;
     private final CompletionGates gates;
 
-    /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
+    /**
+     * The required work rules that the verification of an issue or task has not checked; its completion needs a reason.
+     * {@code project} and {@code passedVerification} (null: none) are those of the record as the caller read them in this
+     * transaction ({@link WorkRuleCheckGate#status}).
+     */
     @Transactional(readOnly = true)
-    public RuleCheckStatus rulesCheckStatus(String entity, String id) {
+    public RuleCheckStatus rulesCheckStatus(String entity, String id, String project, @Nullable String passedVerification) {
         HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
-        if (kind == HistoryEntity.ISSUE) {
-            ProjectId project = IssueId.parse(id).flatMap(rows::findIssue)
-                    .orElseThrow(() -> notFound(kind, id)).projectId();
-            return workRuleCheckGate.status(kind, id, project);
+        if (kind == HistoryEntity.SPEC) {
+            return new RuleCheckStatus(false, 0L, List.of());
         }
-        if (kind == HistoryEntity.TASK) {
-            ProjectId project = TaskId.parse(id).flatMap(rows::findTask)
-                    .orElseThrow(() -> notFound(kind, id)).projectId();
-            return workRuleCheckGate.status(kind, id, project);
-        }
-        return new RuleCheckStatus(false, 0L, List.of());
+        return workRuleCheckGate.status(kind, id, ProjectId.of(project), passedVerification);
     }
 
     /**
      * What holds the completion of the record besides the test gate ({@link CompletionGates#holds}). Nothing while a return of a
      * reviewer stands: moving the record back to its reported state then undoes the return, which no gate holds.
+     * {@code project} and {@code state} are those of the record as the caller read them in this transaction.
      */
     @Transactional(readOnly = true)
-    public List<Hold> completionHolds(String entity, String id) {
+    public List<Hold> completionHolds(String entity, String id, String project, String state) {
         HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
-        record Located(ProjectId project, LifecycleState state) {
-        }
-        Located located = switch (kind) {
-            case ISSUE -> IssueId.parse(id).flatMap(rows::findIssue).map(row -> new Located(row.projectId(), row.status()))
-                    .orElseThrow(() -> notFound(kind, id));
-            case SPEC -> SpecId.parse(id).flatMap(rows::findSpec).map(row -> new Located(row.projectId(), row.status()))
-                    .orElseThrow(() -> notFound(kind, id));
-            case TASK -> TaskId.parse(id).flatMap(rows::findTask).map(row -> new Located(row.projectId(), row.state()))
-                    .orElseThrow(() -> notFound(kind, id));
+        LifecycleState current = switch (kind) {
+            case ISSUE -> Tokens.parseName("state", state, IssueStatus.values());
+            case SPEC -> Tokens.parseName("state", state, SpecStatus.values());
+            case TASK -> Tokens.parseName("state", state, TaskState.values());
             default -> throw new IllegalStateException("STATEFUL has no such entity");
         };
-        if (reversals.standingReturn(kind, id, located.state()).isPresent()) {
+        if (reversals.standingReturn(kind, id, current).isPresent()) {
             return List.of();
         }
-        return gates.holds(kind, id, located.project());
+        return gates.holds(kind, id, ProjectId.of(project));
     }
 
     /**

@@ -179,7 +179,16 @@ public class TestStandings {
      */
     public TestTally tally(String project, String milestoneId) {
         boolean includeCi = includeCi(project);
-        List<TestRunRepository.StateCount> counts = runs.stateCounts(project, milestoneId, includeCi);
+        return tally(project, milestoneId, runs.stateCounts(project, milestoneId, includeCi), includeCi);
+    }
+
+    /** As {@link #tally(String, String)}, of only the cases that the issues and tasks of the milestone ask for, each once. */
+    public TestTally scopedTally(String project, String milestoneId) {
+        boolean includeCi = includeCi(project);
+        return tally(project, milestoneId, runs.scopedStateCounts(project, milestoneId, includeCi), includeCi);
+    }
+
+    private TestTally tally(String project, String milestoneId, List<TestRunRepository.StateCount> counts, boolean includeCi) {
         List<String> flakyPasses = counts.stream().map(TestRunRepository.StateCount::flakyPassId).filter(Objects::nonNull).toList();
         Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
                 : runs.flakyInWindow(project, milestoneId, flakyPasses, TestStanding.UNSTABLE_WINDOW, includeCi);
@@ -317,14 +326,6 @@ public class TestStandings {
             batch = (int) Math.min(batch * 2L, MAX_CANDIDATE_PAGE);
         }
         return out;
-    }
-
-    /**
-     * The latest counted result of each of {@code caseIds} in a milestone and the run that published it, read by the same rule as
-     * the standings (the runs of CI count only when the project lets them); a case without one is left out.
-     */
-    public Map<String, TestRunRepository.CaseState> latestStates(String project, String milestoneId, Collection<String> caseIds) {
-        return caseIds.isEmpty() ? Map.of() : runs.countedStatesAmong(project, milestoneId, caseIds, includeCi(project));
     }
 
     private boolean includeCi(String projectId) {

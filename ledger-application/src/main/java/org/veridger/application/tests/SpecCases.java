@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -16,7 +17,6 @@ import org.veridger.database.repository.TestCaseRepository.CaseMilestone;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.rule.TestStanding;
 
 /**
  * The test cases that check a specification and where each stands, for the pages and the tools that show a specification. Runs
@@ -52,7 +52,8 @@ public class SpecCases {
     /**
      * The links of the cases that check each specification of {@code criteria} (its id and its acceptance criteria), all of
      * {@code project}, in the order of the links; a specification without a case has no entry. The cases of all of them are read
-     * together, so the number of statements follows the milestones and not the specifications.
+     * together, so the number of statements grows neither with the specifications nor with the milestones, except as
+     * {@link TestStandings#ofScopes} says.
      */
     public Map<String, List<SpecCase>> of(String project, Map<String, @Nullable String> criteria) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(project, HistoryEntity.SPEC.name(),
@@ -88,11 +89,14 @@ public class SpecCases {
             return Map.of();
         }
         Map<String, String> names = milestones.names(linked);
+        Map<String, List<String>> casesByMilestone = new HashMap<>();
+        linked.forEach(milestone -> casesByMilestone.put(milestone, caseIds));
+        Map<String, TestStandings.Scoped> scopes = standings.ofScopes(project, casesByMilestone);
         Map<String, List<CaseStanding>> out = new HashMap<>();
         for (String milestone : linked) {
-            Map<String, TestStanding> scope = standings.ofScope(project, milestone, caseIds, null);
-            scope.forEach((caseId, standing) -> out.computeIfAbsent(caseId, _ -> new ArrayList<>())
-                    .add(new CaseStanding(milestone, names.getOrDefault(milestone, milestone), standing.name())));
+            String name = names.getOrDefault(milestone, milestone);
+            Objects.requireNonNull(scopes.get(milestone)).standings().forEach((caseId, standing) -> out
+                    .computeIfAbsent(caseId, _ -> new ArrayList<>()).add(new CaseStanding(milestone, name, standing.name())));
         }
         return out;
     }
