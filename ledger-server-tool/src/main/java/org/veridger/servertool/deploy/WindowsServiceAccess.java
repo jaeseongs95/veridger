@@ -85,8 +85,8 @@ public final class WindowsServiceAccess implements ServiceAccess {
         Grants grants = grants(layout, host);
         for (ServiceGrants.Grant grant : grants.folders().values()) {
             // as before every elevated change of an ACL: a folder that someone else made is not taken for one of ours
-            if (grant.folder().startsWith(home)
-                    && PathGuards.attributesIfPresent(grant.folder(), LinkOption.NOFOLLOW_LINKS).isPresent()) {
+            // a closed folder is passed over here as by the change below, which takes only what it can look at
+            if (grant.folder().startsWith(home) && WindowsAccess.attributesIfOpen(grant.folder()).isPresent()) {
                 requireTrustedOwner(grant.folder(), principals);
             }
         }

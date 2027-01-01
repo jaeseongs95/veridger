@@ -167,7 +167,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
             }
         }
         for (Path secretFolder : secretFolders) {
-            Optional<BasicFileAttributes> there = PathGuards.attributesIfPresent(secretFolder, LinkOption.NOFOLLOW_LINKS);
+            // a closed folder is passed over: the steps below are refused it too, and leave it as it is with a warning
+            Optional<BasicFileAttributes> there = WindowsAccess.attributesIfOpen(secretFolder);
             if (there.isPresent()) {
                 access.requireTrustedOwner(secretFolder, trustedOwners);
                 if (!there.orElseThrow().isDirectory()) {

@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -12,11 +13,13 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.veridger.files.AclAccess;
@@ -118,6 +121,18 @@ public final class WindowsAccess {
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
         if (!trustedOwners.contains(owner)) {
             throw new FileSystemException(path.toString(), null, "untrusted owner");
+        }
+    }
+
+    /**
+     * What stands at {@code path}; empty where nothing does, and for a folder that is closed to the running account, as one of
+     * another administrator is. Every other failure is thrown.
+     */
+    static Optional<BasicFileAttributes> attributesIfOpen(Path path) throws IOException {
+        try {
+            return PathGuards.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS);
+        } catch (AccessDeniedException closed) {
+            return Optional.empty();
         }
     }
 
