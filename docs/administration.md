@@ -30,7 +30,7 @@ A secret is never given as an option. An option that names a secret of the produ
 `ledger.admin.token`, `ledger.admin.agent-token`, or the client secret of an OpenID Connect
 registration, in every spelling that Spring Boot binds to the same name) is refused with `SECRET_ON_COMMAND_LINE` (exit code `2`)
 before the command runs. So is the option `spring.application.json`, which can carry any setting. The value is never printed.
-An option of any name whose value is a JDBC URL that holds a password (a parameter whose name ends in `password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `apikey`, `secretkey` or `accesskey`, as in `?password=...` or `;password=...`, or user information `user:password@host`) is refused the same way; give the URL without the password and store the password as `ledger.jdbc.password`.
+An option of any name whose value is a JDBC URL that holds a password (a parameter whose name ends in `password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `apikey`, `secretkey` or `accesskey`, with or without a number behind it as in `password2`, as in `?password=...` or `;password=...`, or user information `user:password@host`) is refused the same way; give the URL without the password and store the password as `ledger.jdbc.password`.
 Store a secret with `secret-set` (hidden input, or `--stdin`); the commands read it from the secret store.
 
 | Command | Syntax | What |

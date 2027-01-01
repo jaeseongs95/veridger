@@ -91,7 +91,7 @@ class SecretOptionsTest {
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = { "", "jdbc", "jdbc:", "jdbc:postgresql://h/db", "jdbc:postgresql://h/db?user=x&ssl=true",
         "jdbc:postgresql://h/db?passwordFile=/x", "jdbc:postgresql://h/db?passfile=/x", "jdbc:postgresql://h/db?user=x&Password",
-        "jdbc:postgresql://h/db?password2=x", "jdbc:postgresql://h/db?pass%zzword=x",
+        "jdbc:postgresql://h/db?passwordx=x", "jdbc:postgresql://h/db?pass%zzword=x",
         "jdbc:sqlserver://h;databaseName=x;user=a", "jdbc:postgresql://u@h/db", "jdbc:postgresql://u:@h/db",
         "jdbc:postgresql://[::1]:5432/db", "jdbc:h2:mem:x", "https://u:p@h/db?password=x",
         "postgresql://h/db?password=x", "password=x", "x" })
