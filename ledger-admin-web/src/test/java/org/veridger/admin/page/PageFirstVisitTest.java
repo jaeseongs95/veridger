@@ -104,6 +104,25 @@ class PageFirstVisitTest {
                 .doesNotContain(file(manifest, "src/main.tsx"), file(manifest, "virtual:messages/en"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8939")
+    @Test
+    @DisplayName("the document of a first visit preloads the parts of the font that its language needs, as a cross-origin font")
+    void theDocumentPreloadsItsFonts() {
+        PageRenderer renderer = renderer(AdminMode.CONSOLE);
+
+        List<String> korean = fonts(renderer, Locale.KOREAN);
+
+        assertThat(korean).hasSize(4).doesNotHaveDuplicates()
+                .allSatisfy(font -> assertThat(new ClassPathResource("static" + font).exists()).as(font).isTrue());
+        assertThat(fonts(renderer, Locale.ENGLISH)).containsExactly(korean.getFirst());
+    }
+
+    private static List<String> fonts(PageRenderer renderer, Locale language) {
+        String document = renderer.render("login", Map.of(), new MockHttpServletRequest("GET", "/login"), language).body();
+        return Pattern.compile("<link rel=\"preload\" href=\"([^\"]+)\" as=\"font\" type=\"font/woff2\" crossorigin>")
+                .matcher(document).results().map(found -> found.group(1)).toList();
+    }
+
     private static String file(JsonNode manifest, String key) {
         assertThat(manifest.path(key).path("file").isString()).as(key).isTrue();
         return "/app/" + manifest.path(key).path("file").asString();

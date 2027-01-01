@@ -58,6 +58,9 @@ public final class PageAssets {
                 .append("<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n")
                 .append("<script src=\"/app/theme-init.js\"></script>\n");
         links.styles().forEach(style -> html.append("<link rel=\"stylesheet\" href=\"").append(style).append("\">\n"));
+        // asked for before the first text is drawn, so that the page is laid out once; a font is always fetched as from another origin
+        files.fonts(locale.getLanguage()).forEach(font -> html.append("<link rel=\"preload\" href=\"").append(font)
+                .append("\" as=\"font\" type=\"font/woff2\" crossorigin>\n"));
         // "<" is the only character that could end the script element or start a comment in it
         html.append("<script type=\"module\" src=\"").append(files.script()).append("\"></script>\n");
         links.modules().forEach(module -> html.append("<link rel=\"modulepreload\" href=\"").append(module).append("\">\n"));

@@ -29,7 +29,17 @@ final class FrontendManifest {
     record Links(List<String> styles, List<String> modules) {
     }
 
+    /** The part of the font that holds the Latin letters and the digits, which every page shows. */
+    private static final String LATIN = "subset.91.woff2";
+    /**
+     * The parts that hold the most frequent Hangul syllables, which the Korean texts of every page need. The package numbers its
+     * parts up to the most frequent one; the browser fetches the others where a text needs them.
+     */
+    private static final List<String> HANGUL = List.of("subset.90.woff2", "subset.89.woff2", "subset.88.woff2");
+
     private final String script;
+    private final List<String> latin;
+    private final List<String> hangul;
     private final Map<String, Chunks> chunks;
 
     FrontendManifest(JsonNode manifest) {
@@ -37,6 +47,18 @@ final class FrontendManifest {
         Map<String, Chunks> all = new LinkedHashMap<>();
         manifest.properties().forEach(chunk -> all.put(chunk.getKey(), chunksOf(manifest, chunk.getKey())));
         this.chunks = Map.copyOf(all);
+        this.latin = fonts(manifest, List.of(LATIN));
+        this.hangul = fonts(manifest, HANGUL);
+    }
+
+    private static List<String> fonts(JsonNode manifest, List<String> names) {
+        return names.stream().flatMap(name -> manifest.properties().stream().filter(file -> file.getKey().endsWith(name)))
+                .map(file -> PageAssets.FOLDER + file.getValue().path("file").asString()).toList();
+    }
+
+    /** The parts of the font that every page shows in a language. */
+    List<String> fonts(String language) {
+        return "ko".equals(language) ? Stream.concat(latin.stream(), hangul.stream()).toList() : latin;
     }
 
     /** The entry script. */

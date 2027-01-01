@@ -16,6 +16,9 @@ function onDisk(path: string): string {
   return real[0]?.toLowerCase() === path[0]?.toLowerCase() ? path.slice(0, 1) + real.slice(1) : real;
 }
 
+/** The number of pages from which on a module is common. */
+const SHARED_BY = 30;
+
 export default defineConfig({
   base: "/app/",
   plugins: [react(), tailwindcss(), messages(), precompress()],
@@ -29,7 +32,19 @@ export default defineConfig({
     // the content security policy allows data: addresses for images only
     assetsInlineLimit: 0,
     target: ["chrome111", "safari16.4", "firefox128"],
-    rolldownOptions: { input: "src/main.tsx" },
+    rolldownOptions: {
+      input: "src/main.tsx",
+      output: {
+        // what many pages use goes in two files instead of some thirty small ones: the packages, which change with a new version of
+        // one only, and the parts of the console
+        codeSplitting: {
+          groups: [
+            { name: "packages", test: /[\\/]node_modules[\\/].*\.[cm]?js$/, minShareCount: SHARED_BY, priority: 2 },
+            { name: "console", test: /[\\/]src[\\/].*\.tsx?$/, minShareCount: SHARED_BY, priority: 1 },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: "jsdom",
