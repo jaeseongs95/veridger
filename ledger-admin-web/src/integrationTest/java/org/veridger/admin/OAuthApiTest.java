@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -390,7 +391,8 @@ class OAuthApiTest {
         }
 
         private static List<String> ids(TestSql jdbc) {
-            return jdbc.sql("SELECT id FROM oauth_key_request").query(String.class).list();
+            return jdbc.sql("SELECT id FROM oauth_key_request").query(String.class).list().stream()
+                    .map(Objects::requireNonNull).toList();
         }
 
         private static void delete(TestSql jdbc, String id) {

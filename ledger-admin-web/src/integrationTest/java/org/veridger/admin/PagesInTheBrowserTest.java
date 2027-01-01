@@ -1189,6 +1189,13 @@ class PagesInTheBrowserTest {
         private JsonNode evaluate(String script) {
             return browser.evaluate(script);
         }
+
+        /** The window, the theme, the focus and the scroll that looking has changed, as they were. */
+        private void restore() {
+            browser.setViewport(window[0], window[1], windows.device());
+            browser.evaluate(RESTORE_SCRIPT);
+            browser.evaluate(STILL_SCRIPT);
+        }
     }
 
     private List<String> openAll(Windows windows, Queue<Map.Entry<String, String>> queue, Set<String> navigation,
@@ -1303,22 +1310,13 @@ class PagesInTheBrowserTest {
     /** Closes what the press of the depth opened, as a person does; a menu that a press in it has closed is left as it is. */
     private static void close(Visit visit, String outcome, int depth) {
         DevToolsBrowser browser = visit.browser();
-        restore(visit);
+        visit.restore();
         if (!"dialog".equals(outcome) && !"menu".equals(outcome)) {
             browser.evaluate(BACK_SCRIPT.formatted(depth));
         } else if (browser.evaluate(TOP_SCRIPT.formatted(depth)).asBoolean()) {
             browser.press(DevToolsBrowser.Key.ESCAPE);
         }
         drawnAgain(browser);
-    }
-
-    /** The window, the theme, the focus and the scroll that looking has changed, as they were. */
-    private static void restore(Visit visit) {
-        DevToolsBrowser browser = visit.browser();
-        int[] window = visit.window();
-        browser.setViewport(window[0], window[1], visit.windows().device());
-        browser.evaluate(RESTORE_SCRIPT);
-        browser.evaluate(STILL_SCRIPT);
     }
 
     private static String mark(Visit visit) {
@@ -1331,7 +1329,7 @@ class PagesInTheBrowserTest {
      * nothing of what was open before is left.
      */
     private boolean returnTo(Visit visit, List<String> keys, List<String> marks) {
-        restore(visit);
+        visit.restore();
         int at = marks.lastIndexOf(mark(visit));
         if (at < 0) {
             load(visit);
@@ -1440,19 +1438,8 @@ class PagesInTheBrowserTest {
         browser.evaluate("((button) => { button.scrollIntoView({ block: 'nearest' }); button.click(); })(" + button + ")");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9775")
-    @Test
-    @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable in every window: full "
-            + "first pages with a next page, no overflow and no text cut off, and no bar hides the control that has the focus")
-    void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
-        Seeded project = seedProjectOfRealisticSize();
-        String query = "?project=" + project.project();
-        // the address gives the rows of a page: without it a list takes as many as each window shows
-        String paged = query + "&limit=" + Paging.DEFAULT_LIMIT;
-        List<String> full = List.of("/issues" + paged, "/specs" + paged, "/tasks" + paged, "/history" + paged, "/tests" + paged,
-                "/milestones/workspace" + paged + "&kind=test_case&milestoneId=" + encode(seeds.milestoneId(project, "2026.12")));
-        List<String> others = List.of("/" + query, "/deliverables" + query, "/verifications" + query, "/adrs" + query,
-                "/milestones" + query, "/verifications/" + encode(recordOfManyTargets(project)));
+    /** For each device, a look at the lists: those of {@code full} have a full first page and a next one. */
+    private List<Callable<List<String>>> looksAtLists(List<String> full, List<String> others) {
         List<Callable<List<String>>> work = new ArrayList<>();
         for (Windows windows : DEVICES) {
             work.add(() -> {
@@ -1481,7 +1468,23 @@ class PagesInTheBrowserTest {
                 return problems;
             });
         }
-        assertThat(sideBySide(work)).isEmpty();
+        return work;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9775")
+    @Test
+    @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable in every window: full "
+            + "first pages with a next page, no overflow and no text cut off, and no bar hides the control that has the focus")
+    void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
+        Seeded project = seedProjectOfRealisticSize();
+        String query = "?project=" + project.project();
+        // the address gives the rows of a page: without it a list takes as many as each window shows
+        String paged = query + "&limit=" + Paging.DEFAULT_LIMIT;
+        List<String> full = List.of("/issues" + paged, "/specs" + paged, "/tasks" + paged, "/history" + paged, "/tests" + paged,
+                "/milestones/workspace" + paged + "&kind=test_case&milestoneId=" + encode(seeds.milestoneId(project, "2026.12")));
+        List<String> others = List.of("/" + query, "/deliverables" + query, "/verifications" + query, "/adrs" + query,
+                "/milestones" + query, "/verifications/" + encode(recordOfManyTargets(project)));
+        assertThat(sideBySide(looksAtLists(full, others))).isEmpty();
 
         // a rule with a long title takes the width of the list: the words of the other columns still stand whole
         String ruleSet = workRulesRead.findProjectSet(project.project()).setCode();

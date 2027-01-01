@@ -285,6 +285,13 @@ class AttachmentServiceTest {
 
     // ------------------------------------------------------------------------------------------------ ATA-013
 
+    /** An entry point whose upload service fails once in the step; the files and their places are the real ones. */
+    private static AttachmentFlow failingIn(Scenario s, Step step) {
+        return TestBeans.assemble(AttachmentFlow.class,
+                List.of(new FailingUploadService(s.ctx(), step), s.bean(AttachmentStore.class),
+                        s.bean(AttachmentLocationRepository.class)));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8068")
     @Test
     @DisplayName("ATA-013: a chunk appended and not recorded (the record step failed once): finish answers ARTIFACT_INCOMPLETE, the same chunk is applied once, finish passes")
@@ -292,9 +299,7 @@ class AttachmentServiceTest {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        AttachmentFlow failing = TestBeans.assemble(AttachmentFlow.class,
-                List.of(new FailingUploadService(ctx, Step.RECORD_CHUNK), s.bean(AttachmentStore.class),
-                        s.bean(AttachmentLocationRepository.class)));
+        AttachmentFlow failing = failingIn(s, Step.RECORD_CHUNK);
         byte[] body = Uploads.body(500, 41);
         List<byte[]> parts = Uploads.parts(body, 300);
         Begun begun = flow.begin(actor, Uploads.begin(body));
@@ -330,9 +335,7 @@ class AttachmentServiceTest {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        AttachmentFlow failing = TestBeans.assemble(AttachmentFlow.class,
-                List.of(new FailingUploadService(ctx, Step.RECORD_CHUNK), s.bean(AttachmentStore.class),
-                        s.bean(AttachmentLocationRepository.class)));
+        AttachmentFlow failing = failingIn(s, Step.RECORD_CHUNK);
         byte[] body = Uploads.body(400, 42);
         List<byte[]> parts = Uploads.parts(body, 200);
         Begun begun = flow.begin(actor, Uploads.begin(body));
@@ -358,9 +361,7 @@ class AttachmentServiceTest {
         LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        AttachmentFlow failing = TestBeans.assemble(AttachmentFlow.class,
-                List.of(new FailingUploadService(ctx, Step.COMPLETE_UPLOAD), s.bean(AttachmentStore.class),
-                        s.bean(AttachmentLocationRepository.class)));
+        AttachmentFlow failing = failingIn(s, Step.COMPLETE_UPLOAD);
         byte[] body = Uploads.body(700, 51);
         Begun begun = Uploads.sendAll(flow, actor, body, 300, 300);
         String id = begun.files().getFirst().uploadId();
