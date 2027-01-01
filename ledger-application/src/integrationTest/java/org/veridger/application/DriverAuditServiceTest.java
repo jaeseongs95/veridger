@@ -20,6 +20,7 @@ import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.DriverAuditKeyRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -95,8 +96,8 @@ class DriverAuditServiceTest {
     @DisplayName("TXF-004 (TX-03, principle 4.4): a run that looked at the trail before the other run committed (it sees no row) writes nothing: the key of the registration is unique, the claim breaks it and recordIfMissing ends with the translated DUPLICATE_KEY (not a raw exception, not 'already recorded, continue'); a registration with another time is another registration")
     void txf004_theUniqueKeyDecidesWhenTheReadMissedTheRow(LedgerAppContext ctx) {
         DriverAuditService first = ctx.bean(DriverAuditService.class);
-        DriverAuditService blind = new DriverAuditService(ctx.bean(OwnerAuditWriter.class), BLIND_TRAIL,
-                ctx.bean(DriverAuditKeyRepository.class));
+        DriverAuditService blind = TestBeans.assemble(DriverAuditService.class,
+                List.of(ctx.bean(OwnerAuditWriter.class), BLIND_TRAIL, ctx.bean(DriverAuditKeyRepository.class)));
         String driver = newDriverClass();
         String known = "jar=/drivers/c.jar sha256=cc";
 

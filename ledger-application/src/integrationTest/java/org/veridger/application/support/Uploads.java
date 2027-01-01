@@ -183,7 +183,7 @@ public final class Uploads {
                 base.uploadTtl(),
                 base.orphanGrace(),
                 base.reaperInterval(), List.of());
-        return new UploadService(
+        return TestBeans.assemble(UploadService.class, List.of(
                 ctx.bean(WriteGate.class),
                 ctx.bean(UploadStagingRepository.class),
                 ctx.bean(KeptAttachments.class),
@@ -191,7 +191,7 @@ public final class Uploads {
                 ctx.bean(LedgerJson.class),
                 switched,
                 ctx.bean(StorageKeys.class),
-                ctx.bean(Clock.class));
+                ctx.bean(Clock.class)));
     }
 
     public static Finished uploadWithKey(LedgerAppContext ctx, AttachmentFlow flow, String actor, String keyId,

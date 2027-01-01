@@ -553,7 +553,8 @@ class AttachmentSupportBranchTest {
         AttachmentStore store = mock(AttachmentStore.class);
         AttachmentLocations locations = mock(AttachmentLocations.class);
         AttachmentProperties props = props(temp, "k1");
-        AttachmentCheck check = new AttachmentCheck(mockMaint, store, props, clock, locations);
+        AttachmentCheck check = TestBeans.assemble(AttachmentCheck.class,
+                List.of(mockMaint, store, props, clock, locations));
 
         StorageKey kQuarRestore = STORAGE_KEYS.next();
         StorageKey kQuarKeep = STORAGE_KEYS.next();
