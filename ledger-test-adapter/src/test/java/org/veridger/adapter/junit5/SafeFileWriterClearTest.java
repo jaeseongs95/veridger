@@ -149,11 +149,11 @@ class SafeFileWriterClearTest {
 
     /** Takes the right to read {@code file}, by its access list or its mode; closing gives it back to a file still there. */
     private static Closeable forbidReading(Path file) throws IOException {
-        AclFileAttributeView acl = Files.getFileAttributeView(file, AclFileAttributeView.class);
-        if (acl != null) {
+        if (Files.getFileStore(file).supportsFileAttributeView(AclFileAttributeView.class)) {
+            AclFileAttributeView acl = Files.getFileAttributeView(file, AclFileAttributeView.class);
             List<AclEntry> before = acl.getAcl();
             List<AclEntry> denied = new ArrayList<>(before);
-            denied.add(0, AclEntry.newBuilder().setType(AclEntryType.DENY)
+            denied.addFirst(AclEntry.newBuilder().setType(AclEntryType.DENY)
                     .setPrincipal(file.getFileSystem().getUserPrincipalLookupService()
                             .lookupPrincipalByName(System.getProperty("user.name")))
                     .setPermissions(AclEntryPermission.READ_DATA).build());

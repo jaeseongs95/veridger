@@ -38,6 +38,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The schema services of the product over a data source a test hands in, assembled by a small container of Spring: the product's
  * classes, the {@code @Transactional} of their methods through its proxy, and nothing that runs at startup.
+ *
+ * <p>A container lives as long as the service taken from it and is not closed: it opens nothing of its own, and closing it
+ * would close the data source that was handed in, which stays the test's.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SchemaServices {

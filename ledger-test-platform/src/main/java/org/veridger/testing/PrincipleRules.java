@@ -51,9 +51,6 @@ public final class PrincipleRules {
     /** The product has no embedded-database test profile in production sources. */
     public static final String NO_EMBEDDED_PROFILE = "no-embedded-profile";
 
-    /** No hand-made retry or polling in a Spring module. */
-    public static final String NO_HAND_MADE_WAIT = "ARC-PRN-09";
-
     private static final String OWN_PACKAGE = "org.veridger.";
     private static final Set<String> TRANSACTIONAL = Set.of("org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional");

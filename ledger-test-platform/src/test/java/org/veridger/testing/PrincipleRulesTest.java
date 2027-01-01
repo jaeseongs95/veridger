@@ -179,6 +179,11 @@ class PrincipleRulesTest {
             assertThat(ArchitectureRules.testsAssembleNoBeans(fetched).evaluate(fetched).getFailureReport().getDetails())
                     .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
         }
+        JavaClasses asked = ArchitectureRules.classesOf(PlantedSpring.AssemblesAskedForParts.class,
+                PlantedSpring.PartsScene.class, PlantedSpring.PartsContainer.class, PlantedSpring.Whole.class,
+                PlantedSpring.SampleBean.class);
+        assertThat(ArchitectureRules.testsAssembleNoBeans(asked).evaluate(asked).getFailureReport().getDetails())
+                .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
         assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 

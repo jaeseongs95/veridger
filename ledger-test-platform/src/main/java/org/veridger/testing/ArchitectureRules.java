@@ -25,6 +25,8 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.core.domain.JavaTypeVariable;
+import com.tngtech.archunit.core.domain.ReferencedClassObject;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.nio.file.Path;
@@ -281,11 +283,12 @@ public final class ArchitectureRules {
     }
 
     /**
-     * Where objects are put together by hand for a reason: a configuration, a condition, and the code that runs before there is a
-     * container, which is the entry point of a program and what Spring itself makes from {@code spring.factories}.
+     * Whether the class gets its parts from the container. It does not where objects are put together by hand for a reason: a
+     * configuration, a condition, and the code that runs before there is a container, which is the entry point of a program and
+     * what Spring itself makes from {@code spring.factories}.
      */
-    private static boolean assembles(JavaClass type) {
-        return withEnclosing(type).anyMatch(each -> isConfiguration(each) || BEFORE_THE_CONTAINER.stream().anyMatch(each::isAssignableTo)
+    private static boolean mustBeGivenItsParts(JavaClass type) {
+        return withEnclosing(type).noneMatch(each -> isConfiguration(each) || BEFORE_THE_CONTAINER.stream().anyMatch(each::isAssignableTo)
                 || each.getMethods().stream().anyMatch(method -> "main".equals(method.getName())
                         && method.getModifiers().contains(JavaModifier.STATIC) && method.getRawParameterTypes().size() == 1
                         && method.getRawParameterTypes().getFirst().isEquivalentTo(String[].class)));
@@ -320,7 +323,7 @@ public final class ArchitectureRules {
             JavaClass made = access.getTargetOwner();
             return makesAnInstance(access) && made.getName().startsWith(OWN_PACKAGE) && beans.contains(made) && !made.isRecord()
                     && !isWithin(access.getOriginOwner(), made) && spring.contains(program(access.getOriginOwner()))
-                    && !assembles(access.getOriginOwner());
+                    && mustBeGivenItsParts(access.getOriginOwner());
         }));
     }
 
@@ -341,7 +344,7 @@ public final class ArchitectureRules {
             return makesAnInstance(access) && made.getName().startsWith(OWN_PACKAGE) && !beans.contains(made)
                     && !made.isRecord() && !made.isEnum() && !made.isAssignableTo(Throwable.class)
                     && !isWithin(made, origin) && !isWithin(origin, made) && withEnclosing(origin).anyMatch(beans::contains)
-                    && !assembles(origin)
+                    && mustBeGivenItsParts(origin)
                     && made.getConstructors().stream().flatMap(constructor -> constructor.getRawParameterTypes().stream())
                             .anyMatch(injected::contains);
         }));
@@ -434,7 +437,7 @@ public final class ArchitectureRules {
         if (unit.isConstructor()) {
             return java.util.Optional.empty();
         }
-        return unit.tryGetAnnotationOfType(TRANSACTIONAL).<Transaction>map(ArchitectureRules::transaction)
+        return unit.tryGetAnnotationOfType(TRANSACTIONAL).map(ArchitectureRules::transaction)
                 .or(() -> unit.getOwner().tryGetAnnotationOfType(TRANSACTIONAL).map(ArchitectureRules::transaction));
     }
 
@@ -486,7 +489,7 @@ public final class ArchitectureRules {
                     String member = access.getTarget().getName();
                     return target.isEquivalentTo(java.util.concurrent.Executors.class)
                             || target.isEquivalentTo(Thread.class) && "ofPlatform".equals(member)
-                            || makesAnInstance(access) && !assembles(access.getOriginOwner())
+                            || makesAnInstance(access) && mustBeGivenItsParts(access.getOriginOwner())
                                     && (target.isAssignableTo(Thread.class) || target.isAssignableTo(java.util.Timer.class)
                                             || target.isAssignableTo(java.util.concurrent.Executor.class));
                 }));
@@ -498,10 +501,12 @@ public final class ArchitectureRules {
      * the same top-level class, takes in its constructor: there the container assembles, so the test sees the object that the
      * product runs. Refused too is a bean that a test makes by hand when the top-level class fetched a part that the bean takes
      * from a container, directly or through a helper of the tests: that is the same assembly with the {@code new} of the part
-     * moved. A configuration of a test may make beans, for Spring calls it. <b>Not found:</b> an assembly spread over two
-     * top-level classes without a container (a fixture makes the part with {@code new} and the test makes the whole), and a part
-     * that a helper fetches under a generic type. Also refused, although it may assemble nothing: a class that makes or fetches
-     * the two for different tests.
+     * moved. A generic helper that answers the class it is asked for ({@code <T> T bean(Class<T>)}), itself or through another
+     * such helper, fetches the classes named on the lines that call it, for the beans that the same method makes. A
+     * configuration of a test may make beans, for Spring calls it. <b>Not found:</b> an assembly spread over two top-level
+     * classes without a container (a fixture makes the part with {@code new} and the test makes the whole), and a part that one
+     * method asks of a generic helper and another one hands on. Also refused, although it may assemble nothing: a class that
+     * makes the two, or calls {@code getBean} for one, in different tests.
      *
      * @param all every class of the ledger, main and test code
      */
@@ -523,13 +528,13 @@ public final class ArchitectureRules {
                         .flatMap(member -> member.getAccessesFromSelf().stream())
                         .filter(access -> makesAnInstance(access) && beans.contains(access.getTargetOwner())
                                 && spring.contains(program(access.getTargetOwner()))
-                                && !assembles(access.getOriginOwner()))
-                        .collect(Collectors.toList());
-                Set<JavaClass> wholes = made.stream().<JavaClass>map(JavaAccess::getTargetOwner).collect(Collectors.toSet());
+                                && mustBeGivenItsParts(access.getOriginOwner()))
+                        .toList();
+                Set<JavaClass> wholes = made.stream().map(JavaAccess::getTargetOwner).collect(Collectors.toSet());
                 Set<JavaClass> fetched = families.getOrDefault(item, List.of()).stream()
                         .flatMap(member -> member.getCodeUnits().stream())
                         .flatMap(unit -> fetchedBy(unit, beans)).collect(Collectors.toSet());
-                made.forEach(whole -> fetched.stream()
+                made.forEach(whole -> Stream.concat(fetched.stream(), askedFor(whole.getOrigin(), beans))
                         .filter(part -> !java.util.Objects.equals(part, whole.getTargetOwner())
                                 && takes(whole.getTargetOwner(), part))
                         .findFirst()
@@ -548,18 +553,52 @@ public final class ArchitectureRules {
 
     /**
      * The beans that the code of a test takes from a container: the classes it names where it calls {@code getBean}, and what
-     * a helper of the tests that calls {@code getBean} answers.
+     * a helper of the tests that fetches from a container answers.
      */
     private static Stream<JavaClass> fetchedBy(JavaCodeUnit unit, Set<JavaClass> beans) {
         Stream<JavaClass> named = callsGetBean(unit)
-                ? unit.getReferencedClassObjects().stream().map(referenced -> referenced.getValue())
+                ? unit.getReferencedClassObjects().stream().map(ReferencedClassObject::getValue)
                 : Stream.of();
         Stream<JavaClass> answered = unit.getAccessesFromSelf().stream()
-                .filter(access -> access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget)
-                .flatMap(access -> ((AccessTarget.CodeUnitAccessTarget) access.getTarget()).resolveMember().stream())
-                .filter(called -> isTestCode(called.getOwner()) && callsGetBean(called))
+                .flatMap(access -> testCodeCalled(access).stream())
+                .filter(called -> fetches(called, new HashSet<>()))
                 .map(JavaCodeUnit::getRawReturnType);
         return Stream.concat(named, answered).filter(beans::contains);
+    }
+
+    /**
+     * The beans that the code asks a generic helper of the tests for: the classes it names on the lines that call one. Only of
+     * these lines, for a method that asks for one bean names other classes too, such as the one it mocks.
+     */
+    private static Stream<JavaClass> askedFor(JavaCodeUnit unit, Set<JavaClass> beans) {
+        Set<Integer> asking = unit.getAccessesFromSelf().stream()
+                .filter(access -> testCodeCalled(access)
+                        .filter(called -> answersTheClassAskedFor(called) && fetches(called, new HashSet<>()))
+                        .isPresent())
+                .map(JavaAccess::getLineNumber)
+                .collect(Collectors.toSet());
+        return unit.getReferencedClassObjects().stream().filter(named -> asking.contains(named.getLineNumber()))
+                .map(ReferencedClassObject::getValue).filter(beans::contains);
+    }
+
+    private static Optional<JavaCodeUnit> testCodeCalled(JavaAccess<?> access) {
+        if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target) {
+            return target.resolveMember().<JavaCodeUnit>map(member -> member).filter(called -> isTestCode(called.getOwner()));
+        }
+        return Optional.empty();
+    }
+
+    /** Whether the code calls {@code getBean}, itself or through generic helpers of the tests. */
+    private static boolean fetches(JavaCodeUnit unit, Set<JavaCodeUnit> seen) {
+        return seen.add(unit) && (callsGetBean(unit) || unit.getAccessesFromSelf().stream()
+                .flatMap(access -> testCodeCalled(access).stream())
+                .anyMatch(called -> answersTheClassAskedFor(called) && fetches(called, seen)));
+    }
+
+    /** Whether the code unit is a {@code <T> T name(Class<T> ...)}: it hands out what the caller names. */
+    private static boolean answersTheClassAskedFor(JavaCodeUnit unit) {
+        return unit.getReturnType() instanceof JavaTypeVariable<?>
+                && unit.getRawParameterTypes().stream().anyMatch(type -> type.isEquivalentTo(Class.class));
     }
 
     private static boolean callsGetBean(JavaCodeUnit unit) {
