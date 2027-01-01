@@ -3,14 +3,13 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.application.support.LockRow.lockedWhileWaitingFor;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +22,7 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
+import org.veridger.application.support.LockRow;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.BatchOpInput;
@@ -51,7 +50,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.LockWaits;
 
 /**
  * The whole test scope of a task is moved to another milestone of the task in one operation, and what it does not have there
@@ -441,18 +439,11 @@ class TestScopeMoveTest {
         for (List<String> direction : List.of(List.of(low, high), List.of(high, low))) {
             String task = task(s, OLD, TARGET);
             write(s, add(s, task, direction.getFirst(), "INCLUDE", "CASE", one));
-            HeldTransaction<String> holding = HeldTransaction.start(s.ctx(),
-                    () -> summaryRows(s, low, "FOR UPDATE").getFirst());
-            int holder = holding.awaitHeld();
-            Future<List<WriteResult>> moving = Parallel.start(() -> write(s, move(s, "task", task, direction.getLast())));
-            try {
-                LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-                assertThat(s.ctx().tx(() -> summaryRows(s, high, "FOR UPDATE SKIP LOCKED")))
-                        .as("from %s to %s", direction.getFirst(), direction.getLast()).hasSize(1);
-            } finally {
-                holding.release();
-            }
-            moving.get(60, TimeUnit.SECONDS);
+            List<LockRow> rows = Stream.of(low, high)
+                    .map(name -> new LockRow("test_ms_summary", "milestone_id", milestoneId(s, name))).toList();
+
+            assertThat(lockedWhileWaitingFor(s, rows, 0, () -> write(s, move(s, "task", task, direction.getLast()))))
+                    .as("from %s to %s", direction.getFirst(), direction.getLast()).containsExactly(rows.getFirst());
 
             assertThat(linkedMilestones(s, task)).containsExactly(milestoneId(s, direction.getLast()));
         }
@@ -514,13 +505,6 @@ class TestScopeMoveTest {
 
         assertThat(result.dropped()).containsExactly(onlyOld);
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
-    }
-
-    /** The id of the summary row of the milestone, as far as {@code lock} gives it to this transaction. */
-    private static List<String> summaryRows(Scenario s, String milestone, String lock) {
-        return s.ctx().jdbc().sql("SELECT milestone_id FROM test_ms_summary WHERE project_id = :project "
-                + "AND milestone_id = :milestone " + lock).param("project", s.projectId())
-                .param("milestone", milestoneId(s, milestone)).query(String.class).list();
     }
 
     private static HeldTransaction<List<WriteResult>> held(Scenario s, BatchOpInput operation) {
