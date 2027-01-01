@@ -126,7 +126,7 @@
   "overview.empty.createProject": "Create project",
   "overview.empty.manageGrants": "Manage session grants",
   "overview.empty.noItemsTitle": "No ledger items yet",
-  "overview.empty.noItemsHelp": "Your project is ready. Grant an AI session write permissions to start tracking work, or explore existing sections from the sidebar.",
+  "overview.empty.noItemsHelp": "Your project is ready. Grant an AI session write permissions to start tracking work, or explore existing sections from the menu.",
   "overview.stats": "Work breakdown",
   "overview.stats.open": "Open the list: {0}",
   "overview.kpi.issues": "Issues",
