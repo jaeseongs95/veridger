@@ -86,7 +86,9 @@ public class MilestoneService {
      * make. The {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
      * any other project, whose tests keep no milestone from being closed. {@code uncheckedRecords} counts the records that are
-     * neither checked nor waived under the coverage gate; they are items already, so they are not part of {@link #total}. 
+     * neither checked nor waived under the coverage gate; they are items already, so they are not part of {@link #total}.
+     * They are read only for a milestone that is not archived and that its items and tests leave ready to close, and are zero
+     * for any other ({@code MilestoneVerdicts}).
      * {@code version} is what a change of the milestone that
      * is decided on these values names. {@code openEarlier} counts the open items of the earlier milestones that neither this
      * milestone nor a later one holds. The screens and the overview read this, not the row of the repository.
