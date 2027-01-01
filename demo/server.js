@@ -1,5 +1,6 @@
-// The demo has no server. This file answers the requests of the Veridger admin web (v18.3.0) from responses that were
-// recorded on a running v18.3.0 with fictional data. It filters recorded lists itself; every write is refused with a notice.
+// The demo has no server. This file answers the requests of the Veridger admin web (v18.4.0, the files in app/) from
+// responses that were recorded on a running v18.3.0 with fictional data and then brought to the shape of v18.4.0. It filters
+// recorded lists itself; every write is refused with a notice.
 (() => {
   const listed = {
     '/tasks': { state: 'state', owner: 'ownerActorId', milestone: r => r.milestones, q: r => [r.id, r.title] },
@@ -19,7 +20,7 @@
   function key(address) {
     const [path, query = ''] = address.split('#')[0].split('?');
     const all = [...new URLSearchParams(query)].filter(([k, v]) => v !== '' && k !== 'limit').sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1);
-    return { path, all, text: path + (all.length ? '?' + all.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v).replace(/%2F/g, '/')).join('&') : '') };
+    return { path, all, text: path + (all.length ? '?' + all.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v).replace(/%2F/g, '/').replace(/\*/g, '%2A')).join('&') : '') };
   }
 
   class Recorded {
@@ -230,7 +231,7 @@
     document.body.prepend(first);
     if (given.t) document.documentElement.dataset.theme = given.t;
     hideVersion(data.app.version);
-    await import('./app/assets/main-O_mm9Yww.js');
+    await import('./app/assets/main-3_NQ_uqg.js');
     tell(page.url);
   };
 })();

@@ -1,0 +1,1 @@
+import{O as e,j as t}from"./button-BKr0drFN.js";var n=t(e(),1),r=null,i=new Set;function a(e){e!==r&&(r=e,i.forEach(e=>e()))}var o=e=>(i.add(e),()=>i.delete(e)),s=()=>n.useSyncExternalStore(o,()=>r);export{s as n,a as t};

@@ -1,0 +1,1 @@
+import{O as e,j as t}from"./button-BKr0drFN.js";var n=t(e(),1),r=500;function i(e){let[t,i]=n.useState(!1);return n.useEffect(()=>{if(!e)return i(!1);let t=setTimeout(()=>i(!0),r);return()=>clearTimeout(t)},[e]),e&&t}export{i as t};

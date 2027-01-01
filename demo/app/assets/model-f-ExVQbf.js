@@ -1,1 +1,0 @@
-import{i as e,p as t}from"./button-Bp2X4B0j.js";var n=(t,n,r={})=>e(`/milestones/workspace`,{milestoneId:n,project:t,...r}),r=e=>[[`milestones.left.issues`,e.openIssues],[`milestones.left.tasks`,e.openTasks],[`milestones.left.specs`,e.openSpecs],[`milestones.left.tests`,e.testsUnmet]].filter(([,e])=>e>0).map(([e,n])=>t(e,n));export{n,r as t};

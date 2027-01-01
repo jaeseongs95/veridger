@@ -1,1 +1,0 @@
-import{n,r,t}from"./milestones-CPmQiKKa.js";import{D as e}from"./button-Bp2X4B0j.js";var i=e();function a(){return i.jsx(n,{children:i.jsxs(`div`,{className:`space-y-6`,children:[i.jsx(t,{compact:!0}),i.jsx(r,{})]})})}export{a as default};
