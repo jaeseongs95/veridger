@@ -69,6 +69,7 @@ import org.veridger.testplatform.database.StoredRows;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthAdminAndDcrHardeningTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -86,7 +87,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(LedgerAppContext ctx) {
@@ -154,7 +154,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(LedgerAppContext ctx) {
@@ -206,7 +205,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
     void pendingConsentBindingAndClear(LedgerAppContext ctx) {
@@ -269,7 +267,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(LedgerAppContext ctx, @TempDir Path keyDir) {
@@ -333,7 +330,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Unused DCR clients are pruned when the retention has passed and not before, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(LedgerAppContext ctx, @TempDir Path keyDir) {

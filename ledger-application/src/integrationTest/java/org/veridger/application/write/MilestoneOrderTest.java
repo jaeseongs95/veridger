@@ -238,8 +238,11 @@ class MilestoneOrderTest {
         assertThat(moved.await(60, TimeUnit.SECONDS)).isTrue();
         Future<MilestoneResult> creation = Parallel.start(() -> run(s, create(s, "c4")));
         // the creation waits for the project row the move holds
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
-        proceed.countDown();
+        try {
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
+        } finally {
+            proceed.countDown();
+        }
         move.get(60, TimeUnit.SECONDS);
         MilestoneResult created = creation.get(60, TimeUnit.SECONDS);
 
@@ -270,8 +273,11 @@ class MilestoneOrderTest {
         });
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
         Future<MilestoneResult> move = Parallel.start(() -> run(s, move(s, ids.get(1), null, null, "first")));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
-        proceed.countDown();
+        try {
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
+        } finally {
+            proceed.countDown();
+        }
         owner.get(60, TimeUnit.SECONDS);
         assertThat(move.get(60, TimeUnit.SECONDS).sortOrder()).isEqualTo(1L);
         assertThat(order(s, s.projectId())).containsExactly(ids.get(1), ids.get(0));

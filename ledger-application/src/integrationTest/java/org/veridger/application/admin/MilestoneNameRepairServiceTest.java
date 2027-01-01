@@ -197,8 +197,11 @@ class MilestoneNameRepairServiceTest {
 
         Future<List<Renamed>> repair = Parallel.start(() -> s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER));
         // the repair has reached the second project and waits for its lock
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
-        proceed.countDown();
+        try {
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
+        } finally {
+            proceed.countDown();
+        }
 
         // a repair that held the counter while it waited would deadlock here and one of the two would be aborted
         assertThat(command.get(60, TimeUnit.SECONDS).changed()).containsExactly("3.0");
