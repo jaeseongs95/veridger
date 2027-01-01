@@ -22,6 +22,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneOrderBackfill.Numbered;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 
 /**
  * The numbering of the milestones that the schema upgrade left with a temporary sort order (zero or below), on rows made as an
@@ -155,6 +156,6 @@ class MilestoneOrderBackfillTest {
         MilestoneOrderNumbering failing = mock(MilestoneOrderNumbering.class,
                 delegatesTo(s.bean(MilestoneOrderNumbering.class)));
         doThrow(new IllegalStateException("stopped at the second project")).when(failing).number(eq(stopAt), any());
-        return new MilestoneOrderBackfill(failing);
+        return TestBeans.assemble(MilestoneOrderBackfill.class, List.of(failing));
     }
 }

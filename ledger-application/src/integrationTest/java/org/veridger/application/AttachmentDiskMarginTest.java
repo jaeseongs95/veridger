@@ -46,6 +46,7 @@ import org.veridger.domain.value.StorageKey;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.support.TestBeans;
 import org.veridger.domain.error.ValidationReason;
 
 /**
@@ -71,7 +72,8 @@ class AttachmentDiskMarginTest {
 
     /** The upload flow of the context over a store whose disk is full. */
     private static AttachmentFlow fullFlow(Scenario s, StoreFixture fixture) {
-        return new AttachmentFlow(s.bean(UploadService.class), fullStore(fixture), s.bean(AttachmentLocationRepository.class));
+        return TestBeans.assemble(AttachmentFlow.class,
+                List.of(s.bean(UploadService.class), fullStore(fixture), s.bean(AttachmentLocationRepository.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8018")
