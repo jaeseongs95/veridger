@@ -543,8 +543,8 @@ class HostUpdateApplyServiceTest {
 
         assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
 
-        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "account of the updater", "secrets",
-                "Run the installer");
+        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "training start did not succeed",
+                "account of the updater", "Run the installer");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")

@@ -227,7 +227,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     }
 
     @Override
-    public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
+    public List<AotStart.Uncached> buildAotCaches(InstallPlan plan) throws InterruptedException {
         if (!platform.requiresServiceUser()) {
             return AotStart.build(commands, plan.lib(), plan.etc(), plan.java(), installedDriver(plan));
         }

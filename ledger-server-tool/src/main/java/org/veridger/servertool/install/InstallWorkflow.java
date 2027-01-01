@@ -247,10 +247,9 @@ final class InstallWorkflow {
     private void makeAotCaches(InstallPlan plan) {
         output.info("install: the services run. Making the AOT caches for their next start.");
         try {
-            List<String> missing = steps.buildAotCaches(plan);
+            List<AotStart.Uncached> missing = steps.buildAotCaches(plan);
             if (!missing.isEmpty()) {
-                output.warn("install: no AOT cache for " + String.join(", ", missing)
-                        + "; the start is slower without it. Run the installer again to retry.");
+                output.warn("install: " + AotStart.explain(missing) + " The start is slower without it.");
             }
             steps.removeUnusedAotCaches(plan);
         } catch (InterruptedException interrupted) {
