@@ -18,6 +18,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.application.admin.CommonCodeService.CodeCommand;
+import org.veridger.domain.model.CommonCode;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.Calls;
@@ -64,6 +67,14 @@ class CatalogChangeTest {
 
     private static CommonCodeService codes(ApplicationContext context) {
         return context.getBean(CommonCodeService.class);
+    }
+
+    /** The active categories as the commands that would set each of them as it is now. */
+    private static List<CodeCommand> activeCategories(ApplicationContext context) {
+        return codes(context).list(CodeGroup.ISSUE_CATEGORY).stream().filter(CommonCode::active)
+                .map(row -> CodeCommand.of(CodeChanges.CATEGORY, row.code().value(), row.nameKo(), row.nameEn(),
+                        row.descriptionKo(), row.descriptionEn(), row.sortOrder(), row.state().name()))
+                .toList();
     }
 
     /** Looks at the codes three times, as the poll of the server does, without waiting for its interval. */
@@ -156,6 +167,7 @@ class CatalogChangeTest {
     @DisplayName("MCC-013 / CLI-041: with no active category, as after a fresh installation, the tools are still listed and the category text says how to add one")
     void theEmptyCategoryGroupExplainsItself(McpSession session, ApplicationContext context) {
         TransactionTemplate atOnce = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        List<CodeCommand> kept = activeCategories(context);
         List<String> active = issueSaveField(session, "category").allowed();
         atOnce.executeWithoutResult(_ -> active.forEach(
                 code -> codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
@@ -166,11 +178,12 @@ class CatalogChangeTest {
             category = issueSaveField(session, "category");
         } finally {
             // the server is shared: the other tests need the categories whatever happened here
-            atOnce.executeWithoutResult(_ -> active.forEach(
-                    code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+            // with their names, descriptions and order, which the other tests of the server read
+            atOnce.executeWithoutResult(_ -> kept.forEach(command -> codes(context).set(command, TestOwners.OWNER)));
         }
         session.awaitListChange();
 
+        assertThat(activeCategories(context)).containsExactlyElementsOf(kept);
         assertThat(active).contains("ARC");
         assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
         assertThat(category.allowed()).isEmpty();
@@ -201,7 +214,7 @@ class CatalogChangeTest {
             SchemaView deliverableKind = SchemaView.of(session.mapper(),
                     session.tool("ledger_record_deliverable").inputSchema()).at("kind").orElseThrow();
 
-            own.set(CodeChanges.active(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), perf));
+            own.set(CodeChanges.active(CodeGroup.TEST_CASE_KIND.name(), perf));
             session.awaitListChange();
             SchemaView testCaseKind = SchemaView.of(session.mapper(),
                     session.tool("ledger_test_case_save").inputSchema()).at("kind").orElseThrow();
@@ -210,7 +223,7 @@ class CatalogChangeTest {
             assertThat(testCaseKind.allowed()).contains("UNIT", perf);
             assertThat(testFilterKind.allowed()).contains("UNIT", perf);
 
-            own.set(CodeChanges.inactive(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), perf));
+            own.set(CodeChanges.inactive(CodeGroup.TEST_CASE_KIND.name(), perf));
             session.awaitListChange();
             assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
                     .at("kind").orElseThrow().allowed()).doesNotContain(perf);
@@ -230,7 +243,7 @@ class CatalogChangeTest {
     void aTestCaseKindReachesEveryPlaceOfAKind(McpSession session, ApplicationContext context) {
         try (OwnCodes own = new OwnCodes(context)) {
             String load = own.code("LOAD");
-            String group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name();
+            String group = CodeGroup.TEST_CASE_KIND.name();
             own.set(CodeChanges.active(group, load));
             session.awaitListChange();
             List<SchemaView> added = testCaseKinds(session);

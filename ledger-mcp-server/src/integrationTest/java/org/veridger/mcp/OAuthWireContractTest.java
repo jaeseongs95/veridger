@@ -178,10 +178,10 @@ class OAuthWireContractTest {
         Answer answer = wire.send("POST", "/oauth/register", JSON, request);
 
         assertThat(answer.status()).as(answer.body()).isEqualTo(201);
+        forget(wire, answer);
         assertThat(answer.headers()).isEqualTo(noStore("content-type", JSON));
         Map<String, Object> body = new LinkedHashMap<>();
         wire.tree(answer).properties().forEach(member -> body.put(member.getKey(), member.getValue()));
-        forget(wire, answer);
         assertThat(((JsonNode) body.remove("client_id")).stringValue()).matches("oc_[A-Za-z0-9_-]{24}");
         if (!"none".equals(method)) {
             assertThat(((JsonNode) body.remove("client_secret")).stringValue()).matches("ocs_[A-Za-z0-9_-]{43}");

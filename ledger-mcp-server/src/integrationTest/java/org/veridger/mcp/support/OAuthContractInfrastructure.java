@@ -80,6 +80,7 @@ public class OAuthContractInfrastructure {
     @Primary
     Clock contractClock() {
         // within the two minutes of the authorization code that release 18.3.0 left unused
+        // what the server keeps of a setting never expires by this clock: a test that changes one calls invalidateCache()
         return Clock.fixed(ISSUED_AT.plusSeconds(10), ZoneOffset.UTC);
     }
 
