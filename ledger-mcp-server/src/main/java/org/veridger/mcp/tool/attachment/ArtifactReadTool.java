@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.attachment;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -31,8 +32,8 @@ public class ArtifactReadTool implements ToolAdapter {
     @McpTool(name = "artifact_read", description = "tool.artifact_read", generateOutputSchema = true)
     public AttachmentOutputs.Download read(
             @McpToolParam(description = "param.artifact_attachment_id") String attachmentId,
-            @McpToolParam(description = "param.artifact_seq", required = false) Integer seq,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.artifact_seq", required = false) @Nullable Integer seq,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return AttachmentOutputs.download(flow.requestDownload(_hostAttestation, attachmentId, seq), attachmentId,
                 downloads, transfer.url());
     }

@@ -4,6 +4,7 @@ package org.veridger.mcp.tool.write;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -38,11 +39,11 @@ public class LedgerRecordVerificationTool implements ToolAdapter {
             @McpToolParam(description = "param.verification_result")
             @Choice(from = VerificationVerdict.class) String result,
             @McpToolParam(description = "param.reason") String reason,
-            @McpToolParam(description = "param.performed_at", required = false) String performed_at,
-            @McpToolParam(description = "param.environment", required = false) String environment,
-            @McpToolParam(description = "param.attachment_ids", required = false) List<String> attachment_ids,
+            @McpToolParam(description = "param.performed_at", required = false) @Nullable String performed_at,
+            @McpToolParam(description = "param.environment", required = false) @Nullable String environment,
+            @McpToolParam(description = "param.attachment_ids", required = false) @Nullable List<String> attachment_ids,
             @McpToolParam(description = "param.operation_key") String operationKey,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.verificationRecorded(recordVerification.recordVerification(_hostAttestation,
                 new RecordVerificationCommand(operationKey, project_id, VerificationTarget.inputs(targets), method_summary,
                         VerificationItem.inputs(items), result, reason, performed_at, environment, attachment_ids)));

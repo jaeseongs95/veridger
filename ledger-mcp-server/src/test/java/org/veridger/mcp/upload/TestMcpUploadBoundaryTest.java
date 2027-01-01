@@ -21,7 +21,6 @@ import org.springframework.core.env.MapPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.LedgerIdConfiguration;
-import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;

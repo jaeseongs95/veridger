@@ -71,7 +71,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         context.registerBean(OAuthTokenPolicyService.class, () -> policies);
         context.registerBean(Clock.class, () -> clock);
         context.registerBean(OAuthSettingService.class, () -> settings);
-        context.registerBean(BearerTokenAuthenticationEntryPoint.class, () -> new BearerTokenAuthenticationEntryPoint());
+        context.registerBean(BearerTokenAuthenticationEntryPoint.class, BearerTokenAuthenticationEntryPoint::new);
         context.register(OAuthEndpointPolicy.class, OAuthBearerEntryPoint.class);
         context.refresh();
         return context;

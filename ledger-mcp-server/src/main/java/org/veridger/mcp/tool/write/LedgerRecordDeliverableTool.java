@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -38,17 +39,19 @@ public class LedgerRecordDeliverableTool implements ToolAdapter {
             @McpToolParam(description = "param.deliverable_ref") String deliverable_ref,
             @McpToolParam(description = "param.deliverable_summary") String summary,
             @McpToolParam(description = "param.reason") String reason,
-            @McpToolParam(description = "param.deliverable_location", required = false) String location,
-            @McpToolParam(description = "param.check_ref", required = false) String check_ref,
+            @McpToolParam(description = "param.deliverable_location", required = false) @Nullable String location,
+            @McpToolParam(description = "param.check_ref", required = false) @Nullable String check_ref,
             @McpToolParam(description = "param.check_result", required = false)
-            @Choice(from = CheckResult.class) String check_result,
-            @McpToolParam(description = "param.checked_at", required = false) String checked_at,
-            @McpToolParam(description = "param.mark_done", required = false) Boolean mark_done,
-            @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
-            @McpToolParam(description = "param.tests_waived_reason", required = false) String tests_waived_reason,
-            @McpToolParam(description = "param.deliverable_expected_version", required = false) Long expected_version,
+            @Choice(from = CheckResult.class) @Nullable String check_result,
+            @McpToolParam(description = "param.checked_at", required = false) @Nullable String checked_at,
+            @McpToolParam(description = "param.mark_done", required = false) @Nullable Boolean mark_done,
+            @McpToolParam(description = "param.attachment_id", required = false) @Nullable String attachment_id,
+            @McpToolParam(description = "param.tests_waived_reason", required = false)
+            @Nullable String tests_waived_reason,
+            @McpToolParam(description = "param.deliverable_expected_version", required = false)
+            @Nullable Long expected_version,
             @McpToolParam(description = "param.operation_key") String operationKey,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.deliverableRecorded(recordDeliverable.recordDeliverable(_hostAttestation,
                 new RecordDeliverableCommand(operationKey, target_entity, target_id, kind, deliverable_ref, reason,
                         location, summary, check_ref, check_result, checked_at, mark_done, attachment_id,

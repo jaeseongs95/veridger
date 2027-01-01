@@ -3,6 +3,7 @@
 package org.veridger.mcp.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.Serial;
 import java.util.Collections;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +37,7 @@ final class OAuthClientAuthentication implements AuthenticationConverter, Authen
     /** A client by what its request carries, and after the check the client that it is. */
     static final class ClientToken extends AbstractAuthenticationToken {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient ClientCredentials credentials;

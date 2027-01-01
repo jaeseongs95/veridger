@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -30,11 +31,11 @@ public class LedgerAdrsTool implements ToolAdapter {
     public ReadOutputs.Items<AdrOutputs.AdrRow> adrs(
             @McpToolParam(description = "param.adr_project") String project,
             @McpToolParam(description = "param.adr_status_filter", required = false)
-            @Choice(from = AdrStatus.class, fixed = {AdrReadService.VALID, AdrReadService.ALL}) String status,
-            @McpToolParam(description = "param.adr_query", required = false) String query,
-            @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @Choice(from = AdrStatus.class, fixed = {AdrReadService.VALID, AdrReadService.ALL}) @Nullable String status,
+            @McpToolParam(description = "param.adr_query", required = false) @Nullable String query,
+            @McpToolParam(description = "param.max_rows", required = false) @Nullable Integer max_rows,
+            @McpToolParam(description = "param.cursor", required = false) @Nullable String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return ReadOutputs.page(reads.adrs(_hostAttestation,
                 new AdrReadService.ListQuery(project, status, query, max_rows, cursor)), AdrOutputs::row);
     }
