@@ -8,11 +8,13 @@ import org.jspecify.annotations.Nullable;
  * Records one observed occurrence under an issue. {@code attachmentId} is an optional attachment bundle owned by the
  * recording author.
  */
-public record RecordCaseCommand(String operationKey, String issueId, @Nullable String observation, @Nullable String reason,
+public record RecordCaseCommand(@Nullable String operationKey, String issueId, @Nullable String observation,
+        @Nullable String reason,
         @Nullable String evidence, @Nullable String sourceQuote, @Nullable String observedAt,
         @Nullable String attachmentId) implements WriteCommand {
 
-    public static RecordCaseCommand of(String operationKey, String issueId, @Nullable String observation, @Nullable String reason,
+    public static RecordCaseCommand of(@Nullable String operationKey, String issueId, @Nullable String observation,
+            @Nullable String reason,
             @Nullable String evidence, @Nullable String sourceQuote, @Nullable String observedAt) {
         return new RecordCaseCommand(operationKey, issueId, observation, reason, evidence, sourceQuote, observedAt, null);
     }

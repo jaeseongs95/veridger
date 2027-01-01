@@ -5,7 +5,7 @@ package org.veridger.application.write;
 import org.jspecify.annotations.Nullable;
 
 /** Command for {@code ledger_rules_ack}. */
-public record RulesAckCommand(String operationKey, String projectId, @Nullable Long rulesRev,
+public record RulesAckCommand(@Nullable String operationKey, String projectId, @Nullable Long rulesRev,
         @Nullable String rulesSha256)
         implements WriteCommand {
 

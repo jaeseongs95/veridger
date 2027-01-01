@@ -201,8 +201,7 @@ class CatalogChangeTest {
             SchemaView deliverableKind = SchemaView.of(session.mapper(),
                     session.tool("ledger_record_deliverable").inputSchema()).at("kind").orElseThrow();
 
-            own.set(CodeChanges.active(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), perf),
-                    TestOwners.OWNER);
+            own.set(CodeChanges.active(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), perf));
             session.awaitListChange();
             SchemaView testCaseKind = SchemaView.of(session.mapper(),
                     session.tool("ledger_test_case_save").inputSchema()).at("kind").orElseThrow();
@@ -211,8 +210,7 @@ class CatalogChangeTest {
             assertThat(testCaseKind.allowed()).contains("UNIT", perf);
             assertThat(testFilterKind.allowed()).contains("UNIT", perf);
 
-            own.set(CodeChanges.inactive(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), perf),
-                    TestOwners.OWNER);
+            own.set(CodeChanges.inactive(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), perf));
             session.awaitListChange();
             assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
                     .at("kind").orElseThrow().allowed()).doesNotContain(perf);
@@ -355,9 +353,8 @@ class CatalogChangeTest {
             session.awaitListChange();
             assertThat(issueSaveField(session, "category").allowed()).contains(code);
 
-            // the catalog adds the tools in the order of their names; the SDK replaces a tool by removing it and adding the new
-            // one
-            // at the end, so a tool that was replaced is no longer at its place
+            // the catalog adds the tools in the order of their names; the SDK replaces a tool by removing it and adding the
+            // new one at the end, so a tool that was replaced is no longer at its place
             assertThat(session.tools()).extracting(Tool::name).containsAll(ToolNames.all()).isSorted();
         }
     }

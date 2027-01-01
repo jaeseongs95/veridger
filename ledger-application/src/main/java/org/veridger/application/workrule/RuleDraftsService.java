@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.Target;
@@ -44,7 +45,7 @@ public class RuleDraftsService {
     private final WorkRulePlanner planner;
     private final WorkRuleReadService readService;
 
-    public RuleDraftsView drafts(String actor, String rawProjectId) {
+    public RuleDraftsView drafts(@Nullable String actor, String rawProjectId) {
         AuthorId author = gate.verifyAuthor(actor, "");
         ProjectId projectId = ProjectId.of(rawProjectId);
         if (!gate.isLive(author, new Target(projectId, Scope.RULE_PROPOSE))) {

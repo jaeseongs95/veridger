@@ -11,13 +11,13 @@ import org.jspecify.annotations.Nullable;
  * file over HTTP; or with {@code ingestId}, which reads that file and publishes the run. A run key, when given, names the run: the same key with the same results (or the same file)
  * answers the run again, and with other results is refused.
  */
-public record TestResultsCommand(String operationKey, String projectId, @Nullable String milestoneId,
+public record TestResultsCommand(@Nullable String operationKey, String projectId, @Nullable String milestoneId,
         @Nullable String milestone, @Nullable String runKey, @Nullable String environment,
         @Nullable List<@Nullable ResultInput> results, @Nullable UploadInput upload, @Nullable String ingestId,
         String reason) implements WriteCommand {
 
     /** Inline results only. */
-    public static TestResultsCommand of(String operationKey, String projectId, @Nullable String milestoneId,
+    public static TestResultsCommand of(@Nullable String operationKey, String projectId, @Nullable String milestoneId,
             @Nullable String milestone, @Nullable String runKey, @Nullable String environment,
             @Nullable List<@Nullable ResultInput> results, String reason) {
         return new TestResultsCommand(operationKey, projectId, milestoneId, milestone, runKey, environment, results, null, null, reason);

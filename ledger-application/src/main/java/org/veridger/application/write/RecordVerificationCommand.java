@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * (1 to 200, each with what was checked, how, what was expected, what was found, and its outcome), the overall result, when and
  * where it was performed, and sealed evidence attachments of the recording author (0 to 20).
  */
-public record RecordVerificationCommand(String operationKey, String projectId,
+public record RecordVerificationCommand(@Nullable String operationKey, String projectId,
         @Nullable List<@Nullable TargetInput> targets, String methodSummary, @Nullable List<@Nullable ItemInput> items,
         String result, @Nullable String reason, @Nullable String performedAt, @Nullable String environment,
         @Nullable List<@Nullable String> attachmentIds) implements WriteCommand {

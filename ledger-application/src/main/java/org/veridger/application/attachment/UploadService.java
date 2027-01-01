@@ -669,7 +669,7 @@ public class UploadService {
     }
 
     @Transactional(readOnly = true)
-    public AuthorizedFile authorizeFile(String actor, String attachmentId, int seq) {
+    public AuthorizedFile authorizeFile(@Nullable String actor, String attachmentId, int seq) {
         AuthorId reader = requireReaderCaller(actor);
         return new AuthorizedFile(reader, keptAttachments.fileView(readers.require(reader, attachmentId), seq));
     }

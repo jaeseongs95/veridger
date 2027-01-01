@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import org.jspecify.annotations.Nullable;
 
 /** Command for {@code ledger_rule_decide}. */
-public record RuleDecideCommand(String operationKey, String projectId, String proposalId, @Nullable String decision,
+public record RuleDecideCommand(@Nullable String operationKey, String projectId, String proposalId,
+        @Nullable String decision,
         String reason, @Nullable Long expectedVersion) implements WriteCommand {
 }

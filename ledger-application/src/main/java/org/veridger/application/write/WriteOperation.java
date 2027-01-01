@@ -130,7 +130,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * to {@code boundOperationKey}, the operation key of the whole batch, while the operation has a key of its own
      * (derived from the key of the batch and its position).
      */
-    public final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command) {
+    public final R run(@Nullable String actor, @Nullable String boundOperationKey, Channel channel, C command) {
         return run(actor, boundOperationKey, channel, command, null);
     }
 
@@ -138,7 +138,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * Package-private entry for {@link BatchService}: passes {@code batch} through {@link WriteContext} so locks and
      * deferred counter/history flushes obey the global canonical lock order across all operations in the batch.
      */
-    final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
+    final R run(@Nullable String actor, @Nullable String boundOperationKey, Channel channel, C command,
             @Nullable BatchBuffer batch) {
         return run(channel, command, batch, (lookup, answered) -> batch == null
                 ? tools.gate().open(actor, boundOperationKey, channel, lookup, answered, null)
@@ -150,7 +150,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * The receipt of an earlier call of this author under the key, for a service that does work before the write and must not do
      * it for a key that is answered already. Must be called inside a transaction.
      */
-    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, String operationKey) {
+    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, @Nullable String operationKey) {
         return tools.receipts().find(author, operationKey);
     }
 
@@ -158,7 +158,8 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it and holding
      * the grant of the write, {@code scope} on {@code projectId}.
      */
-    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey, Scope scope, String projectId) {
+    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, @Nullable String operationKey, Scope scope,
+            String projectId) {
         AuthorId author = tools.gate().verifyAuthor(actor, operationKey);
         tools.gate().requireLive(author, new Target(ProjectId.of(projectId), scope));
         return receiptOf(author, operationKey);
