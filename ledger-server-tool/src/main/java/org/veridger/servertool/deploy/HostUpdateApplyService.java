@@ -492,11 +492,23 @@ public final class HostUpdateApplyService {
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
-        String successDetail = "Updated and verified both /healthz endpoints";
+        String successDetail = successDetail(mcpService, adminService);
         finalizeQueueSuccess(updPin, stagedPin, targetVersion, successDetail);
         // the update has succeeded and says so: what follows only makes later starts faster
         makeAotCaches(options, lib, etc);
         return HostUpdateApplyResult.succeeded(targetVersion, successDetail);
+    }
+
+    /** Tells of each service whether its health was checked: one that the operator had disabled was not started. */
+    private String successDetail(String mcpService, String adminService) {
+        List<String> off = Stream.of(mcpService, adminService).filter(serviceControl::keptOff).toList();
+        if (off.isEmpty()) {
+            return "Updated and verified both /healthz endpoints";
+        }
+        String left = "left disabled and did not check " + String.join(" and ", off);
+        return Stream.of(mcpService, adminService).filter(service -> !off.contains(service)).findFirst()
+                .map(checked -> "Updated, verified /healthz of " + checked + ", and " + left)
+                .orElse("Updated, and " + left);
     }
 
     private HostUpdateApplyResult handleFailure(
