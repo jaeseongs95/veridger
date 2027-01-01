@@ -8,18 +8,19 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.MessageFormat;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 class ResidentCommandContractTest {
 
     /** A text beyond ASCII that a command line of this machine can hold (ClientCommandProgramTest says why). */
-    private static final String BEYOND_ASCII = List.of("결과", "résultat").stream()
+    private static final String BEYOND_ASCII = Stream.of("결과", "résultat")
             .filter(Charset.forName(System.getProperty("sun.jnu.encoding")).newEncoder()::canEncode).findFirst().orElseThrow();
 
     private final Path directory;
@@ -91,7 +92,8 @@ class ResidentCommandContractTest {
 
                 staging(korean, "1f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11");
                 staging(english, "2f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11");
-                String address = "http://" + server.getAddress().getAddress().getHostAddress() + ":" + server.getAddress().getPort();
+                String address = new URI("http", null, server.getAddress().getAddress().getHostAddress(),
+                        server.getAddress().getPort(), null, null, null).toString();
                 Status first = start(cli, korean, "ko", address);
                 Status second = start(new InstalledCli(cli.home(), cli.keys(), english), english, "en", address);
 
