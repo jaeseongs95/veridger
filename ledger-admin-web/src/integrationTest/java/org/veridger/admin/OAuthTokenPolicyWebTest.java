@@ -8,8 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -17,16 +20,29 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Page;
+import org.veridger.application.oauth.OAuthTokenPolicyService;
+import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 
 @VeridgerKind("INT")
 @FullAdminTest
 @RequiredArgsConstructor
+// alone: the token policy is one for the whole server, and every test resets it
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthTokenPolicyWebTest {
 
     private final MockMvc mvc;
 
     private final TestSql jdbc;
+
+    private final OAuthTokenPolicyService tokens;
+
+    /** The classes of this context share its database; also a test that failed half way leaves the configured lifetimes. */
+    @AfterEach
+    void restoreTheTokenPolicy() {
+        tokens.resetPolicy(tokens.currentStoredPolicy().shown(), TestOwners.OWNER);
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7804")
     @Test

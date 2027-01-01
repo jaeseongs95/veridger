@@ -120,7 +120,7 @@ class MilestoneNameRepairServiceTest {
         // every carried milestone is now reached by its name: filtered, renamed, given work
         assertThat(s.bean(DetailService.class).issue(carried).milestones()).extracting(MilestoneRef::name)
                 .containsExactly("1.0 (3)");
-        assertThat(s.bean(ListService.class).issues(new IssuesQuery(project, null, null, null, null, null, null, null, null,
+        assertThat(s.bean(ListService.class).issues(IssuesQuery.of(project, null, null, null, null, null, null, null, null,
                 null, 50, null, "1.0 (3)"), DateRange.NONE).items()).extracting(ListService.IssueItem::id).containsExactly(carried);
         service.update(project, s.readMilestone(project, "ms-ws-lead"), "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");
@@ -197,8 +197,11 @@ class MilestoneNameRepairServiceTest {
 
         Future<List<Renamed>> repair = Parallel.start(() -> s.bean(MilestoneNameRepairService.class).repair(TestOwners.OWNER));
         // the repair has reached the second project and waits for its lock
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
-        proceed.countDown();
+        try {
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder.get());
+        } finally {
+            proceed.countDown();
+        }
 
         // a repair that held the counter while it waited would deadlock here and one of the two would be aborted
         assertThat(command.get(60, TimeUnit.SECONDS).changed()).containsExactly("3.0");

@@ -4,9 +4,7 @@ package org.veridger.admin.update;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -30,10 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public final class GitHubReleaseClient implements ReleaseClient {
 
-    private static final int MAX_REDIRECTS = 3;
     private static final long MAX_RELEASE_JSON_BYTES = 4L * 1024L * 1024L;
-    /** The time a whole jar may take; the configured timeout, which is for the small documents, applies when it is longer. */
-    private static final Duration JAR_TIME_LIMIT = Duration.ofMinutes(15);
 
     /**
      * Typed projection of the GitHub Releases API response (no JSON tree model). The text of the release is not read: it is
@@ -52,24 +47,13 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private final ReleaseDownloader documents;
     private final ReleaseDownloader jars;
 
-    /** {@code client} must not follow redirects itself; it stays with the caller, who closes it. */
-    public GitHubReleaseClient(LedgerAdminProperties properties, @Qualifier("updateHttpClient") HttpClient client,
+    public GitHubReleaseClient(LedgerAdminProperties properties,
+            @Qualifier("releaseDocuments") ReleaseDownloader documents, @Qualifier("releaseJars") ReleaseDownloader jars,
             JsonMapper mapper) {
         this.mapper = mapper;
-        LedgerAdminProperties.Update cfg = properties.update();
-        String base = cfg.apiBaseUrl().endsWith("/")
-                ? cfg.apiBaseUrl().substring(0, cfg.apiBaseUrl().length() - 1)
-                : cfg.apiBaseUrl();
-        this.latestUri = URI.create(base + "/repos/" + cfg.repository() + "/releases/latest");
-        boolean requireHttps = "https".equalsIgnoreCase(this.latestUri.getScheme());
-        Set<String> hosts = new HashSet<>(cfg.allowedDownloadHosts());
-        String apiHost = this.latestUri.getHost();
-        if (apiHost != null) {
-            hosts.add(apiHost);
-        }
-        Duration jarLimit = cfg.timeout().compareTo(JAR_TIME_LIMIT) > 0 ? cfg.timeout() : JAR_TIME_LIMIT;
-        this.documents = new ReleaseDownloader(client, hosts, requireHttps, MAX_REDIRECTS, cfg.timeout());
-        this.jars = new ReleaseDownloader(client, hosts, requireHttps, MAX_REDIRECTS, jarLimit);
+        this.latestUri = ReleaseDownloadConfiguration.latestRelease(properties.update());
+        this.documents = documents;
+        this.jars = jars;
     }
 
     @Override
@@ -131,8 +115,8 @@ public final class GitHubReleaseClient implements ReleaseClient {
     }
 
     @Override
-    public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
-        jars.downloadToFile(url, target, maxBytes);
+    public void downloadToFile(URI url, Path target) throws IOException {
+        jars.downloadToFile(url, target);
     }
 
     private static String sanitizeHtmlUrl(@Nullable String raw) {

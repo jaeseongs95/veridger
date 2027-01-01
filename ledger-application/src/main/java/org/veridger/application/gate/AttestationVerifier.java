@@ -35,4 +35,10 @@ public interface AttestationVerifier {
 
     /** As {@link #verify}, for a call that writes, inside the transaction of the write. */
     AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey);
+
+    /** As {@link #verifyForWrite(String, ToolCall, String)} for an operation of a batch, which shares what it reads. */
+    default AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            HostKeyReads keys) {
+        return verifyForWrite(presented, call, operationKey);
+    }
 }

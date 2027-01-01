@@ -16,7 +16,7 @@ import java.util.zip.ZipInputStream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 
 /**
  * Compares what the database step of an update depends on in the installed and verified candidate applications: the migration
@@ -52,7 +52,7 @@ public final class UpdateMigrationCatalog {
             throw new IOException("Update JARs disagree about the schema");
         }
         if (target.grants() == null) {
-            throw new IOException("Update JARs have no grant template " + GrantApplier.TEMPLATE);
+            throw new IOException("Update JARs have no grant template " + GrantTemplate.LOCATION);
         }
         List<Migration> shipped = current.migrations();
         List<Migration> next = target.migrations();
@@ -97,7 +97,7 @@ public final class UpdateMigrationCatalog {
         String grants = null;
         for (var entry = database.getNextEntry(); entry != null; entry = database.getNextEntry()) {
             var name = SQL_FILE.matcher(entry.getName());
-            boolean template = GrantApplier.TEMPLATE.equals(entry.getName());
+            boolean template = GrantTemplate.LOCATION.equals(entry.getName());
             if (!name.matches() && !template) {
                 continue;
             }

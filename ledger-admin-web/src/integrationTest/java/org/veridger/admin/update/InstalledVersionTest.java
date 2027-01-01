@@ -76,7 +76,7 @@ class InstalledVersionTest {
         var build = new Properties();
         build.setProperty("version", "10.0.3");
         return new ApplicationContextRunner()
-                .withUserConfiguration(UpdateService.class)
+                .withUserConfiguration(UpdateService.class, ReleaseCacheConfiguration.class)
                 // the task executor of Spring that the service runs its staging on
                 .withBean("applicationTaskExecutor", Executor.class, () -> new SimpleAsyncTaskExecutor("update-"))
                 .withBean(LedgerAdminProperties.class, () -> properties)

@@ -13,6 +13,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyBootstrapService;
@@ -30,6 +32,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-16: the signing keys on disk and their reconciliation with the key table. A key directory is made (with its
@@ -39,6 +42,7 @@ import org.veridger.domain.rule.OAuthKeyState;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthKeyFilesTest {
 
     private static InfrastructureException refusal(Runnable call) {
@@ -62,7 +66,8 @@ class OAuthKeyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8430")
     @Test
-    @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable signing key")
+    @DisplayName("OAP-16: a key file without both lines, named for another key or with an unreadable key is refused as an unusable "
+            + "signing key")
     void brokenKeyFilesAreRefused(@TempDir Path root) throws Exception {
         Path source = root.resolve("source");
         LoadedKey good = new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(source).getFirst();
@@ -93,7 +98,8 @@ class OAuthKeyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8432")
     @Test
-    @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable public key row cannot be published")
+    @DisplayName("OAP-16: no key signs before one is loaded, an unknown key cannot be chosen, an in-memory key signs, and an unreadable "
+            + "public key row cannot be published")
     void keyChoiceAndPublication() {
         OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         assertThat(refusal(store::requireActiveSigningMaterial).code())
@@ -112,6 +118,7 @@ class OAuthKeyFilesTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8433")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAP-16: a new key file beside the active key is recorded as verify-only, and of two active keys on disk one stays active")
     void newKeyBesideTheActiveOne(LedgerAppContext ctx, @TempDir Path keys, @TempDir Path other) throws Exception {
@@ -125,7 +132,8 @@ class OAuthKeyFilesTest {
         // a copy takes the entries its folder hands down (the read of a folder, which may run a file): the operator who puts a key
         // in the folder gives it the protection of a key file, as the store gives the keys it writes
         org.veridger.files.FileProtection.select(copied, fs -> new org.veridger.files.FileProtection.Acl(
-                org.veridger.files.ProcessAccount.principal(fs), org.veridger.files.ServicePrincipalAcl.principal(fs), true))
+                org.veridger.files.ProcessAccount.principal(fs), java.util.Set.of(org.veridger.files.ServicePrincipalAcl.principal(fs)),
+                        true))
                 .orElseThrow().settle(copied, false);
 
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());
@@ -133,17 +141,24 @@ class OAuthKeyFilesTest {
 
         ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'ACTIVE' WHERE key_id = :kid")
                 .param("kid", extra.keyId()).update();
-        OAuthSigningKey chosen = bootstrap.reconcileDatabase(store.prepareOnDisk(keys));
-        String demoted = chosen.keyId().equals(active.keyId()) ? extra.keyId() : active.keyId();
-        assertThat(List.of(active.keyId(), extra.keyId())).contains(chosen.keyId());
-        assertThat(rows.findByKeyId(chosen.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.ACTIVE);
-        assertThat(rows.findByKeyId(demoted).orElseThrow().state()).as("one active key only")
-                .isEqualTo(OAuthKeyState.VERIFY_ONLY);
+        try {
+            OAuthSigningKey chosen = bootstrap.reconcileDatabase(store.prepareOnDisk(keys));
+            String demoted = chosen.keyId().equals(active.keyId()) ? extra.keyId() : active.keyId();
+            assertThat(List.of(active.keyId(), extra.keyId())).contains(chosen.keyId());
+            assertThat(rows.findByKeyId(chosen.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.ACTIVE);
+            assertThat(rows.findByKeyId(demoted).orElseThrow().state()).as("one active key only")
+                    .isEqualTo(OAuthKeyState.VERIFY_ONLY);
+        } finally {
+            // a second active key must not stay in the shared database, also when the reconciliation failed
+            ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'VERIFY_ONLY' WHERE key_id = :kid")
+                    .param("kid", extra.keyId()).update();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")
     @Test
-    @DisplayName("OAP-16: at startup the active key on disk stays active, a new key signs when only a verify-only key is on disk, and an empty key list is refused")
+    @DisplayName("OAP-16: at startup the active key on disk stays active, a new key signs when only a verify-only key is on disk, and an "
+            + "empty key list is refused")
     void reconciliation(LedgerAppContext ctx, @TempDir Path first, @TempDir Path second) {
         OAuthKeyBootstrapService bootstrap = ctx.bean(OAuthKeyBootstrapService.class);
         OAuthKeyStore store = ctx.bean(OAuthKeyStore.class);

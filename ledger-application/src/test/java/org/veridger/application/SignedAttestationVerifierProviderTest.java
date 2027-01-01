@@ -10,6 +10,7 @@ import java.security.Provider;
 import java.security.Security;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationProperties;
 import org.veridger.application.gate.SignedAttestationVerifier;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.HostKeyStateRepository;
 
 /**
@@ -32,7 +34,8 @@ class SignedAttestationVerifierProviderTest {
 
     /** The verifier as the application makes it. */
     private static SignedAttestationVerifier verifier(HostKeyStateRepository keys, AttestationProperties properties) {
-        return new LedgerApplicationConfiguration().signedAttestationVerifier(keys, properties, Clock.systemUTC());
+        return new LedgerApplicationConfiguration().signedAttestationVerifier(keys, properties,
+                Clock.fixed(TestClock.START, ZoneOffset.UTC));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0486")

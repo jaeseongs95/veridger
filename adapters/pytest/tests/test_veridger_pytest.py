@@ -2204,7 +2204,7 @@ def test_static_discovery_and_a_run_agree_on_what_a_literal_condition_disables(t
 
 _BOUND_AGAIN = (
     "import math as slow", "import slow.inner", "from math import pi as slow", "slow = 1", "class slow:\n    pass",
-    "try:\n    pass\nexcept OSError as slow:\n    pass", "match 1:\n    case slow:\n        pass",
+    "match 1:\n    case slow:\n        pass",
     "match [1]:\n    case [*slow]:\n        pass", "match {}:\n    case {**slow}:\n        pass",
     "def change():\n    global slow\n    slow = 1\n\n\nchange()", "def helper(size=(slow := 1)):\n    return size",
     "def helper(*, size=(slow := 1)):\n    return size", "helper = lambda size=(slow := 1): size",
@@ -2220,6 +2220,8 @@ _BOUND_ELSEWHERE = (
     # a function that nothing calls changes nothing
     "def change():\n    global slow\n    slow = 1",
     "class Helper:\n    def change(self):\n        global slow\n        slow = 1",
+    # the name of a clause that does not run keeps its value
+    "try:\n    pass\nexcept OSError as slow:\n    pass",
 )
 # in a class a name is that of the module until the class gives it a value, and the class inside does not see that value
 _BOUND_IN_A_CLASS = """slow = pytest.mark.skip
@@ -2276,6 +2278,30 @@ class TestDecorated:
 
     def test_one(self):
         pass
+
+
+class TestClauseNotRun:
+    try:
+        pass
+    except OSError as slow:
+        pass
+
+    @slow
+    def test_one(self):
+        pass
+
+
+class TestClauseRan:
+    # the clause removes the name of the class, which then is that of the module again
+    fast = pytest.mark.skip
+    try:
+        raise OSError
+    except OSError as fast:
+        pass
+
+    @fast
+    def test_one(self):
+        pass
 """
 
 
@@ -2288,7 +2314,7 @@ def test_static_discovery_knows_a_named_mark_only_while_the_module_gives_the_nam
     again = _static_tests(tmp_path, *suites("again", _BOUND_AGAIN))
     assert {statement: again[f"again.test_{i}.test_one"].get("disabled", False) for i, statement in enumerate(_BOUND_AGAIN)} == {
         statement: False for statement in _BOUND_AGAIN}
-    # a name of another scope takes nothing from the mark, as the run shows
+    # what gives the name no new value takes nothing from the mark, as the run shows
     runtime, static = _collect_runtime_and_static(tmp_path, *suites("elsewhere", _BOUND_ELSEWHERE))
     assert static == runtime
     assert [row.get("disabled", False) for row in static.values()] == [True] * len(_BOUND_ELSEWHERE)
@@ -2302,7 +2328,8 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
     assert {name.removeprefix("test_scopes."): row.get("disabled", False) for name, row in static.items()} == {
         "TestOuter.test_above": True, "TestOuter.test_slow": False, "TestOuter.test_fast": True,
         "TestOuter.TestInner.test_slow": True, "TestOuter.TestInner.test_fast": False, "TestOwnName.test_fast": False,
-        "TestMarked.test_one": False, "TestDecorated.test_one": True}
+        "TestMarked.test_one": False, "TestDecorated.test_one": True, "TestClauseNotRun.test_one": True,
+        "TestClauseRan.test_one": False}
 
 
 # each takes the mark that the name stands for where it is read, in the ways in which Python gives a name its value
@@ -2628,6 +2655,56 @@ def test_static_discovery_binds_a_mark_name_as_python_does(tmp_path: Path) -> No
     assert {name: row.get("disabled", False) for name, row in static.items()} == {
         "test_annotated.test_one": True, "test_assigned.test_annotated": True, "test_assigned.test_chained": True,
         "test_deleted.TestOne.test_one": True}
+
+
+_MARKS_THAT_MAY_BE_PYTEST = {
+    "through_a_module": ("import unittest, veridger_sdk\n", "veridger_sdk.pytest.mark.skip"),
+    "attribute_of_a_module": ("import compat\n", "compat.mark.skip"),
+    "pytest_of_a_module": ("from compat import pytest\n", "pytest.mark.skip"),
+    "mark_of_a_module": ("from compat import mark\n", "mark.skip"),
+    "import_in_a_try": ("try:\n    import pytest\nexcept ImportError:\n    pytest = None\n", "pytest.mark.skip"),
+    "import_for_the_checker": ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pytest\nelse:\n"
+                               "    pytest = make()\n", "pytest.mark.skip"),
+    "imported_by_a_call": ("from pytest import importorskip\npytest = importorskip('pytest')\n", "pytest.mark.skip"),
+    "imported_by_importlib": ("import importlib\npytest = importlib.import_module('pytest')\n", "pytest.mark.skip"),
+    "imported_by_the_builtin": ("pytest = __import__('pytest')\n", "pytest.mark.skip"),
+    "second_name": ("import pytest as pt\npytest = pt\n", "pytest.mark.skip"),
+    "name_of_an_attribute": ("import compat\npytest = compat.pytest\n", "pytest.mark.skip"),
+    "changed_in_a_branch_only": ("import pytest\nif FAKE:\n    pytest = make()\n", "pytest.mark.skip"),
+    "imported_again": ("pytest = None\nimport pytest\n", "pytest.mark.skip"),
+    "read_by_getattr": ("import pytest\nmark = getattr(pytest, 'mark')\n", "mark.skip"),
+    "read_by_a_subscript": ("import sys\nimport pytest\npytest = sys.modules['pytest']\n", "pytest.mark.skip"),
+    "one_branch_of_a_condition": ("import pytest\nmark = pytest.mark if True else None\n", "mark.skip"),
+    "one_side_of_or": ("import pytest\nmark = None or pytest.mark\n", "mark.skip"),
+    "made_by_an_unknown_call": ("import pytest\nimport functools\npytest = functools.partial(make)()\n", "pytest.mark.skip"),
+}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8772")
+@pytest.mark.parametrize("head, mark", _MARKS_THAT_MAY_BE_PYTEST.values(), ids=list(_MARKS_THAT_MAY_BE_PYTEST))
+def test_static_discovery_reads_a_mark_unless_its_name_is_surely_not_pytest(tmp_path: Path, head: str, mark: str) -> None:
+    suite = _write(tmp_path, "test_marked.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")
+    assert _static_tests(tmp_path, suite)["test_marked.test_one"].get("disabled", False)
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8719")
+def test_static_discovery_refuses_a_mark_of_a_name_that_is_not_the_one_of_pytest(tmp_path: Path) -> None:
+    for name, head, mark in (("test_rebound", "import pytest\nimport types\npytest = types.SimpleNamespace()\n", "pytest.mark.skip"),
+                             ("test_own", "import types\nmark = types.SimpleNamespace()\n", "mark.skip"),
+                             ("test_function", "def mark():\n    pass\n", "mark.skip"),
+                             ("test_class", "import pytest\nclass pytest:\n    pass\n", "pytest.mark.skip"),
+                             ("test_alias", "import types\ncompat = types.SimpleNamespace()\n", "compat.mark.skip"),
+                             ("test_literal", "mark = None\n", "mark.skip"),
+                             ("test_either", "import types\nmark = types.SimpleNamespace() or None\n", "mark.skip"),
+                             ("test_branches", "import types\nmark = types.SimpleNamespace() if FAKE else {}\n", "mark.skip")):
+        suite = _write(tmp_path, f"{name}.py", f"{head}{UNIT_MODULE}@{mark}\ndef test_one():\n    pass\n")
+        with pytest.raises(vd.DiscoveryError, match=rf"^{name}\.py:\d+: .*not the one of pytest"):
+            _static_tests(tmp_path, suite)
+    # the names that an import of pytest gives stay markers
+    imported = _write(tmp_path, "test_imported.py", f"import pytest as pt\nfrom pytest import mark\n{UNIT_MODULE}"
+                      "@pt.mark.skip\ndef test_one():\n    pass\n\n\n@mark.skip\ndef test_two():\n    pass\n")
+    assert {name: row.get("disabled", False) for name, row in _static_tests(tmp_path, imported).items()} == {
+        "test_imported.test_one": True, "test_imported.test_two": True}
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8419")

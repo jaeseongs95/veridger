@@ -53,10 +53,10 @@ public interface McpCallerResolver {
      * @param call         current tool call metadata
      * @param operationKey operation key bound to the call, or empty when none applies
      */
-    Proof prove(@Nullable String presented, ToolCall call, String operationKey);
+    Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey);
 
     /** Resolves and requires a valid {@link AuthorId} for a read path. */
-    default AuthorId verify(@Nullable String presented, ToolCall call, String operationKey) {
+    default AuthorId verify(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return prove(presented, call, operationKey).requireAuthor();
     }
 
@@ -65,5 +65,11 @@ public interface McpCallerResolver {
      *
      * @throws TrustException when caller authentication or binding fails
      */
-    AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey);
+    AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey);
+
+    /** As {@link #verifyForWrite(String, ToolCall, String)} for an operation of a batch, which shares what it reads. */
+    default AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            HostKeyReads keys) {
+        return verifyForWrite(presented, call, operationKey);
+    }
 }

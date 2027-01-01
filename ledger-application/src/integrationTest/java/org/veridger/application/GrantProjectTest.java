@@ -47,7 +47,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-01: one row per scope, an earlier live grant of the same key is closed, nothing is deleted")
     void grt01_grant(Scenario s) {
-        String author = "claude:grt01";
+        String author = s.actorWithoutGrants();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "first"),
                 TestOwners.OWNER);
         List<Long> ids = s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(),
@@ -65,7 +65,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("direct grant works for any valid <vendor>:<session_id> without session key or session token prerequisites")
     void directGrantWorksWithoutKeyOrToken(Scenario s) {
-        String author = "codex:direct-session-1";
+        String author = "codex:direct-" + s.code();
         List<Long> ids = s.bean(GrantService.class).grant(
                 new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null), TestOwners.OWNER);
         assertThat(ids).hasSize(2);
@@ -121,7 +121,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-03: a revoke closes exactly the matching live grants and counts them")
     void grt03_revoke(Scenario s) {
-        String author = "claude:grt03";
+        String author = s.actorWithoutGrants();
         String other = s.otherProject();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null,
                 null), TestOwners.OWNER);
@@ -147,7 +147,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-04: whoami lists the live grants only, by project and scope")
     void grt04_whoami(Scenario s) {
-        String author = "claude:grt04";
+        String author = s.actorWithoutGrants();
         String other = s.otherProject();
         s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("task_create"), null, null), TestOwners.OWNER);
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("task_create", "issue_create"),
@@ -199,14 +199,14 @@ class GrantProjectTest {
         Consumer<Throwable> badId = refusal("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern());
         Consumer<Throwable> badCode = refusal("project_code", ValidationReason.MUST_MATCH, ProjectCode.FORMAT.pattern());
         return Stream.of(
-                new NewProject("valid", new ProjectCommand("prj-ok", "PRJOK", "A project"), null),
-                new NewProject("id with a space", new ProjectCommand("a b", "PRJA", "t"), badId),
-                new NewProject("id of 65 characters", new ProjectCommand("p".repeat(65), "PRJB", "t"), badId),
-                new NewProject("lower-case code", new ProjectCommand("prj-c", "prjc", "t"), badCode),
-                new NewProject("code with a leading digit", new ProjectCommand("prj-d", "1PRJ", "t"), badCode),
-                new NewProject("empty title", new ProjectCommand("prj-e", "PRJE", " "),
+                new NewProject("valid", ProjectCommand.of("prj-ok", "PRJOK", "A project"), null),
+                new NewProject("id with a space", ProjectCommand.of("a b", "PRJA", "t"), badId),
+                new NewProject("id of 65 characters", ProjectCommand.of("p".repeat(65), "PRJB", "t"), badId),
+                new NewProject("lower-case code", ProjectCommand.of("prj-c", "prjc", "t"), badCode),
+                new NewProject("code with a leading digit", ProjectCommand.of("prj-d", "1PRJ", "t"), badCode),
+                new NewProject("empty title", ProjectCommand.of("prj-e", "PRJE", " "),
                         refusal("project_title", ValidationReason.REQUIRED)),
-                new NewProject("title of 201 characters", new ProjectCommand("prj-f", "PRJF", "t".repeat(201)),
+                new NewProject("title of 201 characters", ProjectCommand.of("prj-f", "PRJF", "t".repeat(201)),
                         refusal("project_title", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")));
     }
 
@@ -215,14 +215,18 @@ class GrantProjectTest {
     @MethodSource("newProjects")
     @DisplayName("SVC-GRT-05: a project needs a valid id, code and title")
     void grt05_validation(NewProject project, Scenario s) {
-        Expect.ends(() -> s.bean(ProjectService.class).add(project.command(), TestOwners.OWNER), project.expected());
+        // a project is never removed: the one that is added takes an id and a code of this run
+        ProjectCommand command = project.expected() == null
+                ? ProjectCommand.of("prj-" + s.code(), "PRJ" + s.code(), "A project")
+                : project.command();
+        Expect.ends(() -> s.bean(ProjectService.class).add(command, TestOwners.OWNER), project.expected());
         if (project.expected() == null) {
             LedgerException noId = Expect.failure(() -> s.bean(ProjectService.class).add(
-                    new ProjectCommand(null, "PRJN", "t"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+                    ProjectCommand.of(null, "PRJN", "t"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
             assertThat(noId.args()).containsExactly("id");
             assertThat(Expect.firstIssue(noId).reason()).isEqualTo(ValidationReason.REQUIRED);
             LedgerException noCode = Expect.failure(() -> s.bean(ProjectService.class).add(
-                    new ProjectCommand("prj-n", null, "t"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+                    ProjectCommand.of("prj-n", null, "t"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
             assertThat(noCode.args()).containsExactly("code");
             assertThat(Expect.firstIssue(noCode).reason()).isEqualTo(ValidationReason.REQUIRED);
         }
@@ -246,9 +250,9 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-05: a duplicate id or code")
     void grt05_duplicates(Scenario s) {
-        Expect.fails(() -> s.bean(ProjectService.class).add(new ProjectCommand(s.projectId(), "OTHERCODE", "t"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(ProjectService.class).add(ProjectCommand.of(s.projectId(), "OTHERCODE", "t"), TestOwners.OWNER),
                 ConflictCode.DUPLICATE_KEY);
-        Expect.fails(() -> s.bean(ProjectService.class).add(new ProjectCommand("another-id", s.code(), "t"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(ProjectService.class).add(ProjectCommand.of("another-id", s.code(), "t"), TestOwners.OWNER),
                 ConflictCode.DUPLICATE_KEY);
     }
 
@@ -256,7 +260,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-14: syncProjectScopes reconciles added, kept, and revoked scopes atomically and live/liveAll reflect state")
     void grt14_syncProjectScopesAndLiveQueries(Scenario s) {
-        String author = "claude:grt14-sync";
+        String author = s.actorWithoutGrants();
         GrantService grants = s.bean(GrantService.class);
         String otherProject = s.otherProject();
         grants.grant(new GrantCommand(author, otherProject, List.of("spec_create"), null, "other-proj"), TestOwners.OWNER);

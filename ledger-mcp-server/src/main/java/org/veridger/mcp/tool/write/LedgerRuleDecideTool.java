@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -34,7 +35,7 @@ public class LedgerRuleDecideTool implements ToolAdapter {
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.expected_version") Long expected_version,
             @McpToolParam(description = "param.operation_key") String operationKey,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WorkRuleOutputs.decided(writes.decide(_hostAttestation,
                 new RuleDecideCommand(operationKey, project_id, proposal_id, decision, reason, expected_version)));
     }

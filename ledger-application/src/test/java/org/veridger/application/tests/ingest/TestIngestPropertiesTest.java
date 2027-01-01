@@ -5,21 +5,33 @@ package org.veridger.application.tests.ingest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The settings of the upload of test results: their defaults and the values that stop the start. */
 @VeridgerKind("UNIT")
 class TestIngestPropertiesTest {
 
-    private static final String LIMITS = "ledger.tests.ingest: retention may not be negative, every other limit must be positive, "
-            + "and shard-rows is at most 100000";
+    /** The settings that stop the start, by the name of their component. */
+    private static List<String> refused(TestIngestProperties properties) {
+        try (ValidatorFactory validators = Validation.buildDefaultValidatorFactory()) {
+            return validators.getValidator().validate(properties).stream()
+                    .map(violation -> violation.getPropertyPath().toString()).toList();
+        }
+    }
+
+    private static TestIngestProperties withShardRows(int shardRows) {
+        return new TestIngestProperties(DataSize.ofBytes(1), Duration.ZERO, Duration.ofHours(1), shardRows);
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1101")
     @Test
@@ -32,21 +44,14 @@ class TestIngestPropertiesTest {
         Duration zero = Duration.ZERO;
         Duration oneHour = Duration.ofHours(1);
         assertThat(new TestIngestProperties(one, zero, oneHour, 100_000).retention()).isZero();
+        assertThat(refused(new TestIngestProperties(one, zero, oneHour, 100_000))).isEmpty();
         assertThatThrownBy(() -> new TestIngestProperties(DataSize.ofBytes(0), zero, oneHour, 1))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, zero, 1))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 0))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 100_001))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMITS);
+                .hasMessage("ledger.tests.ingest.budget-bytes must be positive");
+        assertThat(refused(new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1))).containsExactly("retention");
+        assertThat(refused(new TestIngestProperties(one, zero, zero, 1))).containsExactly("abandonAfter");
+        assertThat(refused(withShardRows(0))).containsExactly("shardRows");
+        assertThat(refused(withShardRows(100_001))).containsExactly("shardRows");
 
         // the deprecated settings of the numbers of staged files are still accepted, whatever it holds, and changes nothing
         Binder old = new Binder(new MapConfigurationPropertySource(Map.of("ledger.tests.ingest.staged-per-author", "0",

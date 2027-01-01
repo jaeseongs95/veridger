@@ -13,6 +13,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -28,6 +30,7 @@ import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * MSC-09: a connection may be stored with the refresh-token lifetime as its expiry and still hold no unused refresh token.
@@ -70,6 +73,7 @@ class OAuthStoredConnectionEndTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8451")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("MSC-09: the family check ends a stored connection without an unused refresh token when its last access token expires; one with an unused refresh token stays live")
     void theFamilyCheckEndsAStoredConnectionWithItsLastAccessToken(LedgerAppContext ctx) {
@@ -89,6 +93,7 @@ class OAuthStoredConnectionEndTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10424")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("the family check of many families keeps the live ones: not a revoked one, an expired one, one of a revoked client, an unknown or a blank id, and one without an unused refresh token only until its last access token expires")
     void theCheckOfManyFamiliesDecidesEachOfThem(LedgerAppContext ctx) {
@@ -124,6 +129,7 @@ class OAuthStoredConnectionEndTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10425")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("the family check of many families reads them in one statement, and one statement more for each further 500")
     void theCheckOfManyFamiliesReadsThemInOneStatement(LedgerAppContext ctx) {
@@ -152,6 +158,7 @@ class OAuthStoredConnectionEndTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8452")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("MSC-09: the cleanup run stores the end of a stored connection without an unused refresh token as its expiry, so the live connection list drops it then; it leaves one with an unused refresh token as it is")
     void theCleanupStoresTheEndAsTheExpiry(LedgerAppContext ctx) {
@@ -183,6 +190,7 @@ class OAuthStoredConnectionEndTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8453")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("MSC-09: the cleanup run refuses an access-token lifetime that is missing, zero or negative")
     void anAccessTokenLifetimeMustBePositive(LedgerAppContext ctx) {

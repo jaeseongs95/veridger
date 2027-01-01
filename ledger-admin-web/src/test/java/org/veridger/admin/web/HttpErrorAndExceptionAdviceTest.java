@@ -17,11 +17,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.MessageSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
@@ -33,16 +34,19 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.util.IdGenerator;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.page.PageRenderer;
 import org.veridger.application.admin.RefusedPages;
 import org.veridger.domain.error.ConflictCode;
@@ -65,7 +69,10 @@ class HttpErrorAndExceptionAdviceTest {
 
     private static final UUID FIXED_TRACE = UUID.fromString("00000000-0000-4000-8000-000000000042");
 
-    private static AdminHttpExceptionAdvice advice() {
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
+    private AdminHttpExceptionAdvice advice() {
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("form.error.summary", Locale.ENGLISH, "Check the highlighted fields.");
         messages.addMessage("form.error.code.REQUIRED", Locale.ENGLISH, "Enter a code.");
@@ -79,12 +86,15 @@ class HttpErrorAndExceptionAdviceTest {
         messages.addMessage("col.title", Locale.ENGLISH, "Title");
         messages.addMessage("error.page.title", Locale.ENGLISH, "The request failed.");
         messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
-        AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
-        return new AdminHttpExceptionAdvice(problems, locales,
-                new SecurityErrorPages(errorPageRenderer(), messages, locales),
-                new StaticListableBeanFactory(Map.of("refusedPages", new RefusedPages())).getBeanProvider(RefusedPages.class));
+        return beans.open(givens -> {
+            givens.registerBean("messageSource", MessageSource.class, () -> messages);
+            givens.registerBean(IdGenerator.class, () -> () -> FIXED_TRACE);
+            givens.registerBean(LocaleResolver.class, () -> locales);
+            givens.registerBean(PageRenderer.class, HttpErrorAndExceptionAdviceTest::errorPageRenderer);
+            givens.registerBean(RefusedPages.class);
+        }, AdminTestBeans.ErrorAnswers.class).getBean(AdminHttpExceptionAdvice.class);
     }
 
     /** A renderer that answers every page as an HTML document; what it writes is the page's own test. */

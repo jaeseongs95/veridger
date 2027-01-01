@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -22,6 +24,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 
 @VeridgerKind("INT")
 @DatabaseTest
@@ -39,6 +42,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0444")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("admin session policy reads default 1440 minutes and updates atomically")
     void policyReadsAndUpdates() {
@@ -57,6 +61,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0445")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
     void capExpiryOnlyLowers() {
@@ -84,6 +89,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0441")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
     void credentialSaltIsSetOnce() {
@@ -110,6 +116,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0442")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
@@ -183,6 +190,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0443")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("pruneExpiredAndRevoked deletes only families past cutoff and preserves active or within-retention rows")
     void pruneRespectsRetentionCutoffAndBatchLimit() {

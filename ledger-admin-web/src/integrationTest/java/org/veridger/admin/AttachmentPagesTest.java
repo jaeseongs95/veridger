@@ -153,7 +153,7 @@ class AttachmentPagesTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7571")
     @Test
-    @DisplayName("DLM-15: the page of a deliverable is given the files of its attachment (name, text preview, facts) and no place; "
+    @DisplayName("DLM-15: the page of a deliverable is given the files of its attachment (name, facts; no text of several files) and no place; "
             + "the list of the deliverables is given the attachment without any file name, so it reads no file")
     void dlm15_deliverableAttachmentInline() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence on the deliverable page");
@@ -161,7 +161,7 @@ class AttachmentPagesTest extends AttachmentFolders {
         byte[] report = {2, 4, 6};
         String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
                 new BundleFile("report.bin", "application/octet-stream", report)));
-        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "document", "inline-evidence", Seeds.REASON, null, "Inline bundle",
                 null, null, null, false, attachment)).deliverableId();
         Browser browser = Browser.signedIn(mvc);
@@ -172,7 +172,8 @@ class AttachmentPagesTest extends AttachmentFolders {
         assertThat(page.flag("/preview")).isTrue();
         assertThat(page.text("/attachment/id")).isEqualTo(attachment);
         assertThat(page.texts("/attachment/files", "/fileName")).containsExactly("summary.txt", "report.bin");
-        assertThat(page.text("/attachment/files/0/text")).isEqualTo("Verification <summary>");
+        assertThat(page.text("/attachment/files/0/text")).isEmpty();
+        assertThat(view(browser, attachment, 0).text("/attachment/files/0/text")).isEqualTo("Verification <summary>");
         assertThat(page.texts("/attachment/files", "/sha256"))
                 .containsExactly(Sha256.ofBytes(summary).hex(), Sha256.ofBytes(report).hex());
         assertThat(page.text("/deliverableDetail/deliverable/deliverableRef")).isEqualTo("inline-evidence");
@@ -188,7 +189,7 @@ class AttachmentPagesTest extends AttachmentFolders {
     void dlm16_configuredAttachmentWithoutFile() throws Exception {
         String issue = seeds.issue(seeds.project(), "Evidence whose file is gone");
         String attachment = seeds.archivedAttachment();
-        long id = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        long id = deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "document", "gone-evidence", Seeds.REASON, null, "Gone", null, null, null, false,
                 attachment)).deliverableId();
         Browser browser = Browser.signedIn(mvc);
@@ -207,7 +208,7 @@ class AttachmentPagesTest extends AttachmentFolders {
         byte[] report = {1, 3, 5, 7};
         String attachment = seeds.bundle(List.of(new BundleFile("summary.txt", "text/plain", summary),
                 new BundleFile("report.bin", "application/octet-stream", report)));
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(UUID.randomUUID().toString(),
                 "issue", issue, "document", "details-evidence", Seeds.REASON, null, "Archived bundle",
                 null, null, null, false, attachment));
 
@@ -345,6 +346,7 @@ class AttachmentPagesTest extends AttachmentFolders {
     @DisplayName("The viewer of an attached file is given Markdown and any readable text as recorded, an image under its image type, "
             + "and says when a format has no view")
     void theViewerGivesEachFileInItsWay() throws Exception {
+        seeds.project();
         byte[] pixels = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
         String attachment = seeds.bundle(List.of(
                 new BundleFile("notes.md", "application/octet-stream", "# Result\n<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8)),
@@ -403,7 +405,9 @@ class AttachmentPagesTest extends AttachmentFolders {
         assertThat(page.texts("/attachment/files", "/fileName")).containsExactly("summary.md", "trace.bin");
         assertThat(page.texts("/attachment/files", "/mediaType")).containsExactly("text/markdown", "application/octet-stream");
         assertThat(page.texts("/attachment/files", "/seq")).containsExactly("0", "1");
-        assertThat(page.text("/attachment/files/0/text")).startsWith("# Bundle Summary");
+        // the list of several files carries no text; the viewer of one has it
+        assertThat(page.text("/attachment/files/0/text")).isEmpty();
+        assertThat(view(browser, attachment, 0).text("/attachment/files/0/text")).startsWith("# Bundle Summary");
         assertNoPlaces(page.everything(), attachment);
 
         MockHttpServletResponse d0 = browser.perform(browser.get("/attachments/" + attachment + "/download?seq=0"))
@@ -419,10 +423,12 @@ class AttachmentPagesTest extends AttachmentFolders {
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=2")).andExpect(status().isNotFound());
         browser.perform(browser.get("/attachments/" + attachment + "/download?seq=-1")).andExpect(status().isNotFound());
     }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10649")
     @Test
     @DisplayName("a request that carries the old partial header is answered with the whole details page and viewer page")
     void thePartialHeaderChangesNothing() throws Exception {
+        seeds.project();
         String attachment = seeds.attachment("notes.txt", "text/plain", "notes".getBytes(StandardCharsets.UTF_8));
         Browser browser = Browser.signedIn(mvc);
 

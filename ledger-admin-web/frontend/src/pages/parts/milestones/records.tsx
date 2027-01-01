@@ -3,12 +3,11 @@ import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { cx } from "@/ui/cx";
-import { Meter } from "@/ui/layout";
 import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
-import { leftParts, type Readiness, workspaceHref } from "./model";
+import { type Readiness, workspaceHref } from "./model";
+import { MilestoneProgress } from "./progress";
 
 interface Props {
   project: string;
@@ -27,26 +26,20 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
   const { Records, device } = useKit();
   const desktop = device === "desktop";
   const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
-  // the kinds tell what is left of a milestone with open work, so no sum stands beside them; a word marks the others
-  const readiness = (m: Readiness) => m.readinessState !== "BLOCKED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
-  const unverified = (m: Readiness) => m.closedUnverified > 0 && t("milestones.unverified.short", m.closedUnverified);
-  // one column says what is left, the same on a tablet and a desktop, in two lines that never break: the bar with the kinds
-  // that are left, and below it the numbers that the bar draws
-  const left = (m: Readiness) => (
-    <span className="block py-1 whitespace-nowrap">
-      <span className="flex items-center gap-2">
-        {m.total > 0 && <Meter done={m.done} total={m.total} className="w-24 shrink-0 @max-3xl:w-14" />}
+  // a word names the state; the kinds that are left stand beside it, so no sum does
+  const readiness = (m: Readiness) =>
+    m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
+  const unchecked = (m: Readiness) => m.uncheckedRecords > 0 && t("milestones.left.records", m.uncheckedRecords);
+  // the state and the records not checked, and below them the progress with its numbers; all bars are of one length, so that the
+  // rows can be compared
+  const progress = (m: Readiness, before?: ReactNode) => (
+    <span className="block w-72 max-w-full py-1 whitespace-normal @max-3xl:w-60">
+      <span className="flex flex-wrap items-center gap-x-3">
+        {before}
         {readiness(m)}
-        {m.remaining > 0 && <span>{leftParts(m).join(" · ")}</span>}
+        {unchecked(m)}
       </span>
-      {(m.total > 0 || m.closedUnverified > 0) && (
-        <span className="flex gap-1 text-xs text-muted">
-          {m.total > 0 && <span>{t("milestones.doneLabel", m.done, m.total)}</span>}
-          {m.total > 0 && m.closedUnverified > 0 && <span aria-hidden="true">·</span>}
-          {/* the color of a warning is for the one that is about to be closed with them */}
-          {m.closedUnverified > 0 && <span className={cx(m.readinessState === "READY_TO_CLOSE" && "text-warn")}>{unverified(m)}</span>}
-        </span>
-      )}
+      <MilestoneProgress m={m} className="text-xs" />
     </span>
   );
   return (
@@ -71,21 +64,19 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
               </>
             ) : (
               <>
-                <span className="block truncate">{m.name}</span>
-                {description && <span className="block truncate text-xs font-normal text-muted">{description}</span>}
+                <span className="block whitespace-normal break-words">{m.name}</span>
+                {description && <span className="block text-xs font-normal whitespace-normal break-words text-muted">{description}</span>}
               </>
             );
           },
         },
         ...(showStatus ? [{ key: "status", header: t("common.status"), essential: true, cell: status }] : []),
-        { key: "left", header: t("milestones.col.left"), essential: true, cell: left },
+        { key: "progress", header: t("milestones.col.progress"), essential: true, cell: (m) => progress(m) },
       ]}
       item={(m) => ({
         // a long name in one word fills its line before it is cut
         title: <span className="wrap-anywhere">{m.name}</span>,
-        status: showStatus ? status(m) : readiness(m),
-        // one short text for each kind, so that each is read whole
-        facts: [showStatus && readiness(m), ...(m.remaining > 0 ? leftParts(m) : []), unverified(m)],
+        status: progress(m, showStatus && status(m)),
       })}
       actions={actions}
       empty={empty}

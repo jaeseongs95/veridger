@@ -2,9 +2,11 @@
 // The order and the widths of the columns a person chose for a list, kept in the storage of the browser for each list.
 import { useMemo, useSyncExternalStore } from "react";
 
-export const MIN_WIDTH = 56;
-export const MAX_WIDTH = 1200;
-export const clampWidth = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)));
+// The narrowest head that can still be pressed beside its edge: the widest inset of a head (pl-4), one mark of 16 px such
+// as that of the order, and the edge that changes the width (w-6). A person may make a column as wide as they like.
+export const MIN_WIDTH = 16 + 16 + 24;
+// rounded up: a column that is a part of a pixel too narrow would break its values into lines
+export const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.ceil(width));
 
 interface Layout {
   order: string[];
@@ -86,7 +88,12 @@ export function useColumns(name: string, keys: string[]): Columns {
   const save = (changes: Partial<Layout>) => {
     const { order, widths, kept } = { ...layout, ...changes };
     const plain = order.join(".") === list && Object.keys(widths).length === 0 && kept.length === 0;
-    store(name, plain ? "" : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."));
+    store(
+      name,
+      plain
+        ? ""
+        : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."),
+    );
   };
 
   return {

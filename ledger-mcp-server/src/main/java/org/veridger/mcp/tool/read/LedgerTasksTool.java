@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -29,15 +30,15 @@ public class LedgerTasksTool implements ToolAdapter {
     public ReadOutputs.Items<ReadOutputs.TaskRow> tasks(
             @McpToolParam(description = "param.project") String project,
             @McpToolParam(description = "param.task_state", required = false)
-            @Choice(from = TaskState.class) String state,
-            @McpToolParam(description = "param.owner", required = false) String owner,
-            @McpToolParam(description = "param.attention_kind", required = false) String attention,
-            @McpToolParam(description = "param.milestone", required = false) String milestone,
-            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
-            @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
-        return ReadOutputs.page(reads.tasks(_hostAttestation, new ListService.TasksQuery(project, state, owner,
+            @Choice(from = TaskState.class) @Nullable String state,
+            @McpToolParam(description = "param.owner", required = false) @Nullable String owner,
+            @McpToolParam(description = "param.attention_kind", required = false) @Nullable String attention,
+            @McpToolParam(description = "param.milestone", required = false) @Nullable String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) @Nullable String milestone_id,
+            @McpToolParam(description = "param.max_rows", required = false) @Nullable Integer max_rows,
+            @McpToolParam(description = "param.cursor", required = false) @Nullable String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
+        return ReadOutputs.page(reads.tasks(_hostAttestation, ListService.TasksQuery.of(project, state, owner,
                 attention, max_rows, cursor, milestone, milestone_id)), ReadOutputs::taskRow);
     }
 }

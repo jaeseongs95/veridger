@@ -20,12 +20,12 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.support.Fields;
-import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.apptest.LedgerTestRunners;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.testing.GrantSets;
@@ -35,9 +35,11 @@ import org.veridger.testing.TestOwners;
  * SVC-DIG-01: receipt digest determinism for 2.0 saves (issue, spec, task, edits, null/blank clearing, and
  * batch-derived saves). Task digests remain pinned to the historical hex strings; issue and spec digests
  * verify exact canonical encoding independent of map key order or blank/null spelling.
+ *
+ * <p>The digests are pinned for fixed ids and operation keys, which can be written once: the test takes a database of
+ * its own.
  */
 @VeridgerKind("INT")
-@LedgerServiceTest
 class SaveDigestTest {
 
     private static final String PROJECT = "digpin";
@@ -104,50 +106,53 @@ class SaveDigestTest {
 
     private static SaveCommand save(String operationKey, String entity, String id, Long version,
             Map<String, @Nullable String> fields) {
-        return new SaveCommand(operationKey, entity, id, version, Fields.of(fields), Scenario.REASON);
+        return SaveCommand.of(operationKey, entity, id, version, Fields.of(fields), Scenario.REASON);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8682")
     @Test
     @DisplayName("SVC-DIG-01: the receipt digest of a save matches its canonical specification across all entities")
-    void theDigestOfASaveIsPinned(Scenario s) {
-        s.bean(ProjectService.class).add(new ProjectCommand(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
-        s.bean(MilestoneService.class).add(PROJECT, "r1", null);
-        s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, PROJECT,
-                GrantSets.tokens("issue", "spec", "task"), null, null), TestOwners.OWNER);
-        SaveService saves = s.bean(SaveService.class);
-        Map<String, @Nullable String> owner = fields("owner_actor_id", null);
+    void theDigestOfASaveIsPinned() {
+        LedgerTestRunners.installed(fresh -> {
+            Scenario s = new Scenario(fresh);
+            s.bean(ProjectService.class).add(ProjectCommand.of(PROJECT, CODE, "digest pin"), TestOwners.OWNER);
+            s.bean(MilestoneService.class).add(PROJECT, "r1", null);
+            s.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, PROJECT,
+                    GrantSets.tokens("issue", "spec", "task"), null, null), TestOwners.OWNER);
+            SaveService saves = s.bean(SaveService.class);
+            Map<String, @Nullable String> owner = fields("owner_actor_id", null);
 
-        saves.save(Scenario.AUTHOR, save(CREATE_ISSUE, "issue", CODE + "-I-0001", 0L,
-                fields("project_id", PROJECT, "title", "digest issue", "category", "ARC", "severity", "P2", "symptom",
-                        "what happens", "root_cause", "why", "owner_actor_id", Scenario.AUTHOR)));
-        saves.save(Scenario.AUTHOR, save(CREATE_SPEC, "spec", CODE + "-S-0001", 0L,
-                fields("project_id", PROJECT, "title", "digest spec", "summary", "the summary",
-                        "acceptance_criteria", "the acceptance", "priority", "P1", "owner_actor_id", Scenario.AUTHOR)));
-        saves.save(Scenario.AUTHOR, save(CREATE_TASK, "task", CODE + "-T-0001", 0L,
-                fields("project_id", PROJECT, "title", "digest task", "purpose", "the purpose", "success_condition",
-                        "the success", "owner_actor_id", Scenario.AUTHOR, "origin_ref", "ref-1", "origin_quote",
-                        "the words")));
-        saves.save(Scenario.AUTHOR, save(EDIT_ISSUE, "issue", CODE + "-I-0001", 1L,
-                fields("title", "edited title", "symptom", "edited symptom")));
-        saves.save(Scenario.AUTHOR, save(CLEAR_OWNER_NULL, "issue", CODE + "-I-0001", 2L, owner));
-        saves.save(Scenario.AUTHOR, save(SET_OWNER, "issue", CODE + "-I-0001", 3L,
-                fields("owner_actor_id", Scenario.AUTHOR)));
-        saves.save(Scenario.AUTHOR, save(CLEAR_OWNER_BLANK, "issue", CODE + "-I-0001", 4L,
-                fields("owner_actor_id", "   ")));
-        saves.save(Scenario.AUTHOR, save(EDIT_TASK_PROJECT, "task", CODE + "-T-0001", 1L,
-                fields("project_id", PROJECT, "purpose", "edited purpose")));
-        saves.save(Scenario.AUTHOR, save(CLEAR_ORIGIN, "task", CODE + "-T-0001", 2L, fields("origin_ref", null)));
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, BATCH_KEY,
-                List.of(new BatchOpInput.Save("issue", Fields.of(fields("project_id", PROJECT, "title", "batch issue",
-                        "category", "ARC", "severity", "P2", "symptom", "b", "root_cause", "c")), Scenario.REASON,
-                        CODE + "-I-0002", 0L)));
+            saves.save(Scenario.AUTHOR, save(CREATE_ISSUE, "issue", CODE + "-I-0001", 0L,
+                    fields("project_id", PROJECT, "title", "digest issue", "category", "ARC", "severity", "P2", "symptom",
+                            "what happens", "root_cause", "why", "owner_actor_id", Scenario.AUTHOR)));
+            saves.save(Scenario.AUTHOR, save(CREATE_SPEC, "spec", CODE + "-S-0001", 0L,
+                    fields("project_id", PROJECT, "title", "digest spec", "summary", "the summary",
+                            "acceptance_criteria", "the acceptance", "priority", "P1", "owner_actor_id", Scenario.AUTHOR)));
+            saves.save(Scenario.AUTHOR, save(CREATE_TASK, "task", CODE + "-T-0001", 0L,
+                    fields("project_id", PROJECT, "title", "digest task", "purpose", "the purpose", "success_condition",
+                            "the success", "owner_actor_id", Scenario.AUTHOR, "origin_ref", "ref-1", "origin_quote",
+                            "the words")));
+            saves.save(Scenario.AUTHOR, save(EDIT_ISSUE, "issue", CODE + "-I-0001", 1L,
+                    fields("title", "edited title", "symptom", "edited symptom")));
+            saves.save(Scenario.AUTHOR, save(CLEAR_OWNER_NULL, "issue", CODE + "-I-0001", 2L, owner));
+            saves.save(Scenario.AUTHOR, save(SET_OWNER, "issue", CODE + "-I-0001", 3L,
+                    fields("owner_actor_id", Scenario.AUTHOR)));
+            saves.save(Scenario.AUTHOR, save(CLEAR_OWNER_BLANK, "issue", CODE + "-I-0001", 4L,
+                    fields("owner_actor_id", "   ")));
+            saves.save(Scenario.AUTHOR, save(EDIT_TASK_PROJECT, "task", CODE + "-T-0001", 1L,
+                    fields("project_id", PROJECT, "purpose", "edited purpose")));
+            saves.save(Scenario.AUTHOR, save(CLEAR_ORIGIN, "task", CODE + "-T-0001", 2L, fields("origin_ref", null)));
+            s.bean(BatchService.class).batch(Scenario.AUTHOR, BATCH_KEY,
+                    List.of(BatchOpInput.Save.of("issue", Fields.of(fields("project_id", PROJECT, "title", "batch issue",
+                            "category", "ARC", "severity", "P2", "symptom", "b", "root_cause", "c")), Scenario.REASON,
+                            CODE + "-I-0002", 0L)));
 
-        SoftAssertions digests = new SoftAssertions();
-        PINNED.forEach((operationKey, expected) -> digests.assertThat(digest(s, operationKey)).as(operationKey)
-                .isEqualTo(expected));
-        digests.assertAll();
-        assertThat(PINNED).hasSize(10);
+            SoftAssertions digests = new SoftAssertions();
+            PINNED.forEach((operationKey, expected) -> digests.assertThat(digest(s, operationKey)).as(operationKey)
+                    .isEqualTo(expected));
+            digests.assertAll();
+            assertThat(PINNED).hasSize(10);
+        });
     }
 
     private static String digest(Scenario s, String operationKey) {

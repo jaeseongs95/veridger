@@ -247,8 +247,8 @@ class TestsScanCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9927")
     @Test
-    @DisplayName("TSCAN-06 a source that is no UTF-8, too deep a folder and no test at all are refused; a file over 2 MiB is counted "
-            + "and left out; a file outside the root has its name alone")
+    @DisplayName("TSCAN-06 a source that is no UTF-8 and no test at all are refused; a source is read however large it is and however "
+            + "deep it lies; a file outside the root has its name alone")
     void filesThatCannotBeRead(OpenCli program) throws Exception {
         Path latin = write("latin/LatinTest.java", "");
         Files.write(latin, new byte[] {'c', 'l', 'a', 's', 's', ' ', 'X', (byte) 0xC3, (byte) 0x28, ' ', '{', '}'});
@@ -261,23 +261,22 @@ class TestsScanCommandTest {
         Files.write(broken, new byte[] {(byte) 0xFF, (byte) 0xFE, (byte) 0x80});
         assertThat(run(program, new RecordingOutput(), broken.toString()).code()).contains(ClientErrorCode.TESTS_DECLARATIONS_REFUSED);
 
-        write("deep/" + "d/".repeat(SourceFiles.MAX_WALK_DEPTH + 1) + "DeepTest.java", JAVA);
-        assertThat(run(program, new RecordingOutput(), tmp.resolve("deep").toString()).code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
-
         Path helper = write("none/Helper.java", "class Helper {}");
         Outcome none = run(program, new RecordingOutput(), helper.toString(), "--out=" + tmp.resolve("none.ndjson"));
         assertThat(none.code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
         assertThat(none.refusal().orElseThrow().arguments().get(1)).isEqualTo("there is no test");
         assertThat(tmp.resolve("none.ndjson")).doesNotExist();
 
-        write("large/HugeTest.java", "// " + "x".repeat(SourceFiles.MAX_FILE_BYTES) + "\n" + JAVA);
-        write("large/OrderTest.java", JAVA);
+        write("large/HugeTest.java", "// " + "x".repeat(3 * 1024 * 1024) + "\n"
+                + JAVA.replace("OrderTest", "HugeTest").replace("0001", "0003").replace("0002", "0004"));
+        write("large/" + "d/".repeat(80) + "OrderTest.java", JAVA);
         Path out = tmp.resolve("large.ndjson");
         RecordingOutput output = new RecordingOutput();
         assertThat(run(program, output, tmp.resolve("large").toString(), "--root=" + tmp.resolve("none"), "--out=" + out).exitCode())
                 .isZero();
-        assertThat(mapper.readTree(output.info()).path("skippedLargeFiles").asInt()).isEqualTo(1);
-        assertThat(tests(out)).hasSize(2).extracting(TestLine::path).containsOnly("OrderTest.java");
+        // the field stays for the callers that read it: nothing is left out for its size
+        assertThat(mapper.readTree(output.info()).path("skippedLargeFiles").asInt()).isZero();
+        assertThat(tests(out)).hasSize(4).extracting(TestLine::path).containsOnly("HugeTest.java", "OrderTest.java");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9928")

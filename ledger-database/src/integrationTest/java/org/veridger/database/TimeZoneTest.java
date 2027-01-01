@@ -19,6 +19,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -150,6 +152,7 @@ import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -161,6 +164,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
+// for the class: the token policy and the session policy are set in a helper, where a method's lock does not reach
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class TimeZoneTest {
 
     private static final Instant I = Instant.parse("2026-11-05T10:00:00.123456Z");
@@ -496,7 +502,7 @@ class TimeZoneTest {
                     VerificationVerdict.PASS,
                     "read it", null, I.plusSeconds(25), I.plusSeconds(26), Seed.ALICE.value()),
                     List.of(new VerificationRepository.Target(DeliverableTarget.ISSUE, issue.id().value())),
-                    List.of(new VerificationRepository.Item(1, "what", null, null, null, CheckOutcome.PASS)), List.of());
+                    List.of(VerificationRepository.Item.of(1, "what", null, null, null, CheckOutcome.PASS)), List.of());
             verifications.insertRetraction(new VerificationRepository.Retraction(verification, historyId,
                     "a reason of enough length", Seed.ALICE.value(), I.plusSeconds(27)));
             verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.id().value(),

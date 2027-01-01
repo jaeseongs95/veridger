@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.veridger.admin.console.http.McpHealthClient;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -27,8 +30,6 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
-import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 
 /**
  * What the overview shows (the page and the JSON of {@code /api/overview}): MCP status, counts, attention. It is the service of
@@ -128,7 +129,7 @@ public class OverviewService {
     }
 
     private Overview buildOverview(@Nullable String scope, List<ProjectView> orderedProjects, boolean loadDefaultQueue) {
-        Stats currentStats = stats.stats(new StatsQuery(scope, null));
+        Stats currentStats = stats.stats(StatsQuery.of(scope, null));
         Map<AttentionKind, AttentionService.BoundedCount> queriedCounts = attention.counts(scope, COUNTED,
                 QUERIED_ATTENTION_KINDS);
         List<AttentionCount> counts = new ArrayList<>(AttentionKind.values().length);
@@ -152,8 +153,8 @@ public class OverviewService {
             counts.add(entry);
         }
         Page<AttentionService.Item> first = loadDefaultQueue && anyAttention
-                ? attention.attention(new AttentionQuery(scope, null, SHOWN, null))
-                : new Page<>(List.of(), false, null);
+                ? attention.attention(AttentionQuery.of(scope, null, SHOWN, null))
+                : Page.of(List.of(), false, null);
         return new Overview(mcp.status(), orderedProjects, scope, currentStats, counts,
                 first.items(), first.truncated());
     }
@@ -195,7 +196,7 @@ public class OverviewService {
         AttentionKind parsed = parseAttentionKind(kind);
         int limit = parsed == null ? SHOWN : DRILLDOWN_LIMIT;
         Page<AttentionService.Item> page = attention.attention(
-                new AttentionQuery(scope, parsed == null ? null : parsed.name(), limit, null));
+                AttentionQuery.of(scope, parsed == null ? null : parsed.name(), limit, null));
         List<AttentionService.HydratedItem> hydrated = attention.hydrate(page.items());
         Map<String, String> names = projectNames(ordered);
         List<AttentionRow> rows = attentionRows.of(hydrated, names);
@@ -315,7 +316,7 @@ public class OverviewService {
         long specsCompleted = countOf(s.specsByStatus(), SpecStatus.COMPLETED);
         long tasksCompleted = countOf(s.tasksByState(), TaskState.COMPLETED);
         long needsVerification = specsCompleted + tasksCompleted;
-        long issuesOpen = countOf(s.issuesByStatus(), IssueStatus.OPEN);
+        long issuesOpen = countOf(s.issuesByStatus(), IssueStatus.OPEN) + countOf(s.issuesByStatus(), IssueStatus.ACTIVE);
         long specsActive = countOf(s.specsByStatus(), SpecStatus.ACTIVE);
         long tasksActive = countOf(s.tasksByState(), TaskState.ACTIVE);
         long activeWork = issuesOpen + specsActive + tasksActive;
@@ -328,7 +329,7 @@ public class OverviewService {
         Overview effectiveBase = base;
         if (selectedKind != null) {
             Page<AttentionService.Item> filteredPage = attention.attention(
-                    new AttentionQuery(scope, selectedKind.name(), DRILLDOWN_LIMIT, null));
+                    AttentionQuery.of(scope, selectedKind.name(), DRILLDOWN_LIMIT, null));
             hydrated = filteredPage.items().isEmpty() ? List.of() : attention.hydrate(filteredPage.items());
             effectiveBase = new Overview(base.mcp(), base.projects(), base.project(), base.stats(),
                     base.attentionCounts(), base.attention(), filteredPage.truncated());

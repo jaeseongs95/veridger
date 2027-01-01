@@ -2,6 +2,10 @@
 
 package org.veridger.application;
 
+import org.veridger.testformat.XmlCaseMerger;
+import java.util.function.Supplier;
+import org.commonmark.parser.Parser;
+import org.commonmark.parser.IncludeSourceSpans;
 import java.time.Clock;
 import org.veridger.application.gate.AttestationProperties;
 import org.veridger.application.gate.SignedAttestationVerifier;
@@ -23,6 +27,18 @@ import org.springframework.context.annotation.Import;
 @Import(LedgerJdbcConfiguration.class)
 @ComponentScan(basePackageClasses = LedgerApplicationConfiguration.class)
 public class LedgerApplicationConfiguration {
+
+    /** A new merger for each upload or file: it accumulates what it reads. */
+    @Bean
+    Supplier<XmlCaseMerger> xmlCaseMergers() {
+        return XmlCaseMerger::new;
+    }
+
+    /** The parser of {@code RecordItems}; a {@code @Bean} method because it is a class of a library. */
+    @Bean
+    public Parser recordItemParser() {
+        return Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build();
+    }
 
     /** A bean method because the key for the tokens of an unknown host key is made here, once for the process. */
     @Bean

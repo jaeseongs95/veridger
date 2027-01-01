@@ -13,7 +13,8 @@ async function milestone(id: string, name: string, changed: Record<string, unkno
   const [first] = (await sample("milestones")).props.milestones as Milestone[];
   return {
     ...first!, id, name, description: "", status: "ACTIVE", readinessState: "EMPTY", version: 0, closedUnverified: 0, done: 0, remaining: 0, total: 0,
-    openIssues: 0, openTasks: 0, openSpecs: 0, testsUnmet: 0, ...changed,
+    openIssues: 0, openTasks: 0, openSpecs: 0, testsUnmet: 0, items: 0, verifiedItems: 0, reportedItems: 0, unworkedItems: 0,
+    itemTestsTotal: 0, testsTotal: 0, ...changed,
   };
 }
 const ready = (id: string, name: string, changed: Record<string, unknown> = {}) => milestone(id, name, { readinessState: "READY_TO_CLOSE", done: 1, total: 1, ...changed });
@@ -145,7 +146,7 @@ test(
     for (let round = 0; round < 2; round++) {
       await rowAction(page, "b-blocked", "Close…");
       const asked = await dialog("Milestone b-blocked cannot be closed yet");
-      expect(within(asked).getByText("Not done yet: 1")).toBeTruthy();
+      expect(within(asked).getByText("Items not verified and tests not passed: 1")).toBeTruthy();
       expect(within(asked).getByText("A milestone closes only when all of its items are done.")).toBeTruthy();
       // nothing can be sent, so the dialog is only closed; the count leads to what is left
       expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual(["", "Close"]);
@@ -174,9 +175,9 @@ test(
       await ready("c", "u-closed", { closedUnverified: 1, status: "CLOSED" }),
     ];
     const page = await open(rows, { statusTab: "ALL" });
-    expect(screen.getAllByText("Closed without check: 1")).toHaveLength(3);
+    expect(screen.getAllByText("Not an issue, merged or cancelled 1")).toHaveLength(3);
 
-    const told = () => within(screen.getByRole("dialog")).queryByText(/of the done items were closed without verification/)?.textContent ?? null;
+    const told = () => within(screen.getByRole("dialog")).queryByText(/of the done items were closed as not an issue/)?.textContent ?? null;
     const cancel = async () => {
       await page.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
       await gone();

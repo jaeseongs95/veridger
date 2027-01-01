@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -25,8 +26,8 @@ public class LedgerWhoamiTool implements ToolAdapter {
 
     @McpTool(name = "ledger_whoami", description = "tool.ledger_whoami", generateOutputSchema = true)
     public WriteOutputs.Whoami whoami(
-            @McpToolParam(description = "param.whoami_project", required = false) String project,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.whoami_project", required = false) @Nullable String project,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.of(whoami.whoami(_hostAttestation, Channel.AUTHOR, project));
     }
 }

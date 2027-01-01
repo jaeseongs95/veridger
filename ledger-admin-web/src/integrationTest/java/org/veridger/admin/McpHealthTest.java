@@ -3,11 +3,9 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.jspecify.annotations.Nullable;
 import java.net.ServerSocket;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
@@ -15,28 +13,31 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.RestClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.console.HttpClientConfiguration;
-import org.veridger.admin.console.McpHealthClient;
 import org.veridger.admin.console.McpStatus;
+import org.veridger.admin.console.http.McpHealthClient;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Page;
 import org.veridger.admin.support.StandInMcpServer;
 import org.veridger.admin.support.StandInMcpServer.Mode;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
-import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.client.RestClient;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.TestHttp;
 
 /**
  * ADM-045, ADM-046: the MCP status of the overview is one Spring RestClient GET of exactly the configured URL, with
@@ -51,12 +52,19 @@ class McpHealthTest {
 
     private final StandInMcpServer mcp;
 
+    /** The stand-in is a bean of the context, which the classes of this context share. */
+    @AfterEach
+    void answerAgain() {
+        mcp.answer(Mode.UP);
+    }
+
     private static LedgerAdminProperties properties(@Nullable String url, Duration timeout) {
         return new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen", List.of("localhost"),
                 org.springframework.util.unit.DataSize.ofKilobytes(64), Path.of("/unused"), Path.of("/unused-drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(null, null), new LedgerAdminProperties.Mcp(url, timeout), null,
-                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
+                        new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
                 Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
@@ -121,12 +129,16 @@ class McpHealthTest {
         }
         LedgerAdminProperties props = properties("http://localhost:" + closedPort + "/healthz", Duration.ofSeconds(1));
 
-        assertThat(client(props).status()).isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
+        healthCheck(props).run(context -> assertThat(context.getBean(McpHealthClient.class).status())
+                .isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE)));
     }
 
-    private static McpHealthClient client(LedgerAdminProperties props) {
-        return new McpHealthClient(props, HttpClientConfiguration.mcpHealthRestClient(props,
-                HttpClientConfiguration.mcpHealthHttpClient(props), RestClient.builder()));
+    /** The health check of a console with the settings; the container makes it and its HTTP clients, and ends them. */
+    private static ApplicationContextRunner healthCheck(LedgerAdminProperties props) {
+        return new ApplicationContextRunner().withUserConfiguration(HttpClientConfiguration.class)
+                .withBean(RestClient.Builder.class, RestClient::builder)
+                .withBean(LedgerAdminProperties.class, () -> props)
+                .withBean(McpHealthClient.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10277")
@@ -134,15 +146,13 @@ class McpHealthTest {
     @DisplayName("ADM-045: every HTTP client of the console, that of the health check and that of the updates, ends with the application")
     void theClientsEndWithTheApplication() throws InterruptedException {
         List<HttpClient> clients = new ArrayList<>();
-        new ApplicationContextRunner().withUserConfiguration(HttpClientConfiguration.class)
-                .withBean(RestClient.Builder.class, RestClient::builder)
-                .withBean(LedgerAdminProperties.class, () -> properties("http://127.0.0.1:1/healthz", Duration.ofSeconds(1)))
+        healthCheck(properties("http://127.0.0.1:1/healthz", Duration.ofSeconds(1)))
                 .run(context -> clients.addAll(context.getBeansOfType(HttpClient.class).values()));
 
         assertThat(clients).hasSize(2);
         for (HttpClient client : clients) {
             // its thread ends on its own after the client was told to stop; the wait ends at once when it has
-            assertThat(client.awaitTermination(Duration.ofSeconds(30))).isTrue();
+            assertThat(TestHttp.ended(client, Duration.ofSeconds(30))).isTrue();
         }
     }
 
@@ -152,8 +162,14 @@ class McpHealthTest {
     void anUnusableAddressIsNotPrinted() {
         LedgerAdminProperties props = properties("http://127.0.0.1:1/healthz?token=secret-pw-0123&bad=%ZZ", Duration.ofSeconds(1));
 
-        assertThatThrownBy(() -> client(props)).hasMessageContaining("ledger.admin.mcp.health-url")
-                .hasMessageNotContaining("secret-pw-0123").hasNoCause();
+        healthCheck(props).run(context -> {
+            assertThat(context).hasFailed();
+            // the failure of the start wraps the refusal of the client: neither may print the address
+            assertThat(context.getStartupFailure()).hasMessageNotContaining("secret-pw-0123")
+                    .cause().hasMessageNotContaining("secret-pw-0123")
+                    .cause().isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("ledger.admin.mcp.health-url").hasMessageNotContaining("secret-pw-0123").hasNoCause();
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0019")
@@ -161,10 +177,10 @@ class McpHealthTest {
     @DisplayName("ADM-046: without a configured URL the indicator says not configured and no request is made")
     void adm046_notConfigured() {
         LedgerAdminProperties props = properties(null, Duration.ofSeconds(1));
-        McpHealthClient client = client(props);
         int before = mcp.seen().size();
 
-        assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
+        healthCheck(props).run(context -> assertThat(context.getBean(McpHealthClient.class).status())
+                .isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE)));
         assertThat(mcp.seen()).hasSize(before);
     }
 

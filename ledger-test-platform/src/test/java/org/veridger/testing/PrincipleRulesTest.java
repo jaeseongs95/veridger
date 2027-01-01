@@ -18,7 +18,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.principlefixture.Clean;
+import org.veridger.principlefixture.CleanSpring;
 import org.veridger.principlefixture.Planted;
+import org.veridger.principlefixture.PlantedSpring;
 import org.veridger.testing.PrincipleRules.Finding;
 
 /**
@@ -133,6 +135,149 @@ class PrincipleRulesTest {
 
         assertThat(keys(PrincipleRules.embeddedProfile(sources))).containsExactlyInAnyOrder("Planted.java",
                 "PlantedMatch.java");
+    }
+
+    private static final JavaClasses CLEAN_SPRING = ArchitectureRules.classesOf(CleanSpring.SampleBean.class,
+            CleanSpring.Accumulator.class, CleanSpring.Injected.class, CleanSpring.Assembly.class, CleanSpring.Early.class,
+            CleanSpring.Program.class, CleanSpring.Transactions.class);
+
+    /** What a test may do, which the code of the product may not. */
+    private static final JavaClasses CLEAN_TESTS = ArchitectureRules.classesOf(CleanSpring.Port.class, CleanSpring.Whole.class,
+            CleanSpring.TestsOneBean.class, CleanSpring.HandsAClientOn.class);
+
+    /**
+     * The rule refuses every planted sample, given with the bean that the samples depend on, and nothing of the clean classes.
+     */
+    private static void assertRefuses(Function<JavaClasses, ArchRule> rule, Class<?>... planted) {
+        for (Class<?> sample : planted) {
+            JavaClasses classes = ArchitectureRules.classesOf(sample, PlantedSpring.SampleBean.class);
+            assertThat(rule.apply(classes).evaluate(classes).hasViolation()).as("refuses %s", sample.getSimpleName()).isTrue();
+        }
+        assertThat(rule.apply(CLEAN_SPRING).evaluate(CLEAN_SPRING).getFailureReport().getDetails()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8738")
+    @Test
+    @DisplayName("a bean made by hand is found, also in a static method; a configuration, a condition, a main class and a factory method of the bean may make one")
+    void beansAreMadeByTheContainer() {
+        assertRefuses(ArchitectureRules::beansAreMadeByTheContainerOnly, PlantedSpring.MakesABean.class,
+                PlantedSpring.StaticAssembly.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8825")
+    @Test
+    @DisplayName("a test that puts beans together by hand is found; the one bean under test with a fake is not")
+    void testsAssembleNoBeans() {
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.AssemblesBeans.class, PlantedSpring.Whole.class,
+                PlantedSpring.SampleBean.class);
+
+        assertThat(ArchitectureRules.testsAssembleNoBeans(planted).evaluate(planted).getFailureReport().getDetails())
+                .hasSize(1).allMatch(violation -> violation.contains("a part of Whole"));
+        for (Class<?> fetching : List.of(PlantedSpring.AssemblesFetchedParts.class, PlantedSpring.AssemblesHelpedParts.class)) {
+            JavaClasses fetched = ArchitectureRules.classesOf(fetching, PlantedSpring.PartsHelper.class,
+                    PlantedSpring.Whole.class, PlantedSpring.SampleBean.class);
+            assertThat(ArchitectureRules.testsAssembleNoBeans(fetched).evaluate(fetched).getFailureReport().getDetails())
+                    .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        }
+        JavaClasses asked = ArchitectureRules.classesOf(PlantedSpring.AssemblesAskedForParts.class,
+                PlantedSpring.PartsScene.class, PlantedSpring.PartsContainer.class, PlantedSpring.Whole.class,
+                PlantedSpring.SampleBean.class);
+        assertThat(ArchitectureRules.testsAssembleNoBeans(asked).evaluate(asked).getFailureReport().getDetails())
+                .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8826")
+    @Test
+    @DisplayName("a test that calls a client, a connection or a commit of its own is found; one that hands a client on is not")
+    void testsUseTheSharedTools() {
+        String samples = "org.veridger.principlefixture..";
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class,
+                PlantedSpring.CommitsAConnection.class);
+
+        assertThat(ArchitectureRules.testsUseNoClientOfTheirOwn(samples).evaluate(planted).getFailureReport().getDetails())
+                .anyMatch(violation -> violation.contains("BoundToHttp"))
+                .anyMatch(violation -> violation.contains("BoundToJdbc"));
+        assertThat(ArchitectureRules.testsUseNoClientOfTheirOwn(samples).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+        assertThat(ArchitectureRules.testsCommitThroughTheSharedTools().evaluate(planted).hasViolation()).isTrue();
+        assertThat(ArchitectureRules.testsCommitThroughTheSharedTools().evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8739")
+    @Test
+    @DisplayName("a bean that makes a collaborator which takes a bean is found; a value that takes none is not")
+    void beansDoNotMakeCollaborators() {
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.MakesACollaborator.class,
+                PlantedSpring.Collaborator.class, PlantedSpring.SampleBean.class);
+
+        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(planted).evaluate(planted).hasViolation()).isTrue();
+        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(CLEAN_SPRING).evaluate(CLEAN_SPRING).hasViolation())
+                .isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8740")
+    @Test
+    @DisplayName("a bean that fetches from the container or asks for it is found; an ObjectProvider is not")
+    void beansDoNotLookUp() {
+        assertRefuses(ArchitectureRules::beansDoNotLookUpBeans, PlantedSpring.Locator.class,
+                PlantedSpring.AsksForTheContainer.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8741")
+    @Test
+    @DisplayName("a call inside a class that skips the transaction of the called method is found; one that keeps it is not")
+    void selfCallsDoNotSkipTransactions() {
+        assertRefuses(_ -> ArchitectureRules.transactionsAreNotBypassedBySelfCalls(), PlantedSpring.SelfCall.class,
+                PlantedSpring.WriteInAReading.class, PlantedSpring.PrivateTransaction.class, PlantedSpring.SelfCallThroughAHelper.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8742")
+    @Test
+    @DisplayName("a commit on a connection and a transaction asked of the manager are found")
+    void noCommitByHand() {
+        assertRefuses(_ -> ArchitectureRules.noHandMadeCommit(), PlantedSpring.CommitsAConnection.class,
+                PlantedSpring.AsksTheManager.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8743")
+    @Test
+    @DisplayName("a service bound to an HTTP client or to JDBC is found; a configuration is not")
+    void servicesAreNotBound() {
+        assertRefuses(_ -> ArchitectureRules.servicesAreNotBoundToHttpOrJdbc("org.veridger.principlefixture.."),
+                PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8744")
+    @Test
+    @DisplayName("a bean that starts a thread or makes an executor is found; a configuration may make one")
+    void beansStartNoThreads() {
+        assertRefuses(ArchitectureRules::beansStartNoThreads, PlantedSpring.OwnExecutor.class, PlantedSpring.OwnPool.class,
+                PlantedSpring.OwnThread.class, PlantedSpring.NewThread.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8745")
+    @Test
+    @DisplayName("a sleep that repeats or is handed on is found; one delay in straight code is not")
+    void handMadeWaits() throws IOException {
+        source("PlantedLoop.java", "class PlantedLoop { void a() throws Exception { while (true) { Thread.sleep(1); } } }");
+        source("PlantedCalled.java", """
+                class PlantedCalled { void a() throws Exception { for (int i = 0; i < 3; i++) { b(); } }
+                  void b() throws Exception { java.util.concurrent.TimeUnit.SECONDS.sleep(1); } }""");
+        source("PlantedReference.java", "class PlantedReference { Sleeper s = Thread::sleep; }");
+        source("PlantedLambda.java", "class PlantedLambda { Sleeper s = d -> Thread.sleep(d); }");
+        source("PlantedImported.java", """
+                import static java.util.concurrent.TimeUnit.SECONDS;
+                class PlantedImported { void a() throws Exception { while (true) { SECONDS.sleep(1); } } }""");
+        source("PlantedWildcard.java", """
+                import static java.util.concurrent.TimeUnit.*;
+                class PlantedWildcard { void a() throws Exception { while (true) { MILLISECONDS.sleep(1); } } }""");
+        source("Clean.java", """
+                class Clean { void delay(java.time.Duration d) throws Exception { if (!d.isZero()) { Thread.sleep(d); } }
+                  void other() { for (;;) { poller.sleep(1); } } }""");
+
+        assertThat(keys(PrincipleRules.handMadeWaits(sources))).containsExactlyInAnyOrder("PlantedLoop.java",
+                "PlantedCalled.java", "PlantedReference.java", "PlantedLambda.java", "PlantedImported.java",
+                "PlantedWildcard.java");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1268")

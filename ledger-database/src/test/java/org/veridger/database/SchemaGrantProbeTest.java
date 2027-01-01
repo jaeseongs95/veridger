@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.PermissionDeniedDataAccessException;
@@ -109,13 +110,21 @@ class SchemaGrantProbeTest {
     }
 
     private static SchemaVerifier verifier(Path directory, History history) {
-        return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME));
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(SchemaVerifier.class, history, new PathMatchingResourcePatternResolver(),
+                    new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME), GrantTemplate.packaged());
+            context.refresh();
+            return context.getBean(SchemaVerifier.class);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6502")
     @Test
-    @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema without the tables reads nothing; a table without a fixed read statement (a name that is not a table of the template) is refused before any statement")
+    @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order "
+            + "of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the "
+            + "history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema "
+            + "without the tables reads nothing; a table without a fixed read statement (a name that is not a table of the template) is "
+            + "refused before any statement")
     void everyGrantedTableIsReadAtStart(@TempDir Path directory) {
         List<String> template = GrantTemplate.packaged().tables();
         assertThat(template).contains("milestone_item", "adr", "adr_link", "verification", "verification_target",
@@ -149,16 +158,24 @@ class SchemaGrantProbeTest {
         assertThat(absent.probed).containsExactly("schema_history");
         assertThat(absent.together).as("no statement without a table").isEmpty();
 
+        SchemaHistoryRepository real;
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
+            context.registerBean(DataSource.class, () -> mock(DataSource.class));
+            context.register(SchemaHistoryRepository.class);
+            context.refresh();
+            real = context.getBean(SchemaHistoryRepository.class);
+        }
         for (String unknown : List.of("Milestone Item", "no_such_table")) {
-            assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))
-                    .probeRead(unknown)).as(unknown)
+            assertThatThrownBy(() -> real.probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7556")
     @Test
-    @DisplayName("when the tables cannot be read together, they are read one by one up to the refused one, which is named; a connection lost while they are read together is SCHEMA_DATABASE_UNREACHABLE and no table is read after it")
+    @DisplayName("when the tables cannot be read together, they are read one by one up to the refused one, which is named; a connection "
+            + "lost while they are read together is SCHEMA_DATABASE_UNREACHABLE and no table is read after it")
     void aRefusedReadOfAllTablesIsFollowedByOneReadPerTable(@TempDir Path directory) {
         List<String> others = GrantTemplate.packaged().tables().stream()
                 .filter(table -> !"schema_history".equals(table)).toList();

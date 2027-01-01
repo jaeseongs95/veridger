@@ -64,7 +64,7 @@ class VerifyRulesTest {
 
     private static RecordDeliverableCommand deliverable(String targetEntity, String targetId, String ref,
             @Nullable String checkRef, @Nullable String checkResult, @Nullable Boolean mark) {
-        return new RecordDeliverableCommand(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
+        return RecordDeliverableCommand.of(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
                 Scenario.REASON, "repo/e2e", "summary", checkRef, checkResult, null, mark);
     }
 
@@ -200,8 +200,8 @@ class VerifyRulesTest {
         State before = state(s, i.id());
         long issues = s.issueCountInProject();
         LedgerException e = Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("new")), Scenario.REASON, null, null),
-                        new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change", Scenario.ref('b'),
+                List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("new")), Scenario.REASON, null, null),
+                        BatchOpInput.RecordDeliverable.of("issue", i.id(), "code_change", Scenario.ref('b'),
                                 Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, null, null))),
                 TransitionCode.VERIFIED_ENTITY);
         assertThat(e.details()).containsEntry("op_index", List.of("2"))
@@ -227,7 +227,7 @@ class VerifyRulesTest {
         s.bean(RecordDeliverableService.class).recordDeliverable(amender,
                 s.withEvidence(amender, s.justRead(deliverable(i.id(), Scenario.ref('a'), "check-1", "passed", null))));
         s.bean(RecordCaseService.class).recordCase(observer,
-                new RecordCaseCommand(Scenario.uuid(), i.id(), "seen", Scenario.REASON, null, null, null));
+                RecordCaseCommand.of(Scenario.uuid(), i.id(), "seen", Scenario.REASON, null, null, null));
 
         long version = s.issue(i.id()).version();
         for (String participant : List.of(owner, recorder, amender, observer)) {
@@ -309,7 +309,7 @@ class VerifyRulesTest {
         var fieldsOfB = s.issueFields("b");
         SaveResult b = s.bean(SaveService.class).save(registrarOfB, s.create("issue", null, fieldsOfB));
         s.bean(RecordCaseService.class).recordCase(observerOfB,
-                new RecordCaseCommand(Scenario.uuid(), b.id(), "seen", Scenario.REASON, null, null, null));
+                RecordCaseCommand.of(Scenario.uuid(), b.id(), "seen", Scenario.REASON, null, null, null));
         s.deliver(recorderOfA, a.id(), Scenario.ref('a'));
         s.deliver(recorderOfB, b.id(), Scenario.ref('b'));
         MergeFixture.merge(s, b.id(), s.issue(b.id()).version(), a.id());
@@ -416,7 +416,7 @@ class VerifyRulesTest {
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
 
         Expect.fails(() -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                new RecordCaseCommand(Scenario.uuid(), target.id(), "reopened case after verify",
+                RecordCaseCommand.of(Scenario.uuid(), target.id(), "reopened case after verify",
                         Scenario.REASON, null, null, null)),
                 TransitionCode.VERIFIED_ENTITY);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?").param(target.id()).query(Long.class).single()).isZero();
@@ -424,7 +424,7 @@ class VerifyRulesTest {
         assertThat(review(s, reviewer, "issue", target.id(), 3, "OPEN").to()).isEqualTo("OPEN");
         assertThat(MergeFixture.merge(s, source.id(), 1, target.id()).to()).isEqualTo("MERGED");
         assertThat(s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                new RecordCaseCommand(Scenario.uuid(), target.id(), "case after reopen",
+                RecordCaseCommand.of(Scenario.uuid(), target.id(), "case after reopen",
                         Scenario.REASON, null, null, null)).caseId())
                 .isPositive();
     }

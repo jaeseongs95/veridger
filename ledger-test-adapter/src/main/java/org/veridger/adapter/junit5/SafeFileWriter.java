@@ -5,21 +5,29 @@ package org.veridger.adapter.junit5;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -39,6 +47,8 @@ import org.jspecify.annotations.Nullable;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SafeFileWriter {
 
+    private static final System.Logger LOG = System.getLogger(SafeFileWriter.class.getName());
+
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
             "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
             "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
@@ -53,55 +63,72 @@ final class SafeFileWriter {
     /** A white space or control character at the start or the end of a path, which one program would cut and another keep. */
     private static final Pattern INVISIBLE_EDGE = Pattern.compile(INVISIBLE + "\\z|\\A" + INVISIBLE);
 
+    /**
+     * A path that is refused for its text alone, whatever the file system holds: nothing is written or cleared through it. A
+     * refusal for what stands at a path or on the way to it (a link, a folder, a permission) is an {@link IOException} of
+     * another class.
+     */
+    static final class UnusablePathException extends IOException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private UnusablePathException(String message) {
+            super(message);
+        }
+    }
+
     /** Validates {@code raw} against UNC, device, reserved-name, and link-traversal hazards. */
     static Path validatePath(@Nullable String raw) throws IOException {
         if (raw == null || raw.isBlank()) {
-            throw new IOException("the path must not be blank");
+            throw new UnusablePathException("the path must not be blank");
         }
         if (raw.indexOf('\0') >= 0) {
-            throw new IOException("the path must not contain NUL character");
+            throw new UnusablePathException("the path must not contain NUL character");
         }
         if (DIRECTION_CONTROL.matcher(raw).find()) {
-            throw new IOException("the path must not contain a text direction control");
+            throw new UnusablePathException("the path must not contain a text direction control");
         }
         if (INVISIBLE_EDGE.matcher(raw).find()) {
-            throw new IOException("the path must not start or end with white space or a control character");
+            throw new UnusablePathException("the path must not start or end with white space or a control character");
         }
         if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
-            throw new IOException("UNC and device paths are not permitted");
+            throw new UnusablePathException("UNC and device paths are not permitted");
         }
         if (isDriveRelativePath(raw)) {
-            throw new IOException("drive-relative paths are not permitted");
+            throw new UnusablePathException("drive-relative paths are not permitted");
         }
         String[] given = raw.split("[\\\\/]+");
         for (int i = 0; i < given.length; i++) {
             String segment = given[i];
             if (isReservedWindowsName(segment)) {
-                throw new IOException("reserved device name in the path: " + segment);
+                throw new UnusablePathException("reserved device name in the path: " + segment);
             }
             boolean drive = i == 0 && segment.length() == 2 && startsWithDrive(segment);
             if (segment.indexOf(':') >= 0 && !drive) {
-                throw new IOException("alternate data streams are not permitted in the path: " + segment);
+                throw new UnusablePathException("alternate data streams are not permitted in the path: " + segment);
             }
         }
         Path path;
         try {
             path = normalized(Path.of(raw));
         } catch (InvalidPathException invalid) {
-            throw new IOException("invalid path", invalid);
+            UnusablePathException refused = new UnusablePathException("invalid path");
+            refused.initCause(invalid);
+            throw refused;
         }
         Path root = path.getRoot();
         if (root != null && root.toString().startsWith("\\\\")) {
-            throw new IOException("UNC root paths are not permitted");
+            throw new UnusablePathException("UNC root paths are not permitted");
         }
         for (Path segment : path) {
             String name = segment.toString();
             if (isReservedWindowsName(name)) {
-                throw new IOException("reserved device name in the path: " + name);
+                throw new UnusablePathException("reserved device name in the path: " + name);
             }
         }
         if (path.getParent() == null) {
-            throw new IOException("the path must have a parent directory");
+            throw new UnusablePathException("the path must have a parent directory");
         }
         return path;
     }
@@ -118,6 +145,21 @@ final class SafeFileWriter {
         Path folder = validatePath(raw);
         rejectExistingLinksAlongAncestors(folder);
         return folder;
+    }
+
+    /**
+     * The file beside the output at {@code rawPath} whose name ends with {@code ending}, with the folders of the output made:
+     * the output is held to the rules of a written file, and so is the file beside it.
+     */
+    static Path besideOutput(String rawPath, String ending) throws IOException {
+        Path target = validatePath(rawPath);
+        Path parent = target.getParent();
+        rejectExistingLinksAlongAncestors(parent);
+        Files.createDirectories(parent);
+        rejectExistingLinksAlongAncestors(parent);
+        Path beside = parent.resolve(target.getFileName() + ending);
+        rejectSymlinkOrDirectoryTarget(beside);
+        return beside;
     }
 
     /** The absolute, normalized form of {@code given}, refused when a {@code ..} in it steps back out of a link or a file. */
@@ -163,10 +205,16 @@ final class SafeFileWriter {
      * (a folder that refuses the removal of its entries), empties it, so that what is left is a file without a header,
      * which the server refuses, never the content of an earlier run.
      *
-     * @throws IOException when the file can be neither deleted nor emptied; the failure to empty it is suppressed
+     * <p>Another process may put another folder where this one stood between the checks and the removal, so the folder
+     * is held open from before the last check. Where it can remove a name within itself ({@link SecureDirectoryStream}),
+     * the removal stays in the folder that was checked. Elsewhere the file is held open too, which keeps the folders above
+     * it from being renamed; a file that cannot be opened there is left as it is, since its removal could reach another.
+     *
+     * @throws IOException when the file cannot be held, or can be neither deleted nor emptied; the failure to empty it is
+     *         suppressed
      */
     static void clearStaleOutput(@Nullable String rawPath) throws IOException {
-        clearStaleOutput(rawPath, Files::deleteIfExists);
+        clearStaleOutput(rawPath, (file, removal) -> removal.run());
     }
 
     static void clearStaleOutput(@Nullable String rawPath, Deleter deleter) throws IOException {
@@ -181,17 +229,59 @@ final class SafeFileWriter {
         if (attrs.isSymbolicLink() || attrs.isOther() || attrs.isDirectory()) {
             return;
         }
-        try {
-            deleter.deleteIfExists(target);
-        } catch (IOException notDeleted) {
+        Path parent = target.getParent();
+        try (DirectoryStream<Path> folder = Files.newDirectoryStream(parent);
+                FileChannel _ = heldFile(folder, target)) {
+            requireOpened(folder, parent);
             try {
-                rejectExistingLinksAlongAncestors(target.getParent());
-                Files.write(target, new byte[0], StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
-                        LinkOption.NOFOLLOW_LINKS);
-            } catch (IOException notEmptied) {
-                notDeleted.addSuppressed(notEmptied);
-                throw notDeleted;
+                deleter.delete(target, () -> remove(folder, target));
+            } catch (IOException notDeleted) {
+                try {
+                    empty(folder, target);
+                } catch (IOException notEmptied) {
+                    notDeleted.addSuppressed(notEmptied);
+                    throw notDeleted;
+                }
             }
+        } catch (NoSuchFileException gone) {
+            LOG.log(System.Logger.Level.DEBUG, "the stale output is gone already: " + gone.getFile());
+        }
+    }
+
+    /** The open file that keeps its folders in place, where the folder cannot remove a name within itself. */
+    private static @Nullable FileChannel heldFile(DirectoryStream<Path> folder, Path target) throws IOException {
+        return folder instanceof SecureDirectoryStream<Path>
+                ? null
+                : FileChannel.open(target, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Requires that {@code folder} is the one that stands at {@code path} now, with no link on the way to it. */
+    private static void requireOpened(DirectoryStream<Path> folder, Path path) throws IOException {
+        rejectExistingLinksAlongAncestors(path);
+        if (folder instanceof SecureDirectoryStream<Path> held) {
+            Object opened = held.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
+            BasicFileAttributes there = readNoFollowOrNull(path);
+            if (there == null || !Objects.equals(opened, there.fileKey())) {
+                throw new IOException("the folder was replaced while it was opened: " + path);
+            }
+        }
+    }
+
+    private static void remove(DirectoryStream<Path> folder, Path target) throws IOException {
+        if (folder instanceof SecureDirectoryStream<Path> held) {
+            held.deleteFile(target.getFileName());
+        } else {
+            Files.delete(target);
+        }
+    }
+
+    private static void empty(DirectoryStream<Path> folder, Path target) throws IOException {
+        Set<OpenOption> options = Set.of(StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+                LinkOption.NOFOLLOW_LINKS);
+        try (SeekableByteChannel _ = folder instanceof SecureDirectoryStream<Path> held
+                ? held.newByteChannel(target.getFileName(), options)
+                : Files.newByteChannel(target, options)) {
+            // opening it has emptied it
         }
     }
 
@@ -254,9 +344,15 @@ final class SafeFileWriter {
         void move(Path temp, Path target) throws IOException;
     }
 
+    /** Runs the removal of a stale output, at the moment all checks have passed. */
     @FunctionalInterface
     interface Deleter {
-        void deleteIfExists(Path file) throws IOException;
+        void delete(Path file, Removal removal) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface Removal {
+        void run() throws IOException;
     }
 
     /** Requires the file at the target of the move to be a regular file, no link, that holds exactly what was written. */

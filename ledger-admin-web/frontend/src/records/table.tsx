@@ -2,7 +2,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
 import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
@@ -18,22 +18,36 @@ function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
-    <Link href={sort.href} preserveScroll draggable={false} className={cx("group/sort inline-flex max-w-full", tall ? "min-h-11 min-w-11" : "min-h-6", "items-center gap-1 hover:text-ink", sort.ariaSort && "text-ink")}>
+    <Link
+      href={sort.href}
+      preserveScroll
+      preserveState
+      draggable={false}
+      className={cx(
+        "group/sort inline-flex max-w-full",
+        tall ? "min-h-11 min-w-11" : "min-h-6",
+        "items-center gap-1 hover:text-ink",
+        sort.ariaSort && "text-ink",
+      )}
+    >
       <span className="min-w-0 truncate">{column.header}</span>
-      <Arrow aria-hidden="true" className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />
+      <Arrow
+        aria-hidden="true"
+        className={cx("size-3.5 shrink-0", !sort.ariaSort && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")}
+      />
     </Link>
   );
 }
 
-/** A name that is cut short and opens nothing tells the rest when the pointer rests on its cell. */
-const plainText = (content: ReactNode) => (typeof content === "string" ? content : undefined);
-
-/** The columns left out for want of room, with the width each took, and the width of the box at which one that came back did not fit. */
+/**
+ * The columns left out for want of room, with the width each took, and the greatest width of the box at which one that came back did
+ * not fit.
+ */
 interface Squeezed {
   left: { key: string; width: number }[];
   tried: Record<string, number>;
-  /** The column that came back last. */
-  back?: string;
+  /** The column that came back last, and the width of the box then. */
+  back?: { key: string; room: number };
 }
 
 /** What the last layout of the table showed. */
@@ -44,6 +58,8 @@ interface Seen {
   current: Record<string, number>;
   /** The table is wider than its box. */
   overflowing: boolean;
+  /** The width of the button of the columns, once it was shown. */
+  button: number;
 }
 
 type TableProps<T> = RecordsProps<T> & { tall?: boolean; top: "top-0" | "top-14" };
@@ -91,7 +107,7 @@ function Table<T>(props: TableProps<T>) {
   const keys = columns.map((column) => column.key);
 
   const table = useRef<HTMLTableElement>(null);
-  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, overflowing: false });
+  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, overflowing: false, button: 0 });
   const [draft, setDraft] = useState<Record<string, number> | null>(null);
   const [settings, setSettings] = useState<HTMLButtonElement | null>(null);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
@@ -111,21 +127,39 @@ function Table<T>(props: TableProps<T>) {
   const allChosen = pageKeys.length > 0 && pageKeys.every((key) => selection!.selected.has(key));
   // a small table keeps its columns as they come, unless one had to leave: then the button brings it back
   const settingsShown = !plain || left.length > 0;
-  const actionsWidth = tall ? 60 : 48;
+  // the column at the end, of the actions or of the button of the columns; the button says in words how many columns are left
+  // out, which takes more room
+  const endWidth = left.length > 0 ? 112 : tall ? 60 : 48;
   // what the columns of data, the boxes and the actions take; the empty column before the actions takes the room left over
   const taken =
     (selection ? selectionWidth : 0) +
-    (actions ? actionsWidth : 0) +
+    (actions ? endWidth : 0) +
     columns.reduce((sum, column) => sum + (width(column) ?? MIN_WIDTH), 0);
-  // without actions the button of the columns stands in the last head of the data, where it takes no room of its own. A list
-  // that chosen widths make scroll sideways keeps it at the right edge in a column of its own: a head of data that stuck
-  // there would hide the others. Only chosen widths do so: they hold whatever stands beside them, so the column cannot change
-  // whether the list scrolls. Where the browser chooses the widths, moving the button changes them, and it stays in its head.
-  const pinned = !actions && settingsShown && fixed && seen.overflowing;
+  // without actions the button of the columns stands in the last head of the data, where it takes no room of its own. It has
+  // a column of its own at the right edge where chosen widths make the list scroll sideways, as a head of data that stuck
+  // there would hide the others, and where the last column was made so narrow that the button would leave no room to press
+  // its head. Both follow from chosen widths only: they hold whatever stands beside them, so the column cannot change the
+  // answer.
+  const last = columns.at(-1);
+  // the least that the last head takes with the button in it: its insets, of which the left one is wider in the first cell of a
+  // row, then what is pressed to sort it, or one letter of a head that does not sort, then the gap and the button, which
+  // keeps away from the edge of the width. The place of the button does not change its width, which is therefore measured.
+  const headBesideButton = () =>
+    (!selection && columns.length === 1 ? 16 : 12) +
+    16 +
+    (last!.sort ? (tall ? 44 : 24) : 12) +
+    4 +
+    (seen.button || (tall ? 44 : 24)) +
+    (last!.align === "end" ? 0 : tall ? 24 : 16);
+  const narrow = !actions && settingsShown && fixed && width(last!)! < headBesideButton();
+  const pinned = !actions && settingsShown && fixed && (narrow || seen.overflowing);
+  // Where the browser chooses the widths, a list that still does not fit, such as one in large text, has the button above the
+  // right edge of its box, and its room stays in the head: a column for it would change the widths and with them the answer.
+  const floating = !actions && settingsShown && !fixed && seen.overflowing;
   const endShown = !!actions || pinned;
-  // the button says in words how many columns are left out, which takes more room
-  const buttonWidth = left.length > 0 ? 112 : actionsWidth;
-  const total = taken + (pinned ? buttonWidth : 0);
+  const total = taken + (pinned ? endWidth : 0);
+  // what has to fit the box: a column that the button has only because the list scrolls does not make it scroll
+  const needed = narrow ? total : taken;
 
   useLayoutEffect(() => {
     const current: Record<string, number> = {};
@@ -136,28 +170,48 @@ function Table<T>(props: TableProps<T>) {
     const room = box.current!.clientWidth;
     // chosen widths are sums that nothing on the screen changes, so whether they fit is told by them; a box that is not shown
     // has no room to fill
-    const next: Seen = { natural: fixed ? seen.natural : current, current, overflowing: fixed ? room > 0 && taken > room : table.current!.offsetWidth > room };
+    const next: Seen = {
+      natural: fixed ? seen.natural : current,
+      current,
+      overflowing: fixed ? room > 0 && needed > room : table.current!.offsetWidth > room,
+      // a button that just moved to another head, or that a popup hides, has no width to tell
+      button: settings?.offsetWidth || seen.button,
+    };
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead, so there only a column without a chosen width leaves
     const chosenWidths = keys.some((key) => widths[key] !== undefined);
     // the columns that the list marks as the first to give way go first, then the others, and the essential ones last: a list never
     // grows wider than its box, but it keeps what tells what a row is about for as long as there is room for it
-    const candidates = columns.filter((column) => !column.main && !NUMBER.includes(column.key) && !column.sort?.ariaSort && !chosen.kept.includes(column.key) && !(chosenWidths && widths[column.key] !== undefined));
+    const candidates = columns.filter(
+      (column) =>
+        !column.main &&
+        !NUMBER.includes(column.key) &&
+        !column.sort?.ariaSort &&
+        !chosen.kept.includes(column.key) &&
+        !(chosenWidths && widths[column.key] !== undefined),
+    );
     const others = candidates.filter((column) => !column.essential);
     const dropped = next.overflowing ? (others.toSorted((a, b) => givesWay(a) - givesWay(b)).at(-1) ?? candidates.at(-1)) : undefined;
     if (dropped) {
-      const back = squeezed.back === dropped.key;
-      setSqueezed({ left: [...out, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }], tried: back ? { ...squeezed.tried, [dropped.key]: room } : squeezed.tried });
+      // a column can take the very room that it came back for: a longer page has a scroll bar, which goes again with the column.
+      // What did not fit is therefore the width that it was tried at, not the narrower one that it left behind
+      const back = squeezed.back?.key === dropped.key ? squeezed.back : undefined;
+      setSqueezed({
+        left: [...out, { key: dropped.key, width: current[dropped.key] ?? MIN_WIDTH }],
+        tried: back ? { ...squeezed.tried, [dropped.key]: Math.max(back.room, room) } : squeezed.tried,
+        // another column may leave first for the one that came back, which is still the one that was tried
+        ...(!back && squeezed.back && { back: squeezed.back }),
+      });
       return;
     }
-    // the room to spare is what the name column has above its least width, or what the widths leave: the last column left out
-    // comes back when it fits there
-    const last = out.at(-1);
+    // the room to spare is what the name column has above its least width, or what the widths leave: of the columns left out, the
+    // one left out last that fits there comes back, so that no room stays empty behind a wider one
     const name = table.current!.querySelector<HTMLElement>("tbody td[data-main]");
-    if (last && !next.overflowing && name && room > (squeezed.tried[last.key] ?? 0)) {
-      const spare = fixed ? room - taken : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
-      if (spare >= last.width) {
-        setSqueezed({ left: out.slice(0, -1), tried: squeezed.tried, back: last.key });
+    if (out.length > 0 && !next.overflowing && name) {
+      const spare = fixed ? room - needed : name.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(name).minWidth || "0");
+      const fits = out.findLast((column) => spare >= column.width && room > (squeezed.tried[column.key] ?? 0));
+      if (fits) {
+        setSqueezed({ left: out.filter((column) => column !== fits), tried: squeezed.tried, back: { key: fits.key, room } });
         return;
       }
     }
@@ -174,7 +228,10 @@ function Table<T>(props: TableProps<T>) {
   /**
    * The widths on the screen: all of them hold once one is chosen, so that an edge stays under the pointer
    * that drags it. A width is rounded up so that no text is cut, and the title gives the room for that. */
-  const others = () => Object.fromEntries(columns.map((column) => [column.key, column.main && widths[column.key] === undefined ? now(column) - columns.length : now(column)]));
+  const others = () =>
+    Object.fromEntries(
+      columns.map((column) => [column.key, column.main && widths[column.key] === undefined ? now(column) - columns.length : now(column)]),
+    );
   const resize = (key: string, size: number) => chosen.resize(key, size, others());
   const preview = (key: string) => (size: number | null) => setDraft(size === null ? null : { ...others(), ...chosen.widths, [key]: size });
 
@@ -189,11 +246,29 @@ function Table<T>(props: TableProps<T>) {
   const roomRow = !actions && (fixed || pinned) && "after:table-cell after:border-b";
   // the button of the columns and the menus of the rows stay at the right edge of a list that scrolls sideways
   const atEnd = seen.overflowing && "right-0 z-20";
-  const cell = cx("px-3 first:pl-4", !pinned && "last:pr-4", tall ? "h-12" : "h-10", "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2", fixed && "[&_.truncate]:max-w-full");
+  const cell = cx(
+    "px-3 first:pl-4",
+    !pinned && "last:pr-4",
+    tall ? "h-12" : "h-10",
+    "overflow-hidden text-ellipsis [&_:focus-visible]:-outline-offset-2",
+    // the word that floats above a copied value stands outside of its cell for a moment
+    "has-[output:not(:empty)]:overflow-visible",
+    // a chosen width holds: what cuts itself or keeps a width of its own follows the cell instead, and nothing is cut unsaid
+    fixed && "[&_.truncate]:max-w-full [&_.w-max]:w-auto [&_.w-max]:max-w-full");
   return (
     <Popover.Root>
       <div ref={box} className={cx("@container relative rounded-lg border bg-surface", seen.overflowing && "overflow-x-auto")}>
-        <table ref={table} width={fixed ? total : undefined} className={cx("border-separate border-spacing-0", fixed ? "min-w-full table-fixed" : "w-full")}>
+        {floating && (
+          // a line of its own, which stays in the box while the columns are scrolled: it covers no head and no cell
+          <div className="sticky left-0 flex justify-end border-b px-1">
+            <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />
+          </div>
+        )}
+        <table
+          ref={table}
+          width={fixed ? total : undefined}
+          className={cx("border-separate border-spacing-0", fixed ? "min-w-full table-fixed" : "w-full")}
+        >
           <caption className="sr-only">{label}</caption>
           {fixed && (
             <colgroup>
@@ -202,7 +277,7 @@ function Table<T>(props: TableProps<T>) {
                 <col key={column.key} width={width(column)} />
               ))}
               <col />
-              {actions && <col width={actionsWidth} />}
+              {actions && <col width={endWidth} />}
             </colgroup>
           )}
           <thead>
@@ -230,7 +305,7 @@ function Table<T>(props: TableProps<T>) {
               {columns.map((column) => {
                 // what a head says lies over the edge that changes its width, which keeps the room beside it
                 const header = (
-                  <span className="relative z-1">
+                  <span data-head="" className="relative z-1">
                     <Header column={column} tall={tall} />
                   </span>
                 );
@@ -256,9 +331,17 @@ function Table<T>(props: TableProps<T>) {
                     )}
                   >
                     {!actions && !pinned && settingsShown && column.key === places.at(-1) ? (
-                      <span className="flex items-center gap-1">
-                        <span className="min-w-0 flex-1 truncate">{header}</span>
-                        <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} className={tall ? "mr-6" : "mr-4"} />
+                      // a column that ends at its right edge has the button before its head, which stays over the values
+                      <span className={cx("flex items-center gap-1", column.align === "end" && "flex-row-reverse")}>
+                        {/* beside the button a head keeps its words whole; a chosen width cuts them as it cuts every head */}
+                        <span className={cx("flex-1", fixed && "min-w-0 truncate")}>{header}</span>
+                        <ColumnSettingsButton
+                          ref={setSettings}
+                          left={left.length}
+                          tall={tall}
+                          room={floating}
+                          className={column.align === "end" ? undefined : tall ? "mr-6" : "mr-4"}
+                        />
                       </span>
                     ) : (
                       header
@@ -279,7 +362,15 @@ function Table<T>(props: TableProps<T>) {
                   colSpan={actions && fixed ? 2 : undefined}
                   aria-label={t(actions ? "ui.actions" : "ui.columns.settings")}
                   // a popup hides the button of the columns: its column must not hide a head there either
-                  className={cx("h-9 rounded-tr-lg border-b bg-surface pr-2 text-right", tall ? "w-15" : "w-12", !actions && "in-[[role=dialog]]:invisible", stick, atEnd)}
+                  className={cx(
+                    "h-9 rounded-tr-lg border-b bg-surface pr-2 text-right",
+                    // Only where the browser chooses the widths: over two columns its width would be shared out between them, and the
+                    // column of a button that has its own takes what the sum of the table leaves it
+                    actions && !fixed && (tall ? "w-15" : "w-12"),
+                    !actions && "in-[[role=dialog]]:invisible",
+                    stick,
+                    atEnd,
+                  )}
                 >
                   {actions && <span className="sr-only">{t("ui.actions")}</span>}
                   {settingsShown && <ColumnSettingsButton ref={setSettings} left={left.length} tall={tall} />}
@@ -297,7 +388,13 @@ function Table<T>(props: TableProps<T>) {
                     <td className={cx("border-b", cell)}>
                       {(selection.can?.(row) ?? true) && (
                         <label className={cx("-my-1 flex items-center", tall ? "size-11" : "size-6")}>
-                          <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-4 accent-accent" />
+                          <input
+                            type="checkbox"
+                            aria-label={selection.name(row)}
+                            checked={selection.selected.has(key)}
+                            onChange={() => selection.toggle(key)}
+                            className="size-4 accent-accent"
+                          />
                         </label>
                       )}
                     </td>
@@ -306,34 +403,55 @@ function Table<T>(props: TableProps<T>) {
                     <td
                       key={column.key}
                       data-main={column.main ? "" : undefined}
-                      title={column.main && !address && !onOpen ? plainText(column.cell(row)) : undefined}
                       className={cx(
                         "border-b",
                         cell,
                         column.align === "end" && "text-right tabular-nums",
                         column.main
-                          // a name is cut only where the whole of it is reached: on the record it opens, or in the title of its cell
-                          ? cx("font-medium", !fixed && "w-full max-w-0 min-w-44 @max-[40rem]:min-w-36", !tall && (address || onOpen || plainText(column.cell(row))) && "truncate")
-                          : cx("whitespace-nowrap", !fixed && "max-w-96", column.wrap && (fixed ? "whitespace-normal" : "@max-3xl:min-w-32 @max-3xl:whitespace-normal")),
+                          ? // a name is cut only where the whole of it is reached: on the record it opens
+                            cx(
+                              "font-medium",
+                              !fixed && "w-full max-w-0 min-w-42 @max-[40rem]:min-w-36",
+                              !tall && (address || onOpen) ? "truncate" : "break-words",
+                            )
+                          : cx(
+                              // a value such as a date takes more lines in a column that was made narrower than it
+                              fixed ? "whitespace-normal" : "max-w-96 whitespace-nowrap has-data-whole:max-w-none",
+                              column.wrap && !fixed && "@max-3xl:min-w-32 @max-3xl:whitespace-normal",
+                            ),
                       )}
                     >
                       {column.main && address ? (
-                        <Link href={address} className={cx("flex min-h-10 items-center underline-offset-3 hover:underline", tall && "min-h-12 py-1.5")}>
+                        <Link
+                          href={address}
+                          className={cx("flex min-h-10 items-center underline-offset-3 hover:underline", tall && "min-h-12 py-1.5")}
+                        >
                           <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
                         </Link>
                       ) : column.main && onOpen ? (
-                        <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-h-10 max-w-full items-center text-left underline-offset-3 hover:underline", tall && "min-h-12 min-w-11 py-1.5")}>
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => onOpen(row)}
+                          className={cx(
+                            "flex min-h-10 max-w-full items-center text-left underline-offset-3 hover:underline",
+                            tall && "min-h-12 min-w-11 py-1.5",
+                          )}
+                        >
                           <span className={tall ? "line-clamp-2" : "truncate"}>{column.cell(row)}</span>
                         </button>
                       ) : column.main && tall ? (
-                        <div className="line-clamp-2 py-1">{column.cell(row)}</div>
+                        <div className="py-1">{column.cell(row)}</div>
                       ) : (
                         column.cell(row)
                       )}
                     </td>
                   ))}
                   {actions && (
-                    <td colSpan={fixed ? 2 : undefined} className={cx("border-b pr-2 text-right", seen.overflowing && "sticky right-0 bg-surface group-hover:bg-hover")}>
+                    <td
+                      colSpan={fixed ? 2 : undefined}
+                      className={cx("border-b pr-2 text-right", seen.overflowing && "sticky right-0 bg-surface group-hover:bg-hover")}
+                    >
                       <Menu actions={actions(row)} />
                     </td>
                   )}
@@ -346,7 +464,12 @@ function Table<T>(props: TableProps<T>) {
       {more}
       <ColumnSettings
         anchor={settings}
-        columns={columns.map((column) => ({ key: column.key, name: column.header, width: now(column), kept: chosen.kept.includes(column.key) }))}
+        columns={columns.map((column) => ({
+          key: column.key,
+          name: column.header,
+          width: now(column),
+          kept: chosen.kept.includes(column.key),
+        }))}
         left={left.map((column) => ({ key: column.key, name: column.header }))}
         keep={chosen.keep}
         changed={chosen.changed}

@@ -17,8 +17,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.AdminSessionPruner;
@@ -51,9 +54,11 @@ import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.StoredRows;
 
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
 class AdminSessionServiceTest {
 
     private static final SignInBinding PASSKEY = SignInBinding.ofPasskey();
@@ -62,6 +67,12 @@ class AdminSessionServiceTest {
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String CHROME_WIN = "Chrome / Windows";
     private static final String CURL_OTHER = "Curl / Other";
+
+    // the tests count live families, and other classes of this context leave theirs in the same database
+    @BeforeEach
+    void endTheSessionsOtherTestsLeft(LedgerAppContext ctx) {
+        resetPolicyAndSessions(ctx);
+    }
 
     @AfterEach
     void resetPolicyAndSessions(LedgerAppContext ctx) {
@@ -106,6 +117,10 @@ class AdminSessionServiceTest {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         TestClock clock = ctx.bean(TestClock.class);
 
+        // the audit log keeps the compromises other tests of this database caused
+        long earlierCompromiseAudits = ctx.jdbc()
+                .sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'SESSION_COMPROMISE' AND detail LIKE '%REUSE_DETECTED%'")
+                .query(Long.class).single();
         IssuedSession issued = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);
         assertThat(issued.maxAgeSeconds()).isEqualTo(86_400L);
         assertThat(issued.rawToken()).hasSize(43);
@@ -136,7 +151,7 @@ class AdminSessionServiceTest {
         long compromiseAudits = ctx.jdbc()
                 .sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'SESSION_COMPROMISE' AND detail LIKE '%REUSE_DETECTED%'")
                 .query(Long.class).single();
-        assertThat(compromiseAudits).isEqualTo(1L);
+        assertThat(compromiseAudits).isEqualTo(earlierCompromiseAudits + 1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7975")
@@ -538,6 +553,11 @@ class AdminSessionServiceTest {
         AdminSessionService service = ctx.bean(AdminSessionService.class);
         AdminSessionPruner pruner = ctx.bean(AdminSessionPruner.class);
         TestClock clock = ctx.bean(TestClock.class);
+        // a run counts every family of the shared database: remove the records other tests left
+        ctx.jdbc().sql("DELETE FROM admin_session_token WHERE family_id IN (SELECT family_id FROM admin_session_family)")
+                .update();
+        ctx.jdbc().sql("DELETE FROM admin_session_family WHERE family_id NOT IN (SELECT family_id FROM admin_session_token)")
+                .update();
 
         // Old expired session (1d TTL -> expires at t+1d) and old compromised session (revoked at t0)
         IssuedSession staleExpired = service.createSession(OWNER, "owner", PASSKEY, CHROME_WIN);

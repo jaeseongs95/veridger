@@ -40,7 +40,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 
 /**
- * Verifies that pre-18.0.0 released digests for the 11 comment-edited migrations are accepted as {@link Verdict#INTACT},
+ * Verifies that earlier released digests of the edited migrations are accepted as {@link Verdict#INTACT},
  * while tampered digests and mismatched version/file pairs are rejected with {@link InfrastructureCode#SCHEMA_DIGEST_MISMATCH}.
  */
 @VeridgerKind("UNIT")
@@ -84,7 +84,11 @@ class PriorMigrationDigestsTest {
             new ReleasedDigest(43, "V43__code_attr_project_attr.sql",
                     Sha256.of("e63b0dd230df271cb0176503b42961b2b2fc4f64adeaa263ea7c3ad729535b76")),
             new ReleasedDigest(44, "V44__test_catalog.sql",
-                    Sha256.of("2dbd2e3050791d38f6307519618eff56493fb852d679a745511da6416c270cde")));
+                    Sha256.of("2dbd2e3050791d38f6307519618eff56493fb852d679a745511da6416c270cde")),
+            new ReleasedDigest(80, "V80__test_links.sql",
+                    Sha256.of("3b09dd0e179bee35d9af897bca35d262c97c6e7cebda2cf552c1d1be8aa2f2ae")),
+            new ReleasedDigest(81, "V81__skips_move_no_state.sql",
+                    Sha256.of("bc54524960889a49dec6c60c0cb2977a2cafba45d9bca5216cd33b658d14f814")));
 
     static Stream<ReleasedDigest> releasedDigests() {
         return RELEASED.stream();
@@ -109,7 +113,8 @@ class PriorMigrationDigestsTest {
 
     private static SchemaVerifier verifier(List<Row> rows) {
         return new SchemaVerifier(new StubHistoryRepository(rows), PACKAGED_FILES,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SchemaProperties.DEFAULT_NAME));
+                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SchemaProperties.DEFAULT_NAME),
+                GrantTemplate.packaged());
     }
 
     private static List<Row> packagedRowsWithOverride(int targetVersion, Sha256 overrideDigest) {
@@ -122,10 +127,10 @@ class PriorMigrationDigestsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7586")
     @ParameterizedTest
     @MethodSource("releasedDigests")
-    @DisplayName("accepts the pre-18.0.0 released digest and current digest as INTACT and applied")
+    @DisplayName("accepts the earlier released digest and current digest as INTACT and applied")
     void acceptspriorAndCurrentDigests(ReleasedDigest entry) {
         MigrationFile file = packaged(entry);
-        assertThat(file.digest()).as("comment edit changed digest for %s", entry).isNotEqualTo(entry.priorDigest());
+        assertThat(file.digest()).as("the edit changed the digest of %s", entry).isNotEqualTo(entry.priorDigest());
 
         assertThat(PriorMigrationDigests.isAccepted(file, entry.priorDigest())).isTrue();
         assertThat(PriorMigrationDigests.isAccepted(file, file.digest())).isTrue();
@@ -223,8 +228,8 @@ class PriorMigrationDigestsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7589")
     @Test
-    @DisplayName("SchemaVerifier accepts a full history using all 11 pre-18.0.0 released digests")
-    void verifierAcceptsAllElevenpriorDigests() {
+    @DisplayName("SchemaVerifier accepts a full history using every earlier released digest")
+    void verifierAcceptsEveryPriorDigest() {
         Map<Integer, Sha256> priorByVersion = RELEASED.stream()
                 .collect(Collectors.toUnmodifiableMap(ReleasedDigest::version, ReleasedDigest::priorDigest));
         List<Row> rows = PACKAGED.stream()

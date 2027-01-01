@@ -118,6 +118,8 @@ class CiTokenRepositoryTest {
         insert(first);
         insert(second);
 
-        assertThat(tokens.listAll()).extracting(CiToken::id).startsWith(first.id(), second.id());
+        // the list holds the tokens of every project, also of other tests: the order of these two is what counts
+        assertThat(tokens.listAll()).extracting(CiToken::id).filteredOn(List.of(first.id(), second.id())::contains)
+                .containsExactly(first.id(), second.id());
     }
 }

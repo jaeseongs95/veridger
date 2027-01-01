@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
@@ -19,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -26,17 +26,26 @@ import org.springframework.core.env.PropertyResolver;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.FileKind;
+import org.veridger.files.InstalledServices;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ServiceFileText;
+import org.veridger.files.ServiceRole;
+import org.veridger.files.WindowsServiceAccount;
 import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.TemporaryFile;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
+import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.JvmPreset;
+import org.veridger.servertool.deploy.ServiceAccess;
+import org.veridger.servertool.deploy.ServiceStartHold;
+import org.veridger.servertool.deploy.SideBySide;
+import org.veridger.servertool.deploy.WindowsTools;
 
 /**
  * Default {@link InstallPlatform} implementation backed solely by {@link HostCommands} and capability-aware
@@ -66,7 +75,6 @@ final class SystemInstallPlatform implements InstallPlatform {
     /** What {@code veridger-updater.cmd} refuses in a path: characters that {@code cmd.exe} reads, and a last backslash. */
     private static final Pattern REFUSED_BY_UPDATER_SCRIPT = Pattern.compile("\\\\$|[&|<>^%!*?;`'\"]");
     private static final String PRIVATE_DIR_MODE = "rwx------";
-    private static final String SYSTEM_ROOT = "SystemRoot";
     private static final List<Path> LINUX_SYSTEM_DIRS = List.of(
             Path.of("/bin"), Path.of("/usr/bin"), Path.of("/sbin"), Path.of("/usr/sbin"));
     private static final byte[] UTF16LE_BOM = { (byte) 0xFF, (byte) 0xFE };
@@ -95,35 +103,30 @@ final class SystemInstallPlatform implements InstallPlatform {
     private final HostCommands commands;
     private final @Nullable Path windowsSystemDirectory;
     private final List<Path> linuxSystemDirs;
+    private final ServiceAccess serviceAccess;
+    private final ServiceStartHold startHold = new ServiceStartHold();
 
     /** @param windowsSystemDirectory the folder of the Windows system tools; null when it is not known or not needed */
     SystemInstallPlatform(Kind kind, HostCommands commands, @Nullable Path windowsSystemDirectory,
-            List<Path> linuxSystemDirs) {
+            List<Path> linuxSystemDirs, ServiceAccess serviceAccess) {
         this.kind = Objects.requireNonNull(kind, "kind");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.windowsSystemDirectory = windowsSystemDirectory;
         this.linuxSystemDirs = List.copyOf(Objects.requireNonNull(linuxSystemDirs, "linuxSystemDirs"));
+        this.serviceAccess = Objects.requireNonNull(serviceAccess, "serviceAccess");
     }
 
     /** The platform of this host: on Windows the system tools are those below the {@code SystemRoot} of {@code environment}. */
-    static SystemInstallPlatform ofHost(Kind kind, HostCommands commands, PropertyResolver environment) {
+    static SystemInstallPlatform ofHost(Kind kind, HostCommands commands, PropertyResolver environment,
+            ServiceAccess serviceAccess) {
         Path systemDirectory = kind == Kind.WINDOWS ? windowsSystemDirectory(environment) : null;
-        return new SystemInstallPlatform(kind, commands, systemDirectory, LINUX_SYSTEM_DIRS);
+        return new SystemInstallPlatform(kind, commands, systemDirectory, LINUX_SYSTEM_DIRS, serviceAccess);
     }
 
     private static Path windowsSystemDirectory(PropertyResolver environment) {
-        String systemRoot = environment.getProperty(SYSTEM_ROOT);
-        try {
-            Path windows = PathGuards.userPath(systemRoot);
-            if (windows.isAbsolute()) {
-                return windows.resolve("System32");
-            }
-        } catch (InvalidPathException refused) {
-            throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, refused,
-                    "the environment variable " + SYSTEM_ROOT + " names no Windows folder");
-        }
-        throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED,
-                "the environment variable " + SYSTEM_ROOT + " is not an absolute path: " + systemRoot);
+        return WindowsTools.systemDirectory(environment).orElseThrow(() -> new FailureException(
+                ServerErrorCode.HOST_UPDATE_FAILED, "the environment variable SystemRoot names no absolute Windows folder: "
+                        + environment.getProperty("SystemRoot")));
     }
 
     /** Whether this platform creates a dedicated OS service user and runs secret/DB steps under it. */
@@ -191,6 +194,42 @@ final class SystemInstallPlatform implements InstallPlatform {
     }
 
     @Override
+    public void holdServices(InstallPlan plan) throws IOException, InterruptedException {
+        if (kind == Kind.LINUX) {
+            return;
+        }
+        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
+            startHold.hold(serviceControl(plan), service, plan.lib());
+        }
+    }
+
+    @Override
+    public Set<String> keptOffServices(InstallPlan plan) {
+        return Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .filter(startHold::keptOff)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    @Override
+    public void releaseServices(InstallPlan plan) throws IOException {
+        startHold.release(serviceControl(plan));
+    }
+
+    @Override
+    public void endHold(InstallPlan plan) throws IOException {
+        startHold.end(plan.lib());
+    }
+
+    private ServiceStartHold.ServiceControl serviceControl(InstallPlan plan) {
+        return arguments -> {
+            List<String> command = new ArrayList<>();
+            command.add(requireWindowsTool("sc.exe").toString());
+            command.addAll(arguments);
+            return runTool(plan, command);
+        };
+    }
+
+    @Override
     public void stopServices(InstallPlan plan) throws IOException, InterruptedException {
         if (kind == Kind.LINUX) {
             Path systemctl = requireTool("systemctl");
@@ -202,24 +241,35 @@ final class SystemInstallPlatform implements InstallPlatform {
             }
             return;
         }
-        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            WindowsServiceState state = windowsServiceState(plan, service);
-            if (state == WindowsServiceState.ABSENT || state == WindowsServiceState.STOPPED) {
-                continue;
-            }
-            Path wrapper = plan.lib().resolve(service + ".exe");
-            if (!InstallFiles.isPlainRegularFile(wrapper)) {
-                throw new IOException("the service " + service + " runs, but its wrapper is missing: " + wrapper);
-            }
-            requireSuccess(runTool(plan, List.of(wrapper.toString(), "stop", "/stopwait")), service + ".exe stop");
+        SideBySide.run(Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .<SideBySide.Step>map(service -> () -> stopWindowsService(plan, service))
+                .toList());
+    }
+
+    private void stopWindowsService(InstallPlan plan, String service) throws IOException, InterruptedException {
+        WindowsServiceState state = windowsServiceState(plan, service);
+        if (state == WindowsServiceState.ABSENT || state == WindowsServiceState.STOPPED) {
+            return;
         }
+        Path wrapper = plan.lib().resolve(service + ".exe");
+        if (!InstallFiles.isPlainRegularFile(wrapper)) {
+            throw new IOException("the service " + service + " runs, but its wrapper is missing: " + wrapper);
+        }
+        requireSuccess(runTool(plan, List.of(wrapper.toString(), "stop", "/stopwait")), service + ".exe stop");
     }
 
     @Override
-    public void ensureServiceUser(InstallPlan plan) throws IOException, InterruptedException {
-        if (kind != Kind.LINUX) {
-            return;
+    public AttachmentKeyRelocation.Reversal ensureServiceUser(InstallPlan plan) throws IOException, InterruptedException {
+        if (kind == Kind.LINUX) {
+            ensureLinuxUser(plan);
+            // a user that was added stays: it owns nothing that a failed run leaves behind
+            return () -> {
+            };
         }
+        return ensureWindowsAccounts(plan);
+    }
+
+    private void ensureLinuxUser(InstallPlan plan) throws IOException, InterruptedException {
         Path useradd = requireTool("useradd");
         CommandResult added = runTool(plan, List.of(
                 useradd.toString(), "--system", "--user-group", "--no-create-home",
@@ -234,6 +284,111 @@ final class SystemInstallPlatform implements InstallPlatform {
             throw new IOException("service user " + plan.serviceAccount() + " cannot execute " + plan.java()
                     + ": use a Java 25 runtime readable and executable by every account"
                     + StepOutput.shown(javaCheck.stdout(), javaCheck.stderr()));
+        }
+    }
+
+    private AttachmentKeyRelocation.Reversal ensureWindowsAccounts(InstallPlan plan)
+            throws IOException, InterruptedException {
+        InstalledServices target = plan.layout().services();
+        InstalledServices former = installedServices(plan);
+        boolean virtual = target.account() == WindowsServiceAccount.VIRTUAL_SERVICE;
+        // a first installation has no files that another account could not read
+        boolean changing = DeployLayout.installedWindowsAccount(plan.etc()).isPresent() && target.account() != former.account();
+        List<ServiceRole> existing = new ArrayList<>();
+        List<ServiceRole> created = new ArrayList<>();
+        AttachmentKeyRelocation.Reversal access = () -> {
+        };
+        try {
+            // a virtual account is known only while its service is registered, and the files are given to it before the start
+            if (virtual) {
+                Path sc = requireWindowsTool("sc.exe");
+                for (ServiceRole role : ServiceRole.values()) {
+                    String service = role.serviceName(plan.instanceName());
+                    if (windowsServiceState(plan, service) == WindowsServiceState.ABSENT) {
+                        // before the tool runs: an interrupt can arrive after the service is there
+                        created.add(role);
+                        requireSuccess(runTool(plan, List.of(sc.toString(), "create", service, "binPath=",
+                                "\"" + plan.lib().resolve(service + ".exe") + "\"", "start=", "demand", "obj=",
+                                target.logonName(role))), "sc.exe create " + service);
+                    } else {
+                        existing.add(role);
+                    }
+                }
+            }
+            if (changing) {
+                access = serviceAccess.apply(plan.layout(),
+                        path -> InstallFiles.hostPath(kind, plan.root(), path), former);
+            }
+        } catch (IOException | InterruptedException | RuntimeException failure) {
+            try {
+                removeRegistrations(plan, created);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                failure.addSuppressed(interrupted);
+            }
+            throw failure;
+        }
+        AttachmentKeyRelocation.Reversal granted = access;
+        return () -> {
+            List<Exception> failures = new ArrayList<>();
+            try {
+                granted.run();
+            } catch (IOException notRestored) {
+                failures.add(notRestored);
+            }
+            try {
+                if (changing) {
+                    configureAccounts(plan, existing, former);
+                }
+                removeRegistrations(plan, created);
+            } catch (IOException notRestored) {
+                failures.add(notRestored);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                failures.add(interrupted);
+            }
+            if (!failures.isEmpty()) {
+                // only the message is shown to the operator
+                IOException all = new IOException("the accounts of the services could not be put back completely: "
+                        + failures.stream()
+                        .map(failure -> Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName()))
+                        .collect(Collectors.joining("; ")));
+                failures.forEach(all::addSuppressed);
+                throw all;
+            }
+        };
+    }
+
+    /** The accounts that the settings in place name: the one default account where they name none. */
+    private InstalledServices installedServices(InstallPlan plan) throws IOException {
+        String account = DeployLayout.installedWindowsAccount(plan.etc()).orElse(DeployLayout.WINDOWS_SERVICE_ACCOUNT);
+        return plan.layout().withServiceAccount(account).services();
+    }
+
+    private void configureAccounts(InstallPlan plan, List<ServiceRole> roles, InstalledServices services)
+            throws IOException, InterruptedException {
+        Path sc = requireWindowsTool("sc.exe");
+        for (ServiceRole role : roles) {
+            configureAccount(plan, sc, role, services);
+        }
+    }
+
+    private void configureAccount(InstallPlan plan, Path sc, ServiceRole role, InstalledServices services)
+            throws IOException, InterruptedException {
+        String service = role.serviceName(plan.instanceName());
+        requireSuccess(runTool(plan, List.of(sc.toString(), "config", service, "obj=", services.logonName(role))),
+                "sc.exe config " + service);
+    }
+
+    private void removeRegistrations(InstallPlan plan, List<ServiceRole> roles) throws IOException, InterruptedException {
+        Path sc = requireWindowsTool("sc.exe");
+        for (ServiceRole role : roles) {
+            String service = role.serviceName(plan.instanceName());
+            if (windowsServiceState(plan, service) != WindowsServiceState.ABSENT) {
+                requireSuccess(runTool(plan, List.of(sc.toString(), "delete", service)), "sc.exe delete " + service);
+            }
         }
     }
 
@@ -294,13 +449,18 @@ final class SystemInstallPlatform implements InstallPlatform {
                     plan.mcpServiceName(), plan.adminServiceName())), "systemctl restart");
             return;
         }
-        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            registerWindowsService(plan, service);
+        for (ServiceRole role : ServiceRole.values()) {
+            registerWindowsService(plan, role, plan.layout().services());
         }
-        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
-            Path wrapper = plan.lib().resolve(service + ".exe");
-            requireSuccess(runTool(plan, List.of(wrapper.toString(), "start")), service + ".exe start");
+        Set<String> keptOff = keptOffServices(plan);
+        for (String service : keptOff) {
+            startHold.keepOff(serviceControl(plan), service);
         }
+        SideBySide.run(Stream.of(plan.mcpServiceName(), plan.adminServiceName())
+                .filter(service -> !keptOff.contains(service))
+                .<SideBySide.Step>map(service -> () -> requireSuccess(runTool(plan,
+                        List.of(plan.lib().resolve(service + ".exe").toString(), "start")), service + ".exe start"))
+                .toList());
     }
 
     @Override
@@ -320,7 +480,10 @@ final class SystemInstallPlatform implements InstallPlatform {
             requireSuccess(runTool(plan, args), "systemctl restart (restore)");
             return;
         }
-        for (String service : List.of(plan.mcpServiceName(), plan.adminServiceName())) {
+        // the settings that were put back name the accounts that the services had
+        InstalledServices former = installedServices(plan);
+        for (ServiceRole role : ServiceRole.values()) {
+            String service = role.serviceName(plan.instanceName());
             if (!previouslyRunning.contains(service)) {
                 continue;
             }
@@ -328,22 +491,23 @@ final class SystemInstallPlatform implements InstallPlatform {
             if (!InstallFiles.isPlainRegularFile(wrapper)) {
                 throw new IOException("the service " + service + " ran before, but its wrapper is missing: " + wrapper);
             }
-            registerWindowsService(plan, service);
+            registerWindowsService(plan, role, former);
             requireSuccess(runTool(plan, List.of(wrapper.toString(), "start")), service + ".exe start (restore)");
         }
     }
 
     /**
-     * Registers the service of the wrapper beside the jars under the service account. A registration that is there is removed
+     * Registers the service of the wrapper beside the jars under its account. A registration that is there is removed
      * first, because the wrapper refuses to install twice; one that is not there makes that step fail, which says nothing.
      */
-    private void registerWindowsService(InstallPlan plan, String service) throws IOException, InterruptedException {
+    private void registerWindowsService(InstallPlan plan, ServiceRole role, InstalledServices services)
+            throws IOException, InterruptedException {
         Path sc = requireWindowsTool("sc.exe");
+        String service = role.serviceName(plan.instanceName());
         Path wrapper = plan.lib().resolve(service + ".exe");
         runTool(plan, List.of(wrapper.toString(), "uninstall"));
         requireSuccess(runTool(plan, List.of(wrapper.toString(), "install")), service + ".exe install");
-        requireSuccess(runTool(plan, List.of(sc.toString(), "config", service, "obj=", plan.serviceAccount())),
-                "sc.exe config " + service);
+        configureAccount(plan, sc, role, services);
     }
 
     @Override

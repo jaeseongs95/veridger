@@ -9,6 +9,7 @@ import { cx } from "./cx";
 import { FooterPlace } from "./dialog-footer";
 import { DialogForms, keepFocus, wayBack } from "./dialog-state";
 import { useLeaveGuard } from "./leave-guard";
+import { useScrollStop } from "./scrolls";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
 const WAY_OUT = "[data-way-out] button:not(:disabled)";
@@ -92,27 +93,65 @@ export function Dialog({
           {/* a low screen, such as a phone on its side, gives the content the room of the margins */}
           <header className="flex items-start gap-3 border-b px-5 py-4 [@media(max-height:500px)]:py-2">
             <div className="min-w-0 flex-1 space-y-1">
-              {/* a long name is never cut: past four lines it scrolls in its own place, and the half line at the bottom tells that it goes on */}
-              <Base.Title className="max-h-[4.5lh] overflow-y-auto text-md font-semibold wrap-anywhere">
-                {title}
-              </Base.Title>
+              <Heading>{title}</Heading>
               {description && <Base.Description className="text-sm text-muted">{description}</Base.Description>}
             </div>
             <Base.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="-my-1.5 -mr-2" />} />
           </header>
-          <div ref={inside} tabIndex={-1} inert={!open} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 outline-none">
+          <Content inside={inside} open={open} name={title}>
             <DialogForms value={guard}>
               <FooterPlace value={foot}>
                 {/* opened again before it has left, it starts anew */}
                 <Fragment key={opening.current.times}>{children}</Fragment>
               </FooterPlace>
             </DialogForms>
-          </div>
+          </Content>
           {/* the actions of the content are drawn here: after it in the order of the focus, and never over it */}
           <div ref={setFoot} inert={!open} className="border-t px-5 py-3 empty:hidden" />
           {question}
         </Base.Popup>
       </Base.Portal>
     </Base.Root>
+  );
+}
+
+/**
+ * What a dialog holds. The focus can always be put here; the keyboard stops here only where there is something to scroll to, since
+ * a long text may have no control inside that would bring the rest of it into view.
+ */
+function Content({ inside, open, name, children }: { inside: (box: HTMLDivElement) => () => void; open: boolean; name: string; children: ReactNode }) {
+  const { ref, tabIndex = -1 } = useScrollStop<HTMLDivElement>();
+  const place = useCallback(
+    (box: HTMLDivElement) => {
+      ref.current = box;
+      return inside(box);
+    },
+    [ref, inside],
+  );
+  const stop = tabIndex === 0;
+  return (
+    <div
+      ref={place}
+      tabIndex={tabIndex}
+      role={stop ? "group" : undefined}
+      aria-label={stop ? name : undefined}
+      inert={!open}
+      className={cx("min-h-0 flex-1 overflow-y-auto overscroll-contain p-5", stop ? "-outline-offset-2" : "outline-none")}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The name of a dialog. A long one is never cut: past four lines it scrolls in its own place, by the keyboard too, and the half
+ * line at the bottom tells that it goes on.
+ */
+function Heading({ children }: { children: ReactNode }) {
+  const { ref, tabIndex } = useScrollStop<HTMLHeadingElement>();
+  return (
+    <Base.Title ref={ref} tabIndex={tabIndex} className="max-h-[4.5lh] overflow-y-auto text-md font-semibold wrap-anywhere">
+      {children}
+    </Base.Title>
   );
 }

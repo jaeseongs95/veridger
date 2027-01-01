@@ -11,13 +11,16 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.MapPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.attachment.AttachmentTransferProperties;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
@@ -35,6 +38,13 @@ class TestMcpUploadBoundaryTest {
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final String SHA = Sha256.ofText("chunk").hex();
 
+    private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+
+    @AfterEach
+    void close() {
+        context.close();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6919")
     @Test
     @DisplayName("the text form of an ingest ticket holds its expiry and not its value")
@@ -47,12 +57,15 @@ class TestMcpUploadBoundaryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6778")
     @Test
     void testUploadAnswersCoversClosedRunNullStagedUntilExpiredTicketAndMissingTransferProperties() {
-        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
-        ObjectProvider<TestIngestTickets> ticketProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory(
-                java.util.Map.of("tickets", tickets)).getBeanProvider(TestIngestTickets.class);
-        ObjectProvider<AttachmentTransferProperties> transferProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory()
-                .getBeanProvider(AttachmentTransferProperties.class);
-        TestUploadAnswers answers = new TestUploadAnswers(ticketProvider, transferProvider, CLOCK);
+        // no transfer settings, so an answer names no transfer URL
+        context.getEnvironment().getPropertySources()
+                .addFirst(new MapPropertySource("test", Map.of("ledger.attachments.directory", "unused")));
+        context.registerBean(Clock.class, () -> CLOCK);
+        context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
+        context.registerBean(LedgerIdConfiguration.RANDOM, SecureRandom.class, () -> new SecureRandom());
+        context.register(TestIngestTickets.class, TestUploadAnswers.class);
+        context.refresh();
+        TestUploadAnswers answers = context.getBean(TestUploadAnswers.class);
 
         // Staged file with valid future expiry and transferProvider returning null -> ticket issued with null transferUrl.
         WriteResult.TestResultsResult.Upload openUpload = new WriteResult.TestResultsResult.Upload("ing-1", 10L, SHA,

@@ -2,6 +2,7 @@
 
 package org.veridger.client.tests;
 
+import java.util.function.Supplier;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -10,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
@@ -18,7 +19,7 @@ import org.veridger.client.attachment.CiUploadClient;
 import org.veridger.client.attachment.PreparedFile;
 import org.veridger.client.attachment.TestUploadClient;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -46,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsUploadCommand implements Command {
+public class TestsUploadCommand implements LedgerCommand {
 
     static final String OUT = "out";
     static final String STAGING = "staging";
@@ -65,6 +66,7 @@ public class TestsUploadCommand implements Command {
     private final TestUploadClient client;
     private final CiUploadClient ciClient;
     private final JsonMapper json;
+    private final Supplier<XmlCaseMerger> mergers;
 
     @Override
     public ClientCommand name() {
@@ -78,12 +80,13 @@ public class TestsUploadCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
-        if (CliOptions.flag(arguments, CI)) {
-            runCi(operands, arguments, call);
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
+        if (CliOptions.flag(context, CI)) {
+            runCi(operands, context, call);
             return;
         }
-        reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC, OIDC_TOKEN_FILE, SYNC,
+        reject(context, PROJECT, MILESTONE, MILESTONE_ID, RUN_KEY, ENVIRONMENT, OIDC, OIDC_TOKEN_FILE, SYNC,
                 OPERATION_KEY);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
@@ -91,48 +94,48 @@ public class TestsUploadCommand implements Command {
         String mode = operands.getFirst();
         List<String> files = operands.subList(1, operands.size());
         if ("plan".equals(mode)) {
-            reject(arguments, STAGING, URL);
-            call.output().info(json.writeValueAsString(plan(call, files, CliOptions.valueOrNull(arguments, OUT))));
+            reject(context, STAGING, URL);
+            call.output().info(json.writeValueAsString(plan(call, files, CliOptions.valueOrNull(context, OUT))));
         } else if ("send".equals(mode)) {
-            reject(arguments, OUT);
+            reject(context, OUT);
             if (files.isEmpty()) {
                 throw new UsageException(ErrorCode.MISSING_ARGUMENT);
             }
             if (files.size() > 1) {
                 throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
             }
-            TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(arguments, STAGING), json);
+            TestUploadClient.Staging staging = TestStagingFile.read(call, CliOptions.required(context, STAGING), json);
             Path file = call.input(files.getFirst(), ClientErrorCode.TESTS_NO_FILES);
-            call.output().info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(arguments, URL))));
+            call.output().info(json.writeValueAsString(client.send(file, staging, CliOptions.valueOrNull(context, URL))));
         } else {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
     }
 
-    private void runCi(List<String> operands, ApplicationArguments arguments, CommandCall call) {
-        reject(arguments, STAGING);
+    private void runCi(List<String> operands, CommandContext context, CommandCall call) {
+        reject(context, STAGING);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        String projectId = CliOptions.required(arguments, PROJECT);
-        String milestone = CliOptions.valueOrNull(arguments, MILESTONE);
-        String milestoneId = CliOptions.valueOrNull(arguments, MILESTONE_ID);
+        String projectId = CliOptions.required(context, PROJECT);
+        String milestone = CliOptions.valueOrNull(context, MILESTONE);
+        String milestoneId = CliOptions.valueOrNull(context, MILESTONE_ID);
         if (milestone != null && milestoneId != null) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        boolean oidc = CliOptions.flag(arguments, OIDC);
-        String oidcTokenFileText = CliOptions.valueOrNull(arguments, OIDC_TOKEN_FILE);
+        boolean oidc = CliOptions.flag(context, OIDC);
+        String oidcTokenFileText = CliOptions.valueOrNull(context, OIDC_TOKEN_FILE);
         if (oidcTokenFileText != null && !oidc) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         Path oidcTokenFile = oidcTokenFileText == null ? null : TestsScanCommand.checkedOidcTokenFile(call, oidcTokenFileText);
-        boolean sync = CliOptions.flag(arguments, SYNC);
-        String runKey = CliOptions.valueOrNull(arguments, RUN_KEY);
-        String environment = CliOptions.valueOrNull(arguments, ENVIRONMENT);
-        String out = CliOptions.valueOrNull(arguments, OUT);
-        String url = CliOptions.valueOrNull(arguments, URL);
+        boolean sync = CliOptions.flag(context, SYNC);
+        String runKey = CliOptions.valueOrNull(context, RUN_KEY);
+        String environment = CliOptions.valueOrNull(context, ENVIRONMENT);
+        String out = CliOptions.valueOrNull(context, OUT);
+        String url = CliOptions.valueOrNull(context, URL);
         ciClient.validateUrl(url);
-        String operationKey = CiUploadClient.operationKey(CliOptions.required(arguments, OPERATION_KEY));
+        String operationKey = CiUploadClient.operationKey(CliOptions.required(context, OPERATION_KEY));
 
         if (sync) {
             if (operands.size() > 1) {
@@ -193,7 +196,7 @@ public class TestsUploadCommand implements Command {
     }
 
     private Plan mergeTo(CommandCall call, List<Path> files, Path target) {
-        XmlCaseMerger merger = new XmlCaseMerger();
+        XmlCaseMerger merger = mergers.get();
         for (Path file : files) {
             TestsConvertCommand.read(file, merger, call.messages());
         }
@@ -212,7 +215,7 @@ public class TestsUploadCommand implements Command {
             TestFileSet.readPlain(file, opened -> {
                 if (opened.syntax() == TestFileSyntax.JUNIT_XML) {
                     format[0] = TestIngestFormat.JUNIT_XML;
-                    XmlCaseMerger merger = new XmlCaseMerger();
+                    XmlCaseMerger merger = mergers.get();
                     merger.startFile();
                     JUnitXmlReader.read(opened.content(), merger::add);
                     results[0] = merger.size();
@@ -249,9 +252,9 @@ public class TestsUploadCommand implements Command {
         return new Plan(file.toString(), measure.size(), measure.sha256(), format.name(), results);
     }
 
-    private static void reject(ApplicationArguments arguments, String... options) {
+    private static void reject(CommandContext context, String... options) {
         for (String option : options) {
-            if (arguments.containsOption(option)) {
+            if (CliOptions.given(context, option)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
         }

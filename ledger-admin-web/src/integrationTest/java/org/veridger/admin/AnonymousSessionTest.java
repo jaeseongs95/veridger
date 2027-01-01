@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,6 +30,7 @@ import org.veridger.admin.support.Page;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * A request of nobody signed in makes no HTTP session: neither a page that needs the sign-in (sent to the sign-in page, or
@@ -39,6 +42,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 @VeridgerKind("INT")
 @AdminServerTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class AnonymousSessionTest {
 
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
@@ -139,7 +143,7 @@ class AnonymousSessionTest {
     void ans07_theAuthorizationEntryLeadsBackAfterTheSignIn() throws Exception {
         String callback = "http://127.0.0.1:54321/oauth/callback";
         DcrOutcome outcome = oauth.registerDynamicClient(new DcrRequest("Anonymous Session Client", List.of(callback),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         String clientId = ((DcrOutcome.Registered) outcome).client().client().clientId();
         String query = "client_id=" + clientId + "&redirect_uri=" + callback + "&response_type=code&state=s1"
                 + "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"

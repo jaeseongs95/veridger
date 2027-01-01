@@ -5,7 +5,7 @@ rem would treat as more than text, validates the Java path, optionally downloads
 rem SSHSIG on SHA256SUMS with the pinned key and line 1 ("# veridger-release vX.Y.Z"), stages files without following
 rem reparse points, verifies SHA-256 of JARs, updater, and WinSW 2.12.0 inside that directory, then hands off to
 rem ledger-server-tool.jar install.
-rem Secret folders (common, admin, mcp) belong to the installing user with read for LocalService; nothing is handed over. Run it again as the same user.
+rem Secret folders (common, admin, mcp) belong to the installing user with read for the accounts of the services; nothing is handed over. Run it again as the same user.
 setlocal EnableExtensions DisableDelayedExpansion
 set "__APPDIR__=" & set "CD=" & set "ERRORLEVEL=" & set "RANDOM="
 set "VI_SYSDIR=%__APPDIR__:~0,-1%"
@@ -122,7 +122,7 @@ goto :done
 
 :parsed
 set "VI_VER=%VI_VERSION%"
-if "%VI_VER%"=="" set "VI_VER=v18.3.1"
+if "%VI_VER%"=="" set "VI_VER=v18.4.0"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
 call :check_java || goto :done
 set "VI_CHK=%VI_REPO%"
@@ -177,8 +177,9 @@ exit /b 0
 
 :fetch
 rem Downloads the file %~1 into the stage. A connection gets 15 seconds, as in the Java commands. %2 is the most bytes that the file
-rem may have and %3 the most seconds that it may take: a minute for a list, a signature or a script of a few thousand bytes, and
-rem 20 minutes for a JAR, of which the largest has about 70 MB: that is a line of half a megabit a second.
+rem may have (0: any size) and %3 the most seconds that it may take: a minute for a list, a signature or a script of a few thousand
+rem bytes, and 20 minutes for a JAR of any size, whose digest is in the signed list. The largest has about 70 MB: that is a line of
+rem half a megabit a second.
 "%VI_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize %2 --max-time %3 "%VI_URL%/%~1" -o "%VI_STAGE%\%~1" || (echo install.cmd: failed to download %~1& exit /b 1)
 exit /b 0
 
@@ -189,9 +190,9 @@ echo install.cmd: downloading Veridger release artifacts from %VI_URL% ...
 call :fetch SHA256SUMS 1048576 60 || exit /b 1
 call :fetch SHA256SUMS.sig 16384 60 || exit /b 1
 call :verify_sig_and_tag "%VI_VER%" || exit /b 1
-for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" 268435456 1200 || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
+for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" 0 1200 || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
 rem A release before 18.1.0 has no ledger-server-tool.jar, and its SHA256SUMS does not name it.
-"%VI_FINDSTR%" /b /l /c:"VI_SUM_ledger-server-tool.jar=" "%VI_STAGE%\sums" >nul && (call :fetch ledger-server-tool.jar 268435456 1200 || exit /b 1 & call :verify_staged_hash ledger-server-tool.jar || exit /b 1)
+"%VI_FINDSTR%" /b /l /c:"VI_SUM_ledger-server-tool.jar=" "%VI_STAGE%\sums" >nul && (call :fetch ledger-server-tool.jar 0 1200 || exit /b 1 & call :verify_staged_hash ledger-server-tool.jar || exit /b 1)
 "%VI_FINDSTR%" /b /l /c:"VI_SUM_veridger-updater.cmd=" "%VI_STAGE%\sums" >nul || exit /b 0
 call :fetch veridger-updater.cmd 1048576 60 || exit /b 1
 call :verify_staged_hash veridger-updater.cmd

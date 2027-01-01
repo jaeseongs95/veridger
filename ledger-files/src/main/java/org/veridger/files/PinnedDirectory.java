@@ -70,6 +70,25 @@ public sealed interface PinnedDirectory extends AutoCloseable
         return WindowsPinnedDirectory.open(absolute);
     }
 
+    /** Whether the ACL of {@code directory} takes nothing from the folders above; false on a host without such ACLs. */
+    static boolean keepsOutInherited(Path directory) throws IOException {
+        return Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()
+                && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
+    }
+
+    /**
+     * On a host with ACLs: the folder takes no entry from the folders above from now on, and keeps the entries it has. The JDK
+     * writes an ACL without that mark ({@link AclAccess#set} calls this after it does). Only the file system of the host hands
+     * entries down, so a folder of another provider is left alone.
+     *
+     * @throws java.nio.file.AccessDeniedException when this account may not change the ACL of the folder
+     */
+    static void keepOutInherited(Path directory) throws IOException {
+        if (Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()) {
+            WindowsPinnedDirectory.keepOutInherited(directory.toAbsolutePath());
+        }
+    }
+
     /**
      * Deletes the file or the empty folder at {@code path}, which the caller has made and gives up, if it is still there. It is
      * deleted in the folder of the path only, which is pinned for it: a link or a junction that has taken the place of that folder,

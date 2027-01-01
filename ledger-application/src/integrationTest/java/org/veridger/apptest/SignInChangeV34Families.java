@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.List;
 import javax.sql.DataSource;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -52,7 +53,7 @@ public class SignInChangeV34Families {
         Path files = filesUpTo34();
         try {
             SchemaServices.migrator(dataSource, new SchemaProperties(files.toUri().toString(), true, schema),
-                    Clock.systemUTC()).migrate();
+                    Clock.fixed(TestClock.START, ZoneOffset.UTC)).migrate();
         } finally {
             delete(files);
         }

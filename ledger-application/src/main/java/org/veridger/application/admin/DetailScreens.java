@@ -11,6 +11,8 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.TestsCards.TestsCardView;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
@@ -21,6 +23,7 @@ import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleRetractionService;
+import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.domain.model.AttachmentFile;
@@ -28,8 +31,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The detail screens of the console: the page of one issue, specification or task with the panel that moves
@@ -62,6 +63,7 @@ public class DetailScreens {
     private final TestsCards testsCards;
     private final ConsoleRetractionService retractions;
     private final EntityLookupRepository lookup;
+    private final ConsoleTestService tests;
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {
@@ -140,6 +142,19 @@ public class DetailScreens {
                 form.reason());
     }
 
+    /** What the owner sent to move the test scope of an issue or a task to another milestone. */
+    public record MoveForm(HistoryEntity entity, String id, @Nullable String projectId, @Nullable String milestoneId,
+            @Nullable String reason, @Nullable String operationKey) {
+    }
+
+    /** The owner moves the test scope of an issue or a task; {@code failure} gets the page of the record. */
+    public void moveScope(OwnerIdentity owner, MoveForm form, FailurePage<PageModel> failure) {
+        failure.show(() -> withStatusPanel(form.entity() == HistoryEntity.ISSUE ? issueModel(form.id())
+                : taskModel(form.id()), form.entity(), form.id(), null));
+        tests.moveScope(owner, form.entity(), form.id(), form.projectId(), form.milestoneId(), form.reason(),
+                FormOperationKey.required(form.operationKey()));
+    }
+
     private List<MissingRule> change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
             Function<String, PageModel> page) {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
@@ -179,6 +194,7 @@ public class DetailScreens {
             }
         }
         model.put("withdrawOperationKey", FormOperationKey.fresh());
+        model.put("moveOperationKey", FormOperationKey.fresh());
         putStatusForm(model, refused);
         return PageModel.of(model);
     }

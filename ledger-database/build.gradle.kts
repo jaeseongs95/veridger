@@ -10,6 +10,8 @@ dependencies {
     // The modes of the temporary files of the driver (owner only) and of the registration file: what depends on the kind of the file
     // system is decided in this one module, shared with the server, the command line tool and the hook.
     implementation(project(":ledger-files"))
+    // The parser of the settings files, whose failures name the place (SettingsFileLoader); version from the Boot BOM.
+    implementation("org.yaml:snakeyaml")
     // Spring JDBC, Spring Data JDBC and Hikari. No JDBC driver: the driver is registered by the user at run time.
     api("org.springframework.boot:spring-boot-starter-data-jdbc")
     // DatabaseDriver names the product of a JDBC URL or of a connection (SqlBuilder); the starter above brings the module, it
@@ -66,6 +68,12 @@ dependencies {
     // OwnerOnlyFiles: the copy of the driver jar that a test registers (the product refuses a jar that others can write)
     testFixturesImplementation(testFixtures(project(":ledger-domain")))
     testFixturesImplementation("org.springframework:spring-jdbc")
+    // the schema services of a test are assembled by the container of the test platform (SchemaServices)
+    testFixturesImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
     testFixturesImplementation("org.awaitility:awaitility")
     testFixturesImplementation("tools.jackson.core:jackson-databind")
 }

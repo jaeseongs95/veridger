@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MvcResult;
@@ -32,6 +33,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testplatform.database.TestSql;
 
@@ -56,6 +58,8 @@ class AdminUiRedesignTest {
     private final MilestoneService milestones;
 
     private final TestSql jdbc;
+
+    private final DefaultProjectRepository defaultProject;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7534")
     @Test
@@ -297,7 +301,7 @@ class AdminUiRedesignTest {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "Issue with long deliverable");
         String longSha = "5ebe8183e407ec0fa1f3ff2ea89ff001aa2f7b07";
-        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(
+        deliverables.recordDeliverable(Seeds.AUTHOR, RecordDeliverableCommand.of(
                 UUID.randomUUID().toString(), "issue", issueId, "code_change", longSha, Seeds.REASON,
                 "jaeseongs95/veridger@feature/v4.3.0-admin-ui-ux",
                 "Signed integration commit with full review summary text that must not wrap into vertical columns.",
@@ -378,6 +382,12 @@ class AdminUiRedesignTest {
 
         assertThat(browser.page("/projects").texts("/projects", "/id")).contains(secondary.project());
         assertThat(browser.page("/").text("/defaultProjectId")).isNull();
+    }
+
+    /** The classes of this context share its database; also a test that failed half way leaves no default project. */
+    @AfterEach
+    void clearTheDefaultProject() {
+        jdbc.inTransaction(() -> defaultProject.setDefaultProjectId(null));
     }
 
     /** The paging that the page of {@code result} rendered. */

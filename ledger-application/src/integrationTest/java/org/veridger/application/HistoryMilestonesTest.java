@@ -86,7 +86,7 @@ class HistoryMilestonesTest {
 
     private static BatchOpInput.Milestone change(Scenario s, String name, BatchOpInput.@Nullable MilestoneItems link,
             BatchOpInput.@Nullable MilestoneItems unlink) {
-        return new BatchOpInput.Milestone(s.projectId(), name, Scenario.REASON, false, null, link, unlink);
+        return BatchOpInput.Milestone.of(s.projectId(), name, Scenario.REASON, false, null, link, unlink);
     }
 
     private static BatchOpInput.MilestoneItems issues(String... ids) {
@@ -104,7 +104,7 @@ class HistoryMilestonesTest {
 
     private static long recordCase(Scenario s, String issue) {
         return s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
+                RecordCaseCommand.of(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9862")
@@ -158,7 +158,7 @@ class HistoryMilestonesTest {
         long link = s.bean(LinkService.class).link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_task", issue, task, Scenario.REASON, null)).historyId();
         long correction = s.bean(CorrectService.class).correct(Scenario.AUTHOR,
-                new CorrectCommand(Scenario.uuid(), link, Scenario.REASON)).historyId();
+                CorrectCommand.of(Scenario.uuid(), link, Scenario.REASON)).historyId();
         assertThat(milestonesOf(s, link)).containsExactly(ONE, TWO);
         assertThat(milestonesOf(s, correction)).containsExactly(ONE, TWO);
     }
@@ -210,7 +210,7 @@ class HistoryMilestonesTest {
 
     private static BatchOpInput.RecordVerification verification(Scenario s, RecordVerificationCommand.TargetInput... targets) {
         return new BatchOpInput.RecordVerification(s.projectId(), List.of(targets), "read the change",
-                List.of(new RecordVerificationCommand.ItemInput("the change", null, null, null, "PASS")), "PASS", Scenario.REASON,
+                List.of(RecordVerificationCommand.ItemInput.of("the change", null, null, null, "PASS")), "PASS", Scenario.REASON,
                 null, null, null);
     }
 
@@ -242,7 +242,7 @@ class HistoryMilestonesTest {
         long recorded = lastVerification(s);
         assertThat(milestonesOf(s, recorded)).as("before the links that the batch changed after it").containsExactly(ONE, TWO);
         long retracted = s.bean(CorrectService.class).correct(Scenario.REVIEWER,
-                new CorrectCommand(Scenario.uuid(), recorded, Scenario.REASON)).historyId();
+                CorrectCommand.of(Scenario.uuid(), recorded, Scenario.REASON)).historyId();
         assertThat(milestonesOf(s, retracted)).containsExactly(TWO, "3.0");
         assertThat(milestonesOf(s, recorded)).containsExactly(ONE, TWO);
 

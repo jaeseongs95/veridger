@@ -2,6 +2,9 @@
 
 package org.veridger.hook;
 
+import org.jspecify.annotations.Nullable;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.veridger.hook.keys.KeyFileReader;
 import java.nio.file.Path;
 import java.util.List;
 import lombok.AccessLevel;
@@ -19,12 +22,26 @@ final class TestStores {
     static final String USER = ProcessAccount.name().orElse("");
 
     static HostKeyStore open(Path directory) {
-        return new HostKeyStore(KeyFolder.of(directory), USER);
+        return of(KeyFolder.of(directory), USER);
     }
 
     /** A store for folder text as the environment variable gives it (it may be relative: the store refuses that). */
     static HostKeyStore at(String first, List<String> more) {
-        return new HostKeyStore(KeyFolder.of(first, more), USER);
+        return of(KeyFolder.of(first, more), USER);
+    }
+
+    /** The store as a container assembles it; without an account name the store gets none. */
+    static HostKeyStore of(KeyFolder folder, @Nullable String userName) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(KeyFolder.class, () -> folder);
+            if (userName != null) {
+                context.registerBean(String.class, () -> userName);
+            }
+            context.registerBean(KeyFileReader.class);
+            context.registerBean(HostKeyStore.class);
+            context.refresh();
+            return context.getBean(HostKeyStore.class);
+        }
     }
 
     static HostKey load(HostKeyStore store, String server) {

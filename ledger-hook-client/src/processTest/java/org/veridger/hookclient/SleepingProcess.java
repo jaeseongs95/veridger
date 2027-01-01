@@ -7,20 +7,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.TimeUnit;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
-/** A real process that does nothing for a time: the live process that an address file names in the place of a resident program. */
+/** A real process that does nothing until it is ended: the live process that an address file names in the place of a resident program. */
 final class SleepingProcess implements AutoCloseable {
 
-    /** Longer than any test needs its process: the test ends it. */
-    static final Duration UNTIL_ENDED = Duration.ofSeconds(30);
+    /** Longer than any test waits for its process: the test ends it, and one that nothing ends does not end by itself in time. */
+    private static final Duration UNTIL_ENDED = Duration.ofMinutes(10);
 
     private final Process process;
 
-    SleepingProcess(Duration life) throws IOException {
+    SleepingProcess() throws IOException {
         process = new ProcessBuilder(ClientSetup.currentJava().toString(), "-XX:+UseSerialGC", "-Xmx64m",
-                "-cp", System.getProperty("java.class.path"), Target.class.getName(), Long.toString(life.toMillis()))
+                "-cp", System.getProperty("java.class.path"), Target.class.getName(), Long.toString(UNTIL_ENDED.toMillis()))
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .start();
@@ -36,16 +36,17 @@ final class SleepingProcess implements AutoCloseable {
         process.destroyForcibly();
     }
 
-    /** The process ended, or ends within 5 s, without the close of this object. */
+    /** The process ended, or ends while the test waits, without the close of this object. */
     void assertEnded() throws InterruptedException {
-        assertThat(process.waitFor(5, TimeUnit.SECONDS)).as("the process ended").isTrue();
+        assertThat(process.waitFor(Waits.STUCK)).as("the process ended").isTrue();
         assertThat(process.isAlive()).isFalse();
     }
 
     @Override
     public void close() {
-        end();
-        process.onExit().orTimeout(5, TimeUnit.SECONDS).exceptionally(_ -> process).join();
+        try (ChildProcesses children = new ChildProcesses()) {
+            children.track(process);
+        }
     }
 
     /** What the process runs. */

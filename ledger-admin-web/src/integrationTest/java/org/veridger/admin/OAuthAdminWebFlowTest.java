@@ -16,6 +16,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -39,6 +41,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -50,6 +53,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @FullAdminTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthAdminWebFlowTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -567,7 +571,7 @@ class OAuthAdminWebFlowTest {
                 List.of(CALLBACK_URI),
                 List.of("authorization_code", "refresh_token"),
                 List.of("code"),
-                "none"), 100);
+                "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }

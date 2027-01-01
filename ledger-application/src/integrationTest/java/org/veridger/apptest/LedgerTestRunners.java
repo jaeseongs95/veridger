@@ -10,8 +10,6 @@ import javax.sql.DataSource;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.function.ThrowingConsumer;
-import org.veridger.application.admin.HostKeyService;
-import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.TestApplication;
 import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
@@ -21,7 +19,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.Environment;
-import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * The application contexts that differ from the shared context of {@code @LedgerServiceTest}: another time zone of
@@ -53,10 +50,20 @@ public final class LedgerTestRunners {
         });
     }
 
+    /** A context on a database of its own, set up as {@code @LedgerServiceTest} sets one up: with the categories. */
+    private static ApplicationContextRunner installation(String... properties) {
+        return freshDatabase(properties)
+                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class);
+    }
+
+    /** A new migrated database with the categories, for a test of what the whole database holds. */
+    public static void installed(Consumer<LedgerAppContext> test) {
+        run(installation(), test::accept);
+    }
+
     /** A new migrated database with the categories, whose sessions run in {@code zone}. */
     public static void inZone(String zone, Consumer<LedgerAppContext> test) {
-        run(freshDatabase(ClonedDataSourceConfiguration.ZONE_PROPERTY + "=" + zone)
-                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class), test::accept);
+        run(installation(ClonedDataSourceConfiguration.ZONE_PROPERTY + "=" + zone), test::accept);
     }
 
     /** A fresh installation: a new migrated database whose category list is still empty. */
@@ -90,17 +97,13 @@ public final class LedgerTestRunners {
      * The stand-in of the hook for the restart: the signing verifier, as the running context has it, with the host key pair and
      * the clock of the running context (beans of the restart above), so the host key that is registered in the schema already
      * signs for the restarted application too. Like in the running context it is the primary verifier, and the real one stays a
-     * bean of its own type. Each dependency is named here, from the restart's own beans: the real verifier and the host key
+     * bean of its own type. The container of the restart connects it with its own beans: the real verifier and the host key
      * service of the ledger services, and the transaction manager that Spring Boot makes for the data source.
      */
     private static void signingAsTheRunningContext(ConfigurableApplicationContext restart) {
         if (!(restart instanceof GenericApplicationContext registry)) {
             throw new IllegalStateException("the restart context cannot register beans: " + restart.getClass().getName());
         }
-        registry.registerBean(SigningAttestationVerifier.class,
-                () -> new SigningAttestationVerifier(restart.getBean(SignedAttestationVerifier.class),
-                        restart.getBean(TestKeyRing.class), restart.getBean(Clock.class), restart.getBean(HostKeyService.class),
-                        restart.getBean(PlatformTransactionManager.class)),
-                definition -> definition.setPrimary(true));
+        registry.registerBean(SigningAttestationVerifier.class, definition -> definition.setPrimary(true));
     }
 }

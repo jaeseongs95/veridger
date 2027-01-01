@@ -53,6 +53,6 @@ class ConsoleRetractionServiceTest {
         when(operation.runAsConsole(any(CorrectCommand.class))).thenReturn(corrected);
 
         assertThat(service.retract(TestOwners.OWNER, "key-2", "WEB-VER-0001", "written in error")).isSameAs(corrected);
-        verify(operation).runAsConsole(new CorrectCommand("key-2", 41L, "written in error"));
+        verify(operation).runAsConsole(CorrectCommand.of("key-2", 41L, "written in error"));
     }
 }

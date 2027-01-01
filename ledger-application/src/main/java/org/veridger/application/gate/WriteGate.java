@@ -83,7 +83,8 @@ public class WriteGate {
      * @param preAuthorized the targets of an operation of a batch that {@code BatchLockPlanner} already locked and found
      *                     live, which need no second look at the grants; null outside a batch
      */
-    public GateSession open(@Nullable String actor, String operationKey, Channel channel, Supplier<Resolution> lookup,
+    public GateSession open(@Nullable String actor, @Nullable String operationKey, Channel channel,
+            Supplier<Resolution> lookup,
             AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {
         // outside a tool call there is no tool and no digest: that is the call ToolCall.Outside, which matches nothing signed
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
@@ -110,7 +111,7 @@ public class WriteGate {
             }
             throw refusal.orElseThrow();
         }
-        return new GateSession(author, channel);
+        return GateSession.of(author, channel);
     }
 
     /** Why the author may not do what needs {@code targets}; none when every grant is live. */
@@ -170,8 +171,13 @@ public class WriteGate {
      *
      * @param operationKey the operation key the attestation must be bound to, as the caller sent it
      */
-    public AuthorId verifyAuthor(@Nullable String actor, String operationKey) {
+    public AuthorId verifyAuthor(@Nullable String actor, @Nullable String operationKey) {
         return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
+    }
+
+    /** As {@link #verifyAuthor(String, String)} for an operation of a batch, which shares what the proof reads. */
+    public AuthorId verifyAuthor(@Nullable String actor, @Nullable String operationKey, HostKeyReads keys) {
+        return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey, keys);
     }
 
     /**
@@ -181,7 +187,7 @@ public class WriteGate {
     public GateSession openWithAnyGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveGrant(author);
-        return new GateSession(author, channel);
+        return GateSession.of(author, channel);
     }
 
     /**
@@ -192,7 +198,7 @@ public class WriteGate {
     public GateSession openWithAnyWriteGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveWriteGrant(author);
-        return new GateSession(author, channel);
+        return GateSession.of(author, channel);
     }
 
     /** Distinct project IDs on which {@code author} currently holds a live {@link Scope#READ} grant. */

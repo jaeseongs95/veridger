@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -60,6 +62,7 @@ import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -70,6 +73,9 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminTest
 @RequiredArgsConstructor
+// alone: the settings of the OAuth server and the policy of the admin sessions are one for the whole server
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class ChangedSinceReadWebTest {
 
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION);
@@ -303,12 +309,12 @@ class ChangedSinceReadWebTest {
     @DisplayName("A common code is changed and retired only from the version that the page showed: after another change both forms are refused with VERSION_CONFLICT, the page of the refusal keeps the first version, and the other change stays; the form that adds a code is refused when the code exists")
     void aCodeIsChangedFromTheVersionShown() throws Exception {
         String name = "WEB_" + seeds.project().code();
-        codes.set(new CodeCommand("ISSUE_CATEGORY", name, "처음", "First", null, null, 60, "ACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", name, "처음", "First", null, null, 60, "ACTIVE"), TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/codes");
         String versionAt = "/codeVersions/ISSUE_CATEGORY~1" + name;
         String version = shownOf(owner, "/codes", versionAt);
-        codes.set(new CodeCommand("ISSUE_CATEGORY", name, "그쪽", "Theirs", null, null, 60, "ACTIVE"), TestOwners.OWNER);
+        codes.set(CodeCommand.of("ISSUE_CATEGORY", name, "그쪽", "Theirs", null, null, 60, "ACTIVE"), TestOwners.OWNER);
         MultiValueMap<String, String> edit = Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "내 것", "nameEn", "Mine",
                 "sortOrder", "60");
 

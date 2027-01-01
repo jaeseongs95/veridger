@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 @import "tailwindcss";
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+/* what only one family of devices needs stands with its frame */
+@import "./devices/desktop/styles.css";
+@import "./devices/tablet/styles.css";
+@import "./devices/phone/styles.css";
 
 /* a page for fingers: a phone or a tablet (set by main.tsx) */
 @custom-variant touch (&:where([data-device="phone"] *, [data-device="tablet"] *));
@@ -128,16 +132,6 @@
   ::file-selector-button {
     border-color: var(--line);
   }
-  /* what gets the focus comes to rest between the bars, never under them */
-  html:where([data-device="desktop"]) {
-    scroll-padding-top: 3rem;
-  }
-  html:where([data-device="tablet"]) {
-    scroll-padding-top: 6.5rem;
-  }
-  html:where([data-device="phone"]) {
-    scroll-padding: 4.5rem 0 6.5rem;
-  }
   html {
     -webkit-text-size-adjust: 100%;
     font-family: var(--font-sans), sans-serif;
@@ -169,13 +163,7 @@
   }
 }
 
-/*
- * What is typed or chosen on a phone or a tablet is 16px at least, or the browser zooms into the field, and a placeholder that
- * does not fit ends with an ellipsis. Both stand outside every layer, so they hold over any size or class that a control names.
- */
-:is([data-device="phone"], [data-device="tablet"]) :is(input, select, textarea) {
-  font-size: var(--text-md);
-}
+/* a placeholder that does not fit ends with an ellipsis; outside every layer, so it holds over any class that a control names */
 input:placeholder-shown {
   text-overflow: ellipsis;
 }
@@ -278,13 +266,13 @@ input:placeholder-shown {
 
 /* a high contrast theme takes backgrounds and shadows away: what is current or chosen has the color of a selection there */
 @media (forced-colors: active) {
-  :is(a, button):is([aria-current], [aria-pressed="true"]),
+  :is(a, button):is([aria-current], [aria-pressed="true"], [aria-selected="true"]),
   [data-highlighted] {
     forced-color-adjust: none;
     background: Highlight !important;
     color: HighlightText !important;
   }
-  :is(a, button):is([aria-current], [aria-pressed="true"]) * {
+  :is(a, button):is([aria-current], [aria-pressed="true"], [aria-selected="true"]) * {
     color: inherit !important;
   }
   /* the waiting bar and a progress bar are only backgrounds and fills, which such a theme takes away or does not follow */

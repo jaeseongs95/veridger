@@ -19,8 +19,8 @@ Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `node:test`), 
 [릴리스](https://github.com/jaeseongs95/veridger/releases)의 파일은 로그인 없이 받을 수 있고 `SHA256SUMS`로 서명되어 있습니다([릴리스 검증](installation.ko.md#릴리스-검증) 참고). 세 파일은 18.2.0 릴리스부터 들어 있습니다.
 
 ```sh
-npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.3.1.tgz
-pip install ./veridger_pytest-18.3.1-py3-none-any.whl
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.4.0.tgz
+pip install ./veridger_pytest-18.4.0-py3-none-any.whl
 ```
 
 GitHub Packages는 공개 패키지에도 로그인을 요구합니다. 계정 이름과 `read:packages` 권한이 있는 토큰을 쓰고, 워크플로에서는 `GITHUB_TOKEN`을 씁니다. Gradle에서는 다음과 같이 합니다.
@@ -132,7 +132,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 두 파일 모두 Veridger 테스트 매니페스트 v3입니다. UTF-8이고, 줄마다 JSON 객체 하나이며, 첫 줄은 헤더입니다. 형식은 [테스트 결과 파일](administration.ko.md#테스트-결과-파일)에 있습니다. 버전 2는 더 이상 받지 않습니다.
 
 ```
-{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.3.1","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.4.0","suite":"backend","variant":"ubuntu"}
 {"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
 {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
 ```
@@ -147,7 +147,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 - **시험 밖의 실패.** 훅, 클래스, 파일, 폴더의 `conftest.py`에서 난 실패는 그것이 감싸는 번호 있는 시험 모두의 `ERROR`이며, `(outside the test)`라는 부분으로 적습니다. 그런 시험이 없으면 어댑터가 경고합니다. JUnit을 같은 JVM에서 다시 실행하면 거기서 실제로 실행되어 통과한 시험만 이 오류에서 벗어나고, 실행되지 않은 시험은 그대로 오류입니다.
 - **글.** 메시지는 내용이 있는 첫 줄만 2,000자(부분은 500자)까지 남깁니다. 스택 트레이스와 시험의 출력은 쓰지 않으며, 메시지 속 장부 ID는 `[id]`로 바꿉니다.
 - **프로젝트.** 파일에는 프로젝트를 적지 않습니다. 동기화하거나 올릴 때 지정합니다.
-- **쓰기.** 파일은 대상 옆에 먼저 쓴 뒤 바꿔 넣으므로 쓰다 만 파일이 남지 않습니다. 링크, UNC 경로, Windows 장치 이름은 출력 대상으로 받지 않습니다. 공백이나 제어 문자로 시작하거나 끝나는 경로, 글의 방향을 바꾸는 문자가 든 경로, 드라이브 이름이 아닌 콜론이 든 경로도 거부합니다.
+- **쓰기.** 파일은 대상 옆에 먼저 쓴 뒤 바꿔 넣으므로 쓰다 만 파일이 남지 않습니다. Java 어댑터는 이전 실행의 파일을 지우기 전부터 새 파일을 다 쓸 때까지 각 파일 옆의 `<file>.lock`을 잠급니다. 잠금이 잡혀 있는 것을 본 실행(테스트 안에서 다시 시작한 실행 포함)은 아무것도 기록하지 않고 파일을 그대로 두며 그 경로를 알리므로, 동시에 도는 실행에는 각각 다른 경로를 주십시오. 잠금 파일은 남아 있어도 해가 없습니다. 잠금 파일을 만들거나 열 수 없는 실행(그 자리에 폴더나 링크가 있음, 쓸 권한이 없는 파일이나 폴더, 읽기 전용 파일 시스템)도 같은 방식으로 거절하며 이유를 알립니다. 잠금을 지원하지 않는 파일 시스템에서만 잠금 없이 진행합니다. 거절된 JUnit 실행도 시험은 돌기 때문에 그 경로에 지난 실행의 파일이 남아 있을 수 있습니다. 그 파일을 올리지 마십시오. 링크, UNC 경로, Windows 장치 이름은 출력 대상으로 받지 않습니다. 공백이나 제어 문자로 시작하거나 끝나는 경로, 글의 방향을 바꾸는 문자가 든 경로, 드라이브 이름이 아닌 콜론이 든 경로도 거부합니다. 글자 때문에 거부되는 경로(위에서 링크를 뺀 경우)를 주어도 JUnit 실행의 시험은 실패하지 않습니다. 어댑터가 오류를 남기고 두 파일 모두 남기지 않으므로, 파일이 생겼는지 확인하고 경로를 고치십시오. 결과를 쓰지 않는 dry run은 결과 경로만 거부되면 manifest를 씁니다. `tests-join`과 Maven 래퍼 스크립트는 오류로 끝나며 아무것도 바꾸지 않으므로 지난 실행의 파일이 남습니다. 그 파일을 올리지 마십시오.
 
 모든 생산자가 함께 따르는 규칙은 `adapters/contract/manifest-vectors.json`에 데이터로 한 번만 적혀 있으며, 모든 생산자와 서버를 이 파일로 시험합니다.
 
@@ -194,7 +194,7 @@ class CartTest {
 | `veridger.run.id` | 없음 | 빌드의 이름. 조각 폴더에 쓰는 파일 이름 앞에 붙으며 Gradle 스크립트가 설정함 |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로를 찾을 시험 소스 폴더. 쉼표로 구분하며 프로젝트 루트 기준 상대 경로 |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool`(기본값 `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.3.1`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.4.0`) |
 
 어댑터는 속성을 JUnit의 설정 파라미터로 읽으므로 `junit-platform.properties`에 적어도 됩니다. 속성이 환경 변수보다 우선합니다.
 
@@ -207,9 +207,9 @@ class CartTest {
 - `adapters/gradle/veridger-init.gradle`은 `--init-script`로 넘기며 빌드 스크립트를 고치지 않습니다.
 - `adapters/gradle/veridger-tests.gradle`은 빌드 스크립트에 적용(`apply from:`)하고 확장 `veridgerTests`로 설정합니다.
 
-두 스크립트는 태스크를 추가하지 않습니다. 늦게 등록한 것까지 빌드의 시험 태스크에 적용되며, 설정 캐시와 격리된 프로젝트(isolated projects)에서도 동작합니다. `main`을 제외한 모든 소스 세트의 런타임 클래스패스에 어댑터를 넣으므로, 소스 세트에서 클래스패스를 가져오는 시험 태스크에는 어댑터가 들어갑니다. 그렇지 않은 태스크에는 경고합니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.2.0")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
+두 스크립트는 태스크를 추가하지 않습니다. 늦게 등록한 것까지 빌드의 시험 태스크에 적용되며, 설정 캐시와 격리된 프로젝트(isolated projects)에서도 동작합니다. `main`을 제외한 모든 소스 세트의 런타임 클래스패스에 어댑터를 넣으므로, 소스 세트에서 클래스패스를 가져오는 시험 태스크에는 어댑터가 들어갑니다. 그렇지 않은 태스크에는 경고합니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.4.0")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
 
-어댑터가 들어간 시험 태스크는 항상 실행합니다. 최신 상태(up-to-date)로 건너뛰거나 빌드 캐시에서 가져오지 않으므로 결과는 지금 실행한 것입니다. 태스크의 JVM마다 `<build folder>/veridger/parts/<task>`에 자기 파일을 쓰고, 태스크는 실행 전에 그 폴더를 비웁니다.
+어댑터가 들어간 시험 태스크는 항상 실행합니다. 최신 상태(up-to-date)로 건너뛰거나 빌드 캐시에서 가져오지 않으므로 결과는 지금 실행한 것입니다. 태스크의 JVM마다 `<build folder>/veridger/parts/<task>`에 자기 파일을 쓰고, 태스크는 실행 전에 그 폴더를 비웁니다. 조각 폴더를 비우기 전부터 그것을 쓰는 마지막 태스크가 끝날 때까지 빌드가 `<build folder>/veridger/parts.lock`을 잠그므로, 같은 프로젝트의 다른 빌드는 결과를 섞지 않고 오류로 실패합니다. `tests-join`은 빌드가 끝난 뒤에 실행하십시오. `parts`나 태스크의 폴더가 링크이거나 잠금 파일을 열 수 없을 때도 빌드가 실패합니다.
 
 실행 예는 [3번](#3-어댑터로-시험-실행하기)에 있습니다. 시험을 실행하지 않고 매니페스트만 쓰려면(JUnit Platform 1.10 이상) `-Pveridger.discover=true`로 시험 태스크를 실행하고 매니페스트만 합칩니다.
 
@@ -245,7 +245,7 @@ java -jar ledger-cli.jar tests-join --parts=build/veridger/parts \
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=18.3.1 -Dpackaging=jar
+  -Dversion=18.4.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-discover
@@ -258,7 +258,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - 목록 수집은 빌드에 선언된 JUnit에 맞는 JUnit Platform launcher를 씁니다. 빌드에 launcher가 선언되지 않았으면 Maven이 가져오므로 JUnit BOM도 버전 지정도 필요 없습니다.
 - 프로파일은 JVM 하나를 재사용해 시험을 실행합니다. 그래야 `rerunFailingTestsCount`의 재시도를 한 시험의 시도로 셉니다.
 
-래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나거나 그 자리에 링크를 남기면 실패합니다. 그래서 이전 실행의 파일이나 다른 곳의 파일이 이번 실행의 파일로 통과하지 않습니다. 어댑터가 거부하는 경로([파일](#파일) 참고)와 링크, 정션, 파일을 거쳐 가는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
+래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven에는 같은 폴더의 이번 실행만의 이름에 쓰게 한 뒤 지정한 경로로 옮깁니다(테스트가 실패해도 옮깁니다). Maven이 파일을 쓰지 않고 끝나거나 그 자리에 링크를 남기면 실패합니다. 그래서 이전 실행이나 다른 실행의 파일, 다른 곳의 파일이 이번 실행의 파일로 통과하지 않습니다. 어댑터가 거부하는 경로([파일](#파일) 참고)와 링크, 정션, 파일을 거쳐 가는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -453,10 +453,11 @@ class TestStore:
 - 둘 다 이 이름 그대로 가져오거나 `veridger_sdk.veridger_case`처럼 씁니다.
 - 시험의 이름은 모듈, 선언한 클래스, 함수입니다. 예: `pkg.test_cart.TestStore.test_saves`.
 
-플러그인은 클래스를 Python과 똑같이 봅니다. `tests-scan`은 파일을 하나씩 읽고 실행하지 않으므로 세 가지 제한이 있습니다.
+플러그인은 클래스를 Python과 똑같이 봅니다. `tests-scan`은 파일을 하나씩 읽고 실행하지 않으므로 네 가지 제한이 있습니다.
 
 - 다른 모듈에 있는 기반 클래스를 보지 못합니다. 거기에서 종류를 물려받는 클래스에는 종류를 다시 적습니다.
 - `pytestmark`는 모듈이나 클래스에서 `=`, `+=`, `del`로 직접 정하고 값이 그 자리에 적힌 마크일 때만 읽습니다. 리스트와 튜플은 `+`로 잇거나 `*`로 펼칠 수 있습니다. 조건 안의 대입이나 호출로 얻은 값은 파일과 줄을 알리며 거부합니다.
+- `pytest`나 `mark` 같은 이름에 소스가 자기 값(상수, 리스트, 딕셔너리, `lambda`, 컴프리헨션 같은 적어 놓은 값, `SimpleNamespace(...)`, 함수, 클래스)을 준 뒤 그 이름에서 읽은 마크는 파일과 줄을 알리며 거부합니다.
 - `skipif`, `skipIf`, `skipUnless`는 조건이 리터럴이거나 리터럴에 `not`을 붙인 것일 때만 판단합니다. 조건이 그 밖의 식인 시험은 매니페스트에 켜진 채로 남고, 플러그인은 조건이 참이면 꺼진 시험으로 알립니다.
 
 소스는 UTF-8이어야 합니다.
@@ -519,7 +520,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 - `--unnumbered`는 파일을 쓰지 않고 번호 없는 시험을 나열합니다. `--out`과 `--unnumbered`가 모두 없으면 개수와 앞쪽 시험을 출력합니다.
 - JUnit 5, JUnit 4, TestNG는 Java 파일의 import로 구분합니다.
 - JavaScript와 Python 파일은 그 언어로 읽습니다. 스캐너가 자신이 담고 있는 `veridger-js-discover.js`를 `node`(22 이상)로, `veridger_discover.py`를 `python3`이나 `python`(3.10 이상) 가운데 `PATH`에서 먼저 나오는 것으로 실행하므로, 켜 둔 가상 환경을 씁니다. 런타임이 없으면 무엇을 시도했는지 알립니다. 그 언어는 `--lang`으로 뺄 수 있습니다.
-- `.git`, `node_modules`, `build`, `target`, `.venv` 같은 도구와 빌드의 폴더, 2 MiB보다 큰 파일은 건너뛰고 링크는 따라가지 않습니다.
+- `.git`, `node_modules`, `build`, `target`, `.venv` 같은 도구와 빌드의 폴더는 건너뛰고 링크는 따라가지 않습니다. 그 밖의 소스는 파일이 아무리 크거나 깊이 있어도 읽습니다.
 - `--ci --project=<id> --operation-key=<key>`는 CI 자격 증명으로 매니페스트를 동기화합니다. 키는 CI 작업 ID처럼 실행마다 하나를 정합니다. 실패 뒤 같은 키로 같은 명령을 다시 실행해도 두 번 동기화하지 않습니다.
 
 모든 옵션은 [운영 문서](administration.ko.md)에 있습니다.

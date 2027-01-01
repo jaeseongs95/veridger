@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.apache.catalina.connector.ClientAbortException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -63,13 +64,17 @@ class FileToolsTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Path home;
     private final StateFolder state;
-    @AutoClose
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
     private final RunningProgram program;
     @AutoClose
     private final FakeServer server = FakeServer.ofHttp1();
     private final Agent agent;
+
+    @AfterEach
+    void endTheClientOfTheTest() {
+        http.shutdownNow();
+    }
 
     FileToolsTest(@TempDir Path home) throws Exception {
         this.home = home.toRealPath();

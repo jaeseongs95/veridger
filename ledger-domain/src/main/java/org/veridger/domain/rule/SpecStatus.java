@@ -2,7 +2,10 @@
 
 package org.veridger.domain.rule;
 
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.value.Evidence;
@@ -14,6 +17,17 @@ import org.veridger.domain.value.SessionKey;
  */
 public enum SpecStatus implements LifecycleState {
     DRAFT, PLANNED, ACTIVE, BLOCKED, COMPLETED, VERIFIED, CANCELLED;
+
+    /** The states in which the record counts as finished: it takes no further work. */
+    public static final Set<SpecStatus> CLOSED = Collections.unmodifiableSet(EnumSet.of(VERIFIED, CANCELLED));
+
+    /**
+     * Whether the two names alone allow a move to {@code to}; evidence, deliverables and the independence of the
+     * reviewer are checked by the transition itself.
+     */
+    public boolean allows(SpecStatus to) {
+        return this != to && (to != VERIFIED || this == COMPLETED);
+    }
 
     @Override
     public boolean verification() {
@@ -38,7 +52,7 @@ public enum SpecStatus implements LifecycleState {
             throw evidenceRequired(to);
         }
         if (to == VERIFIED) {
-            if (this != COMPLETED) {
+            if (!allows(to)) {
                 throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(name(), to.name()));
             }
             if (!evidence.provided()) {

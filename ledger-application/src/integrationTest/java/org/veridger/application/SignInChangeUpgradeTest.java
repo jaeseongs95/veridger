@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -20,6 +22,7 @@ import org.veridger.apptest.LedgerTestInfrastructure.SchemaMigrated;
 import org.veridger.apptest.LedgerTestSettings;
 import org.veridger.apptest.SignInChangeV34Families;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * FUP-09: an installation upgraded from V34 whose live admin session families were signed in under an earlier sign-in. The
@@ -28,6 +31,7 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
  * configured sign-in no longer admits.
  */
 @VeridgerKind("INT")
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
 class SignInChangeUpgradeTest {
 
     private static final SignInBinding CONFIGURED = SignInChangeV34Families.CONFIGURED;

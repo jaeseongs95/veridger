@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.env.Environment;
 import org.veridger.commandline.UsageException;
 import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.deploy.DeployLayout.Platform;
@@ -58,13 +59,18 @@ interface ServicePlatform extends HostPaths {
 
     /**
      * Refuses another service account than the one of the installation that is there: its secrets, its keys and its data are made
-     * for that one, and the services could not read them.
+     * for that one, and the services could not read them. The change to virtual accounts is the one that the installer makes: it
+     * gives the files to them.
      *
+     * @param settings where the installer says that the run is its own ({@link DeployOptions#INSTALLER_CHANGES_ACCOUNT})
      * @throws UsageException SERVICE_ACCOUNT_CHANGED naming the account of the installation
      */
-    default void requireSameServiceAccount(DeployLayout layout, @Nullable Path root) throws IOException {
+    default void requireSameServiceAccount(DeployLayout layout, @Nullable Path root, Environment settings) throws IOException {
         Optional<String> installed = installedServiceAccount(layout, root);
-        if (installed.isPresent() && !Objects.equals(installed.orElseThrow(), layout.serviceAccount())) {
+        boolean changedByInstaller = layout.usesVirtualAccounts()
+                && settings.getProperty(DeployOptions.INSTALLER_CHANGES_ACCOUNT, Boolean.class, false);
+        if (installed.isPresent() && !Objects.equals(installed.orElseThrow(), layout.serviceAccount())
+                && !changedByInstaller) {
             throw new UsageException(ServerErrorCode.SERVICE_ACCOUNT_CHANGED, installed.orElseThrow());
         }
     }

@@ -20,7 +20,12 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -29,16 +34,11 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
-import org.veridger.domain.value.IdOrder;
-import org.veridger.domain.value.MaxRows;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
-import org.springframework.validation.annotation.Validated;
-import org.veridger.domain.error.ValidationIssue;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.validation.Inconsistencies;
 import org.veridger.domain.validation.SelfConsistent;
+import org.veridger.domain.value.IdOrder;
+import org.veridger.domain.value.MaxRows;
 
 /**
  * The verification records of the issues, specifications and tasks: written once and never changed (the application account has
@@ -82,9 +82,9 @@ public class VerificationRepository {
                     .when((ruleId == null) != (ruleVerNo == null), "rule_ver_no", ValidationReason.REQUIRED_WHEN_SET, "rule_id").list();
         }
 
-        public Item(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
+        public static Item of(int no, String what, @Nullable String how, @Nullable String expected, @Nullable String actual,
                 CheckOutcome outcome) {
-            this(no, what, how, expected, actual, outcome, null, null);
+            return new Item(no, what, how, expected, actual, outcome, null, null);
         }
     }
 
@@ -164,6 +164,13 @@ public class VerificationRepository {
             + " UNION SELECT waived_by FROM verification_waiver ORDER BY author";
     private static final String AUTHORS_OF_PROJECT = "SELECT created_by AS author FROM verification WHERE project_id = :project"
             + " UNION SELECT waived_by FROM verification_waiver WHERE project_id = :project ORDER BY author";
+
+    /* The history rows that are a return of reported work by a reviewer, and the two statements over them. */
+    private static final String A_RETURN = "entity = :entity AND op = :operation "
+            + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL";
+    private static final String LAST_RETURN = "SELECT MAX(id) FROM history WHERE entity_id = :target AND " + A_RETURN;
+    private static final String RETURNED_AMONG =
+            "SELECT DISTINCT entity_id FROM history WHERE entity_id IN (:ids) AND " + A_RETURN;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -402,14 +409,24 @@ public class VerificationRepository {
      */
     public OptionalLong lastReturn(DeliverableTarget entity, String targetId) {
         Objects.requireNonNull(entity, "entity");
+        Optional<Long> id = returns(LAST_RETURN, entity)
+                .param("target", targetId).query(Long.class).optional();
+        return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
+    }
+
+    /** Those of {@code targetIds} whose work a reviewer ever returned, in one statement per chunk of ids. */
+    public List<String> returnedAmong(DeliverableTarget entity, Collection<String> targetIds) {
+        return InLists.read(List.copyOf(targetIds),
+                chunk -> returns(RETURNED_AMONG, entity).param("ids", chunk).query((rs, _) -> rs.getString(1)).list());
+    }
+
+    /** A statement over the history rows that are a return of reported work of {@code entity} by a reviewer. */
+    private JdbcClient.StatementSpec returns(String statement, DeliverableTarget entity) {
         String from = entity == DeliverableTarget.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name();
         String to = entity == DeliverableTarget.ISSUE ? IssueStatus.OPEN.name() : TaskState.ACTIVE.name();
-        Optional<Long> id = jdbc.sql("SELECT MAX(id) FROM history WHERE entity = :entity AND entity_id = :target AND op = :operation "
-                + "AND from_state = :from AND to_state = :to AND login = :login AND source_ref IS NULL")
-                .param("entity", entity.name()).param("target", targetId).param("operation", HistoryOp.TRANSITION.name())
-                .param("from", from).param("to", to)
-                .param("login", Channel.REVIEWER.login()).query(Long.class).optional();
-        return id.map(OptionalLong::of).orElseGet(OptionalLong::empty);
+        return jdbc.sql(statement)
+                .param("entity", entity.name()).param("operation", HistoryOp.TRANSITION.name())
+                .param("from", from).param("to", to).param("login", Channel.REVIEWER.login());
     }
 
     /** The history row that created a record, or empty while it is not written yet (a batch writes its history last). */

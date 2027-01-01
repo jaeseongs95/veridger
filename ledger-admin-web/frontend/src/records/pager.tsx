@@ -33,7 +33,8 @@ function useRowsOfTheWindow(paging: Paging, shown: number, sizes: number[] | und
     if (!sizes?.length || paging.number !== 1 || reread.has(props) || new URLSearchParams(url.split("?", 2)[1]).has("limit")) return;
     if (flashKey || flashWarningKey || dialogRefused || Object.keys(errors ?? {}).length > 0) return;
     const chosen = chosenRows();
-    const wanted = chosen !== null && sizes.includes(chosen) ? chosen : fittingRows(nav.current?.previousElementSibling, sizes, paging.limit);
+    const wanted =
+      chosen !== null && sizes.includes(chosen) ? chosen : fittingRows(nav.current?.previousElementSibling, sizes, paging.limit);
     // a list that is shown whole stays so
     if (wanted === null || wanted === paging.limit || !(paging.nextHref || shown > wanted)) return;
     reread.add(props);
@@ -55,7 +56,7 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
     { href: paging.nextHref, label: t("paging.next"), icon: <ChevronRight />, rel: "next" },
   ];
   return (
-    <nav ref={nav} aria-label={t("paging.label")} className="flex items-center gap-2 text-sm text-muted">
+    <nav ref={nav} aria-label={t("paging.label")} className="flex flex-wrap items-center gap-2 text-sm text-muted">
       <p className="mr-auto tabular-nums">{total === null || total === undefined ? t("ui.range", range) : t("ui.rangeOf", range, total)}</p>
       {/* a list that fits on the smallest page has nothing to choose */}
       {sizes && sizes.length > 0 && (paging.previousHref || paging.nextHref || shown > Math.min(...sizes)) && (
@@ -66,13 +67,17 @@ export function Pager({ paging, total, shown, sizes }: { paging: Paging; total?:
           options={sizes.map((size) => ({ value: String(size), label: t("ui.rows", size) }))}
           onChange={(event) => {
             chooseRows(Number(event.target.value));
-            router.get(sized(url, event.target.value));
+            router.get(sized(url, event.target.value), {}, { preserveState: true });
           }}
         />
       )}
       {(paging.previousHref || paging.nextHref) &&
         steps.map((step) =>
-          step.href ? <ButtonLink key={step.rel} rel={step.rel} href={step.href} label={step.label} icon={step.icon} /> : <Button key={step.rel} label={step.label} icon={step.icon} disabled />,
+          step.href ? (
+            <ButtonLink key={step.rel} keep rel={step.rel} href={step.href} label={step.label} icon={step.icon} />
+          ) : (
+            <Button key={step.rel} label={step.label} icon={step.icon} disabled />
+          ),
         )}
     </nav>
   );

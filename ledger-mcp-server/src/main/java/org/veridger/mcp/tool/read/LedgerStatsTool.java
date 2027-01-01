@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -24,11 +25,12 @@ public class LedgerStatsTool implements ToolAdapter {
     }
 
     @McpTool(name = "ledger_stats", description = "tool.ledger_stats", generateOutputSchema = true)
-    public ReadOutputs.Stats stats(@McpToolParam(description = "param.project", required = false) String project,
-            @McpToolParam(description = "param.bucket", required = false) String bucket,
-            @McpToolParam(description = "param.milestone", required = false) String milestone,
-            @McpToolParam(description = "param.milestone_filter_id", required = false) String milestone_id,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+    public ReadOutputs.Stats stats(
+            @McpToolParam(description = "param.project", required = false) @Nullable String project,
+            @McpToolParam(description = "param.bucket", required = false) @Nullable String bucket,
+            @McpToolParam(description = "param.milestone", required = false) @Nullable String milestone,
+            @McpToolParam(description = "param.milestone_filter_id", required = false) @Nullable String milestone_id,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return ReadOutputs.stats(reads.stats(_hostAttestation,
                 new StatsService.StatsQuery(project, bucket, milestone, milestone_id)));
     }

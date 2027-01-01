@@ -39,3 +39,16 @@ test(
     expect(selectors).toEqual(expect.arrayContaining(["*", "::before", "::after"]));
   }),
 );
+
+test(
+  "what one family of devices needs stands in the sheet of that family, which the shared sheet imports",
+  veridgerCase("PG_LEDGER_MCP-TC-CLI-1746", () => {
+    const shared = readFileSync("src/styles.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const device of ["desktop", "tablet", "phone"]) {
+      expect(shared, device).toContain(`@import "./devices/${device}/styles.css";`);
+      expect(readFileSync(`src/devices/${device}/styles.css`, "utf8"), device).toContain(`[data-device="${device}"]`);
+    }
+    // only the variant for touch pages names a device in the shared sheet
+    expect(shared.split("\n").filter((line) => line.includes("data-device") && !line.startsWith("@custom-variant"))).toEqual([]);
+  }),
+);

@@ -6,15 +6,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
-import java.time.Duration;
-import java.util.List;
-import org.springframework.util.unit.DataSize;
-import org.veridger.application.ServiceAccountProperties;
+import org.veridger.admin.AdminTestBeans;
 import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
-import org.veridger.application.attachment.PrivateFiles;
-import org.veridger.files.WindowsServiceAccount;
 
 /**
  * The attachment folders of the tests of the attachments page, with a second folder that the owner may choose for new uploads
@@ -39,10 +32,9 @@ public abstract class AttachmentFolders {
 
     /** Makes a key in the key folder as the CLI makes it; returns its id. */
     static String newKey(Path directory, Path keyDirectory) {
-        AttachmentProperties properties = new AttachmentProperties(directory, keyDirectory, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64),
-                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), List.of());
-        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
-        return new AttachmentKeys(properties, files, new SecureRandom(), List::of).create();
+        try (AdminTestBeans beans = new AdminTestBeans()) {
+            return beans.open(AdminTestBeans.attachmentsIn(directory, keyDirectory, "placeholder"),
+                    AdminTestBeans.Attachments.class).getBean(AttachmentKeys.class).create();
+        }
     }
 }

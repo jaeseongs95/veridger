@@ -23,6 +23,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +45,6 @@ import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
-import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
@@ -55,6 +56,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
@@ -86,6 +88,7 @@ class OAuthConsoleAndCiWebTest {
     private final OidcTrustService trusts;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7789")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("each of the 7 tabs of /oauth is served in English and in Korean and is the one that the page is told is open")
     void allSevenTabsAreServedInEnAndKo() throws Exception {
@@ -105,6 +108,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7790")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("the default /oauth page is told of the step-up state, and its step-up actions are refused until the token re-auth")
     void defaultOAuthPageIsToldOfTheStepUpState() throws Exception {
@@ -142,6 +146,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7791")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Consent binding rejects missing/mismatched/replayed consentId with 409 without consuming live consents, and the page is given the target host")
     void consentBindingAndHostOnApproveButton() throws Exception {
@@ -218,6 +223,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7792")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Operational state PAUSED returns 503 and OFF returns 404 on /oauth/authorize and consent")
     void pausedAndOffGateAuthorizeEndpoints() throws Exception {
@@ -266,6 +272,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7793")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Token step-up re-auth protects DCR settings, pending consent clear, unused DCR prune, and revoke-all; connection filter & revoke-selected work")
     void tokenStepUpAndConnectionsManagement() throws Exception {
@@ -373,6 +380,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7794")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Signing keys tab is given a JWKS preview, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
     void signingKeysRetireAndRotationRequest() throws Exception {
@@ -384,11 +392,6 @@ class OAuthConsoleAndCiWebTest {
                 VALUES (:kid, :pub, 'VERIFY_ONLY', :createdAt)
                 """).param("kid", verifyKeyId).param("pub", publicKeyBase64)
                 .param("createdAt", Timestamp.from(clock.instant().minusSeconds(60))).update();
-        // the requests of other tests that would refuse this one: the open ones and those within the cooldown
-        jdbc.sql("DELETE FROM oauth_key_request WHERE fulfilled_at IS NULL OR requested_at > :cooldownStart")
-                .param("cooldownStart", Timestamp.from(clock.instant().minus(OAuthKeyAdminService.ROTATION_COOLDOWN)))
-                .update();
-
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
 
@@ -413,19 +416,22 @@ class OAuthConsoleAndCiWebTest {
         assertThat(jdbc.sql("SELECT key_state FROM oauth_signing_key WHERE key_id = :kid")
                 .param("kid", verifyKeyId).query(String.class).single()).isEqualTo("RETIRED");
 
-        // Queue rotation request once; second immediate request hits 409 cooldown/pending limit
-        owner.perform(owner.form("/oauth/keys/rotate", Form.of(
-                        "note", "Scheduled rotation",
-                        "returnTo", "/oauth?tab=keys"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=keys&limit=25"));
-        owner.perform(owner.form("/oauth/keys/rotate", Form.of(
-                        "note", "Duplicate rotation",
-                        "returnTo", "/oauth?tab=keys"), csrf)
-                        .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isConflict());
+        try (OAuthApiTest.SetAsideKeyRequests _ = OAuthApiTest.SetAsideKeyRequests.of(jdbc, clock)) {
+            // Queue rotation request once; second immediate request hits 409 cooldown/pending limit
+            owner.perform(owner.form("/oauth/keys/rotate", Form.of(
+                            "note", "Scheduled rotation",
+                            "returnTo", "/oauth?tab=keys"), csrf))
+                    .andExpect(redirectedUrl("/oauth?tab=keys&limit=25"));
+            owner.perform(owner.form("/oauth/keys/rotate", Form.of(
+                            "note", "Duplicate rotation",
+                            "returnTo", "/oauth?tab=keys"), csrf)
+                            .accept(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isConflict());
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7795")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("/projects/{id}/ci manages CI tokens (one-time reveal, blocked on admin API) and vendor-neutral OIDC trust policies with step-up, reflected in /oauth?tab=ci and audit tab")
     void projectCiTokensAndOidcTrustLifecycle() throws Exception {
@@ -519,6 +525,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9758")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
             + "named and told what is wrong with it")
@@ -548,6 +555,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10138")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("The state of an OIDC trust policy is changed only from the version that the page showed, on the project page and on the OAuth page: an earlier version is refused with VERSION_CONFLICT and the page of the refusal keeps it, a form without a version is incomplete, and the policy keeps its state")
     void aTrustPolicyIsChangedFromTheVersionShown() throws Exception {
@@ -593,7 +601,7 @@ class OAuthConsoleAndCiWebTest {
 
     private String registerDcr(String name) {
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(name, List.of(CALLBACK_URI),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }

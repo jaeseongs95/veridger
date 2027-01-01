@@ -10,12 +10,12 @@ import java.util.Set;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class AttachmentsPrepareCommand implements Command {
+public class AttachmentsPrepareCommand implements LedgerCommand {
 
     static final String NAME = "name";
 
@@ -44,7 +44,8 @@ public class AttachmentsPrepareCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -52,7 +53,7 @@ public class AttachmentsPrepareCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         Path file = parsePath(call, operands.getFirst());
-        String overrideName = CliOptions.valueOrNull(arguments, NAME);
+        String overrideName = CliOptions.valueOrNull(context, NAME);
         PreparedFile prepared = onGiven(file, operands.getFirst(), () -> PreparedFile.of(file, overrideName));
         call.output().info(json.writeValueAsString(prepared));
     }

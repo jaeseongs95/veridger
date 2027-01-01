@@ -4,6 +4,7 @@ package org.veridger.mcp.tool.attachment;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -34,8 +35,8 @@ public class ArtifactBeginTool implements ToolAdapter {
     public AttachmentOutputs.Begun begin(
             @McpToolParam(description = "param.artifact_operation_key") String operationKey,
             @McpToolParam(description = "param.artifact_files") List<BeginFileInput> files,
-            @McpToolParam(description = "param.artifact_purpose", required = false) String purpose,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.artifact_purpose", required = false) @Nullable String purpose,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return AttachmentOutputs.begun(
                 flow.start(_hostAttestation, operationKey, BeginFileInput.files(files), purpose), uploads,
                 transfer.url());

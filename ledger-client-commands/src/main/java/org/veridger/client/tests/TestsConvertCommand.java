@@ -2,6 +2,7 @@
 
 package org.veridger.client.tests;
 
+import java.util.function.Supplier;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -13,14 +14,14 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.Command;
+import org.veridger.commandline.LedgerCommand;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
@@ -51,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class TestsConvertCommand implements Command {
+public class TestsConvertCommand implements LedgerCommand {
 
     static final String OUT = "out";
     static final String SUITE = "suite";
@@ -63,6 +64,7 @@ public class TestsConvertCommand implements Command {
     private static final int PREVIEW_CASES = 5;
 
     private final JsonMapper json;
+    private final Supplier<XmlCaseMerger> mergers;
 
     @Override
     public ClientCommand name() {
@@ -75,17 +77,18 @@ public class TestsConvertCommand implements Command {
     }
 
     @Override
-    public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
+    public void run(CommandContext context, CommandCall call) {
+        List<String> operands = CliOptions.operands(context);
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
-        String outOption = CliOptions.valueOrNull(arguments, OUT);
+        String outOption = CliOptions.valueOrNull(context, OUT);
         Path target = outOption == null ? null : NewTarget.checked(call, outOption);
-        String suite = Objects.requireNonNullElse(TestsScanCommand.label(arguments, SUITE), DEFAULT_SUITE);
-        String variant = TestsScanCommand.label(arguments, VARIANT);
+        String suite = Objects.requireNonNullElse(TestsScanCommand.label(context, SUITE), DEFAULT_SUITE);
+        String variant = TestsScanCommand.label(context, VARIANT);
         List<Path> files = TestFileSet.expand(call, operands);
 
-        XmlCaseMerger merger = new XmlCaseMerger();
+        XmlCaseMerger merger = mergers.get();
         for (Path file : files) {
             read(file, merger, call.messages());
         }

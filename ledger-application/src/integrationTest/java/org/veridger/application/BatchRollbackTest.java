@@ -33,9 +33,9 @@ class BatchRollbackTest {
         String actor = s.actorWith("issue");
         String operationKey = Scenario.uuid();
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("created by the batch")), Scenario.REASON, null,
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("created by the batch")), Scenario.REASON, null,
                         null),
-                new BatchOpInput.Transition("issue", existing.id(), 9L, "DISPUTED", Scenario.REASON,
+                BatchOpInput.Transition.of("issue", existing.id(), 9L, "DISPUTED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, null));
         LedgerException e = Expect.failure(() -> s.bean(BatchService.class).batch(actor, operationKey, ops),
                 ConflictCode.VERSION_CONFLICT);

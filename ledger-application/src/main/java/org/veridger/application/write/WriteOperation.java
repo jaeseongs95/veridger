@@ -84,6 +84,11 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return resolve(command);
     }
 
+    /** As {@link #resolve(WriteCommand, Channel)} for an operation that reads a code list here, which a batch reads once. */
+    Resolution resolve(C command, Channel channel, @Nullable BatchBuffer batch) {
+        return resolve(command, channel);
+    }
+
     /** Whether {@link WriteContext#authorize} automatically enforces the lockless work-rule ACK gate. */
     protected boolean enforceRulesAck() {
         return true;
@@ -96,6 +101,11 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
 
     /** Validates and normalises the input; the work is run only when the receipt is new. */
     protected abstract Prepared<R> prepare(C command);
+
+    /** As {@link #prepare(WriteCommand)} for an operation that reads a code list here, which a batch reads once. */
+    Prepared<R> prepare(C command, @Nullable BatchBuffer batch) {
+        return prepare(command);
+    }
 
     /**
      * The targets that the call needed when it was answered, for the replay of an answer that is stored. By default
@@ -120,7 +130,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * to {@code boundOperationKey}, the operation key of the whole batch, while the operation has a key of its own
      * (derived from the key of the batch and its position).
      */
-    public final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command) {
+    public final R run(@Nullable String actor, @Nullable String boundOperationKey, Channel channel, C command) {
         return run(actor, boundOperationKey, channel, command, null);
     }
 
@@ -128,17 +138,19 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * Package-private entry for {@link BatchService}: passes {@code batch} through {@link WriteContext} so locks and
      * deferred counter/history flushes obey the global canonical lock order across all operations in the batch.
      */
-    final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
+    final R run(@Nullable String actor, @Nullable String boundOperationKey, Channel channel, C command,
             @Nullable BatchBuffer batch) {
-        return run(channel, command, batch, (lookup, answered) -> tools.gate().open(actor, boundOperationKey, channel, lookup,
-                answered, batch == null ? null : batch::isAuthorized));
+        return run(channel, command, batch, (lookup, answered) -> batch == null
+                ? tools.gate().open(actor, boundOperationKey, channel, lookup, answered, null)
+                : tools.gate().admit(tools.gate().verifyAuthor(actor, boundOperationKey, batch.hostKeys()), channel, lookup,
+                        answered, batch::isAuthorized));
     }
 
     /**
      * The receipt of an earlier call of this author under the key, for a service that does work before the write and must not do
      * it for a key that is answered already. Must be called inside a transaction.
      */
-    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, String operationKey) {
+    final ReceiptService.LoadedReceipt receiptOf(AuthorId author, @Nullable String operationKey) {
         return tools.receipts().find(author, operationKey);
     }
 
@@ -146,7 +158,8 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * As {@link #receiptOf(AuthorId, String)} for the {@code actor} of a call, verified as the write verifies it and holding
      * the grant of the write, {@code scope} on {@code projectId}.
      */
-    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, String operationKey, Scope scope, String projectId) {
+    final ReceiptService.LoadedReceipt receiptOf(@Nullable String actor, @Nullable String operationKey, Scope scope,
+            String projectId) {
         AuthorId author = tools.gate().verifyAuthor(actor, operationKey);
         tools.gate().requireLive(author, new Target(ProjectId.of(projectId), scope));
         return receiptOf(author, operationKey);
@@ -171,7 +184,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
     private R run(Channel channel, C command, @Nullable BatchBuffer batch,
             BiFunction<Supplier<Resolution>, AnsweredCall, GateSession> open) {
         AtomicReference<ReceiptService.@Nullable LoadedReceipt> preloadedReceipt = new AtomicReference<>();
-        GateSession session = open.apply(() -> resolve(command, channel),
+        GateSession session = open.apply(() -> resolve(command, channel, batch),
                 (author, now) -> {
                     ReceiptService.LoadedReceipt found = tools.receipts().find(author, command.operationKey());
                     preloadedReceipt.set(found);
@@ -184,7 +197,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
 
     /** For authenticated owner-console calls made within the corresponding service boundary. */
     final R runAsOwner(C command) {
-        return execute(new GateSession(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
+        return execute(GateSession.of(AuthorId.OWNER, Channel.ADMIN), command, null, null).result();
     }
 
     /**
@@ -217,7 +230,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return session.bind(() -> {
             Reason reason = Reason.of(command.reason());
             OperationKey operationKey = OperationKey.parse(command.operationKey());
-            Prepared<R> prepared = prepare(command);
+            Prepared<R> prepared = prepare(command, batch);
             Sha256 digest = CanonicalPayload.digest(operation.name(),
                     prepared.payload().text("reason", reason.text()));
             // a replay returns the stored response; the first call writes and stores its response in the receipt
@@ -235,7 +248,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                 }
                 case ReceiptService.Reservation.Reserved<R> _ -> {
                     R result = prepared.execute().apply(
-                            new WriteContext(session, reason, operationKey, batch, enforceRulesAck()));
+                            WriteContext.of(session, reason, operationKey, batch, enforceRulesAck()));
                     if (batch == null) {
                         tools.receipts().finish(operationKey, session.author(), result);
                     } else {

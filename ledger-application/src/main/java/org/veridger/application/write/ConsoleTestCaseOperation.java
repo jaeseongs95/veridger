@@ -49,6 +49,7 @@ public class ConsoleTestCaseOperation {
     public static final String REASON_EDIT = "Test case updated by the owner at the admin console";
     public static final String REASON_LINK = "Test case milestone link updated by the owner at the admin console";
     public static final String REASON_SPEC_LINK = "Test case specification link updated by the owner at the admin console";
+    public static final String REASON_MOVE = "Test scope moved by the owner at the admin console";
     public static final String REASON_BULK_LINK = "Bulk test case milestone link performed by the owner at the admin console";
 
     /** Input for creating a test case from {@code /tests/new}. */
@@ -129,6 +130,18 @@ public class ConsoleTestCaseOperation {
     }
 
     /**
+     * Moves the whole test scope of an issue or a task to another milestone from the owner console, with the same operation as
+     * {@code ledger_batch op=test_link action=move}.
+     */
+    public void moveScope(OwnerIdentity owner, HistoryEntity entity, String id, @Nullable String projectId,
+            @Nullable String milestoneId, @Nullable String reason, String operationKey) {
+        Objects.requireNonNull(owner);
+        testLinks.runAsConsole(owner, new TestLinkCommand(operationKey, ProjectId.of(projectId).value(), entity.token(),
+                VisibleText.token(id), TestLinkAction.MOVE.token(), VisibleText.token(milestoneId), null, null, null, null,
+                null, null, Objects.requireNonNullElse(VisibleText.text("reason", reason, true, true), REASON_MOVE)));
+    }
+
+    /**
      * Links a case to a specification that it checks from the owner console, or takes the link of that number away, with the same
      * operation as {@code ledger_batch op=test_link}.
      */
@@ -195,7 +208,7 @@ public class ConsoleTestCaseOperation {
         }
         if (!toAdd.isEmpty()) {
             caseMilestones.linkAll(held, toAdd);
-            WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
+            WriteContext ctx = WriteContext.of(GateSession.of(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(REASON_BULK_LINK), operationKey);
             Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);
             ChangeSet changes = ChangeSet.empty()

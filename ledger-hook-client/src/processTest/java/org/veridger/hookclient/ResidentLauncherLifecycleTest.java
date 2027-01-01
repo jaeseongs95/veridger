@@ -14,80 +14,40 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.time.Duration;
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.BroadAccess;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
 /** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
 @VeridgerKind("CLI")
 class ResidentLauncherLifecycleTest {
 
-    /** Ends the process of this pid and waits for its exit handle to finish. */
+    /** Ends the process of this pid, with what it started, and waits until it is gone. */
     static void terminatePid(long pid) {
-        ProcessHandle.of(pid).ifPresent(ResidentLauncherLifecycleTest::end);
-    }
-
-    private static void end(ProcessHandle handle) {
-        handle.destroyForcibly();
-        handle.onExit().orTimeout(10, TimeUnit.SECONDS).exceptionally(ignored -> handle).join();
+        try (ChildProcesses program = new ChildProcesses()) {
+            program.track(pid);
+        }
     }
 
     /**
-     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s. On Windows a process has its exit code before its
-     * files are closed, and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
+     * Removes the runtime folder of the copies of the jar. On Windows a process has its exit code before its files are closed,
+     * and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
      */
-    static void awaitRuntimeCleanup(Path home) throws InterruptedException {
-        Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
-        if (!Waits.until(Duration.ofSeconds(5), () -> !Files.exists(runtimeDir) || tryDeleteTree(runtimeDir))) {
-            tryDeleteTree(runtimeDir);
+    static void awaitRuntimeCleanup(Path home) throws IOException, InterruptedException {
+        try (ChildProcesses ended = new ChildProcesses()) {
+            ended.release(home.resolve(".veridger").resolve("resident-runtime"));
         }
-    }
-
-    private static boolean tryDeleteTree(Path root) {
-        if (!Files.exists(root)) {
-            return true;
-        }
-        try (Stream<Path> walk = Files.walk(root)) {
-            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
-            }
-            return !Files.exists(root);
-        } catch (IOException busy) {
-            return false;
-        }
-    }
-
-    /** Ends every process that was started for this state folder, found by its command line. */
-    private static void terminateProgramsOf(StateFolder state) {
-        String stateDir = state.directory().toString();
-        long selfPid = ProcessHandle.current().pid();
-        ProcessHandle.allProcesses().filter(candidate -> candidate.pid() != selfPid && matchesStateDirectory(candidate, stateDir))
-                .toList().forEach(ResidentLauncherLifecycleTest::end);
-    }
-
-    private static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
-        var info = handle.info();
-        if (info.arguments().isPresent()) {
-            for (String arg : info.arguments().get()) {
-                if (stateDir.equals(arg)) {
-                    return true;
-                }
-            }
-        }
-        return info.commandLine().map(line -> line.contains(stateDir)).orElse(false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1428")
@@ -154,7 +114,7 @@ class ResidentLauncherLifecycleTest {
     void ensureRunningRetiresOlderBuildGracefullyAndStartsReplacement(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, ReadyResidentStub.class));
 
-        try (SleepingProcess old = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
+        try (SleepingProcess old = new SleepingProcess();
                 StopServer stopServer = new StopServer(200, old::end)) {
             ResidentAddress oldAddress = old.address(stopServer.port(), "old-build-v0");
             setup.publish(oldAddress);
@@ -166,8 +126,8 @@ class ResidentLauncherLifecycleTest {
             assertThat(replacement.build()).isEqualTo(setup.jar().build());
             assertThat(replacement.pid()).isNotEqualTo(oldAddress.pid());
         } finally {
-            terminateProgramsOf(setup.state());
-            // the replacement is named by the address file too, should its command line not be readable here
+            HookClientStartDeadlineTest.endStubs(setup.state());
+            // the replacement is named by the address file too, should it not have named itself yet
             setup.addressFile().read().ifPresent(address -> terminatePid(address.pid()));
             awaitRuntimeCleanup(setup.home());
         }
@@ -191,7 +151,7 @@ class ResidentLauncherLifecycleTest {
     void ensureRunningForceDestroysStubbornOlderBuild(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
 
-        try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
+        try (SleepingProcess stubborn = new SleepingProcess();
                 StopServer stopServer = new StopServer(200, () -> { })) {
             // the wait for the program that does not end is as long as in the product, on a clock that jumps over it
             assertForcedEndThenFailedStart(setup, setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), stubborn,
@@ -206,7 +166,7 @@ class ResidentLauncherLifecycleTest {
     void ensureRunningForceDestroysUnreachableOlderBuild(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
 
-        try (SleepingProcess unreachable = new SleepingProcess(SleepingProcess.UNTIL_ENDED)) {
+        try (SleepingProcess unreachable = new SleepingProcess()) {
             assertForcedEndThenFailedStart(setup, setup.launcher(), unreachable, StopServer.closedPort());
         }
     }
@@ -216,12 +176,19 @@ class ResidentLauncherLifecycleTest {
     @DisplayName("awaitGone waits until a short-lived process exits and propagates thread interruption as ResidentException")
     void awaitGoneWaitsForExitAndHandlesInterruption(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
-        ResidentLauncher launcher = setup.launcher();
+        FakeTicker ticker = new FakeTicker();
 
-        try (SleepingProcess shortLived = new SleepingProcess(Duration.ofMillis(120))) {
-            launcher.awaitGone(shortLived.address(12345, setup.jar().build()));
-            shortLived.assertEnded();
+        // the process ends during the first pause of the wait, so the wait has seen it alive and then gone
+        try (SleepingProcess shortLived = new SleepingProcess()) {
+            ticker.beforePause(() -> {
+                shortLived.end();
+                shortLived.assertEnded();
+            });
+            setup.launcher(ticker).awaitGone(shortLived.address(12345, setup.jar().build()));
+            assertThat(ticker.pauses()).isEqualTo(1);
         }
+
+        ResidentLauncher launcher = setup.launcher();
 
         ResidentAddress self = setup.ownAddress(12345);
         Thread.currentThread().interrupt();
@@ -287,6 +254,7 @@ class ResidentLauncherLifecycleTest {
     public static final class ReadyResidentStub {
 
         static void main(String[] args) throws IOException, InterruptedException {
+            StubJar.Program.name(Path.of(args[1]), "stub-" + ProcessHandle.current().pid());
             StubJar.Program.publish(Path.of(args[1]), "54321", args[2]);
             Thread.sleep(15_000L);
         }

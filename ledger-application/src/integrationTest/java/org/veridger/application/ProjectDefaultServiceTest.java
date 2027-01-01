@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -27,6 +28,7 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -52,6 +54,12 @@ class ProjectDefaultServiceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** One default project exists for the whole database: a test leaves none. */
+    @AfterEach
+    void clearTheDefaultProject(LedgerAppContext ctx) {
+        ctx.txVoid(() -> ctx.bean(DefaultProjectRepository.class).setDefaultProjectId(null));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8507")
     @Test
     @DisplayName("setDefault designates, switches, clears, rejects inactive/stale/missing projects, and preserves MCP ProjectView JSON shape")
@@ -61,13 +69,14 @@ class ProjectDefaultServiceTest {
         ChoiceLists choices = s.bean(ChoiceLists.class);
 
         String p1 = s.projectId();
-        String p2 = "def-two";
-        projects.add(new ProjectCommand(p2, "D2", "Second Project"), TestOwners.OWNER);
-        String p3 = "def-inactive";
-        projects.add(new ProjectCommand(p3, "D3", "Inactive Project"), TestOwners.OWNER);
+        String p2 = "def-two-" + s.code();
+        projects.add(ProjectCommand.of(p2, "D2" + s.code(), "Second Project"), TestOwners.OWNER);
+        String p3 = "def-inactive-" + s.code();
+        projects.add(ProjectCommand.of(p3, "D3" + s.code(), "Inactive Project"), TestOwners.OWNER);
         projects.setActive(new ActiveCommand(p3, false, versionOf(catalog, p3)), TestOwners.OWNER);
 
-        // Initially no default project
+        // the default project is one for the whole database: start without one
+        s.ctx().txVoid(() -> s.bean(DefaultProjectRepository.class).setDefaultProjectId(null));
         assertThat(choices.defaultProjectId()).isNull();
 
         // Setting default on inactive project is refused with PROJECT_INACTIVE
@@ -145,8 +154,8 @@ class ProjectDefaultServiceTest {
         MilestoneService milestones = s.bean(MilestoneService.class);
 
         String p1 = s.projectId();
-        String p2 = "def-deact";
-        projects.add(new ProjectCommand(p2, "DD", "Deactivate Target"), TestOwners.OWNER);
+        String p2 = "def-deact-" + s.code();
+        projects.add(ProjectCommand.of(p2, "DD" + s.code(), "Deactivate Target"), TestOwners.OWNER);
         milestones.add(p2, "v2.0.0", "Release two");
 
         // Deactivating p2 via setActive clears the underlying default_project row (not merely masked by active=1 join)
@@ -192,26 +201,22 @@ class ProjectDefaultServiceTest {
         ChoiceLists choices = s.bean(ChoiceLists.class);
         TestScreens testScreens = s.bean(TestScreens.class);
 
-        String alpha = "aa-alpha-tests";
-        String zeta = "zz-zeta-default";
-        projects.add(new ProjectCommand(alpha, "AA", "Alpha Tests", "Alpha Tests",
+        String alpha = "aa-alpha-tests-" + s.code();
+        String zeta = "zz-zeta-default-" + s.code();
+        projects.add(new ProjectCommand(alpha, "AA" + s.code(), "Alpha Tests", "Alpha Tests",
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null))), TestOwners.OWNER);
-        projects.add(new ProjectCommand(zeta, "ZZ", "Zeta Default", "Zeta Default",
+        projects.add(new ProjectCommand(zeta, "ZZ" + s.code(), "Zeta Default", "Zeta Default",
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null))), TestOwners.OWNER);
         projects.setDefault(new DefaultCommand(zeta, true, versionOf(catalog, zeta), shown(s)), TestOwners.OWNER);
-        try {
-            ProjectChoice choice = choices.project(null);
-            assertThat(choice.selected()).isEqualTo(zeta);
-            assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
+        ProjectChoice choice = choices.project(null);
+        assertThat(choice.selected()).isEqualTo(zeta);
+        assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
 
-            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null, false,
-                    null, 10, null, false));
-            assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
-            assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
-            assertThat(casesScreen.testsEnabled()).isTrue();
-        } finally {
-            projects.setDefault(new DefaultCommand(zeta, false, versionOf(catalog, zeta), shown(s)), TestOwners.OWNER);
-        }
+        var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null, false,
+                null, 10, null, false));
+        assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
+        assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
+        assertThat(casesScreen.testsEnabled()).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8510")
@@ -226,22 +231,18 @@ class ProjectDefaultServiceTest {
         long version = versionOf(catalog, left);
         long nextVersion = versionOf(catalog, next);
         String shown = shown(s);
-        try {
-            HeldTransaction<Boolean> moving = HeldTransaction.start(s.ctx(), () -> {
-                projects.setDefault(new DefaultCommand(next, true, nextVersion, shown(s)), TestOwners.OWNER);
-                return Boolean.TRUE;
-            });
-            assertThat(moving.commitBefore(() -> Expect.outcome(
-                    () -> projects.setDefault(new DefaultCommand(left, false, version, shown), TestOwners.OWNER))))
-                    .contains(ConflictCode.CHANGED_SINCE_READ);
+        HeldTransaction<Boolean> moving = HeldTransaction.start(s.ctx(), () -> {
+            projects.setDefault(new DefaultCommand(next, true, nextVersion, shown(s)), TestOwners.OWNER);
+            return Boolean.TRUE;
+        });
+        assertThat(moving.commitBefore(() -> Expect.outcome(
+                () -> projects.setDefault(new DefaultCommand(left, false, version, shown), TestOwners.OWNER))))
+                .contains(ConflictCode.CHANGED_SINCE_READ);
 
-            assertThat(rawDefaultProjectId(s)).contains(next);
-            assertThat(versionOf(catalog, left)).isEqualTo(version);
-            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=false'")
-                    .param(left).query(Long.class).single()).isZero();
-        } finally {
-            s.ctx().txVoid(() -> s.bean(DefaultProjectRepository.class).setDefaultProjectId(null));
-        }
+        assertThat(rawDefaultProjectId(s)).contains(next);
+        assertThat(versionOf(catalog, left)).isEqualTo(version);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=false'")
+                .param(left).query(Long.class).single()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8511")
@@ -250,8 +251,8 @@ class ProjectDefaultServiceTest {
     void defaultAndDeactivationOfOneVersionExcludeEachOther(Scenario s) throws Exception {
         ProjectService projects = s.bean(ProjectService.class);
         CatalogService catalog = s.bean(CatalogService.class);
-        String id = "race-def-1";
-        projects.add(new ProjectCommand(id, "RD1", "Race One"), TestOwners.OWNER);
+        String id = "race-def-" + s.code();
+        projects.add(ProjectCommand.of(id, "RD" + s.code(), "Race One"), TestOwners.OWNER);
 
         // 1) the designation first: the project stays active and is the default
         long version = versionOf(catalog, id);

@@ -34,9 +34,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -63,6 +61,7 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -86,10 +85,16 @@ import org.veridger.files.WellKnownAccount;
 import org.veridger.files.WellKnownAccounts;
 import org.veridger.commandline.SystemProcessUser;
 import org.veridger.testing.Waits;
-import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderTest {
+
+    private final HttpClient ofThisProcess = HttpConnections.clientOfThisProcess();
+
+    @AfterEach
+    void endTheClientOfThisProcess() {
+        ofThisProcess.shutdownNow();
+    }
 
     @RegisterExtension
     private final CallbackServer signIns = new CallbackServer();
@@ -218,16 +223,16 @@ class OAuthAccessTokenProviderTest {
             FutureTask<String> second = new FutureTask<>(() -> client.provider().login(resource));
             Thread.ofPlatform().daemon().start(first);
             try {
-                Waits.untilOrFail("the first sign-in asks for a new token", Duration.ofSeconds(10),
+                Waits.untilOrFail("the first sign-in asks for a new token", Waits.STUCK,
                         () -> server.refreshRequests().size() == 1);
                 Thread waiting = Thread.ofPlatform().daemon().start(second);
-                Waits.untilOrFail("the second sign-in waits for the lock of the token file", Duration.ofSeconds(10),
+                Waits.untilOrFail("the second sign-in waits for the lock of the token file", Waits.STUCK,
                         () -> waitsForAFileLock(waiting));
             } finally {
                 release.countDown();
             }
-            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
-            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo("access-two");
+            assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("access-two");
+            assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isEqualTo("access-two");
 
             assertThat(server.refreshRequests()).hasSize(1);
             assertThat(client.browserCalls).hasValue(1);
@@ -235,7 +240,7 @@ class OAuthAccessTokenProviderTest {
     }
 
     /** Whether the thread sleeps in {@link FileLocks} until another thread of this process gives its turn at the file back. */
-    private static boolean waitsForAFileLock(Thread thread) {
+    static boolean waitsForAFileLock(Thread thread) {
         return thread.getState() == Thread.State.TIMED_WAITING && Stream.of(thread.getStackTrace())
                 .map(StackTraceElement::getClassName).collect(Collectors.toSet())
                 .containsAll(List.of(FileLocks.class.getName(), Semaphore.class.getName()));
@@ -410,12 +415,11 @@ class OAuthAccessTokenProviderTest {
     void takesOverTheOwnerOfEveryFolderAndFileItCreatesBeforeJudgingThem() throws Exception {
         Path home = profile("takes-owner");
         List<FileProtection> watched = new ArrayList<>();
-        OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(),
-                cacheDirectory(home), WellKnownAccounts.host(), protection -> {
+        OAuthTokenCache cache = SignInTestBeans.cache(SystemProcessUser.create(), cacheDirectory(home), protection -> {
                     FileProtection spy = mock(protection.getClass(), delegatesTo(protection));
                     watched.add(spy);
                     return spy;
-                }, OAuthTokenCache.LOCK_WAIT);
+                });
         String resource = "https://mcp.example/mcp";
 
         try (OAuthTokenCache.Locked locked = cache.lock(resource, resource, "https://issuer.example")) {
@@ -630,7 +634,7 @@ class OAuthAccessTokenProviderTest {
     /** One request to a loopback address, as the browser or a program of this machine would make it. */
     private static HttpResponse<Void> send(String method, String address) throws IOException {
         try (HttpClient client = HttpClient.newHttpClient()) {
-            return client.send(HttpRequest.newBuilder(URI.create(address)).timeout(java.time.Duration.ofSeconds(5))
+            return client.send(HttpRequest.newBuilder(URI.create(address)).timeout(Waits.STUCK)
                     .method(method, HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -645,8 +649,7 @@ class OAuthAccessTokenProviderTest {
 
     /** The cache of the product in this home. */
     private static OAuthTokenCache cacheOf(Path home) {
-        return new OAuthTokenCache(JsonMapper.builder().build(), SystemProcessUser.create(), cacheDirectory(home),
-                WellKnownAccounts.host(), UnaryOperator.identity(), OAuthTokenCache.LOCK_WAIT);
+        return SignInTestBeans.cache(SystemProcessUser.create(), cacheDirectory(home), UnaryOperator.identity());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9257")
@@ -1182,13 +1185,13 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return providerWith(HttpConnections.clientOfThisProcess(), cache, output, browser, clock);
+        return providerWith(ofThisProcess, cache, output, browser, clock);
     }
 
     private OAuthLogin providerWith(HttpClient http, OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, http), Calls.writing(output, KOREAN));
+        return new OAuthLogin(SignInTestBeans.provider(cache, signIns.callbacks(), browser, clock,
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, http), Calls.writing(output, KOREAN));
     }
 
     /** One home and what the providers made on it record: the console lines, the authorization requests and browser opens. */
@@ -1227,7 +1230,7 @@ class OAuthAccessTokenProviderTest {
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             URI callback = URI.create(parameters.get("redirect_uri") + "?" + queryFor.apply(parameters.get("state")));
             try (HttpClient client = HttpClient.newHttpClient()) {
-                client.send(HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5))
+                client.send(HttpRequest.newBuilder(callback).timeout(Waits.STUCK)
                         .GET().build(), HttpResponse.BodyHandlers.discarding());
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -1266,7 +1269,7 @@ class OAuthAccessTokenProviderTest {
                     + URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8));
             try (HttpClient client = HttpClient.newHttpClient()) {
                 HttpResponse<Void> response = client.send(
-                        HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5)).GET().build(),
+                        HttpRequest.newBuilder(callback).timeout(Waits.STUCK).GET().build(),
                         HttpResponse.BodyHandlers.discarding());
                 if (response.statusCode() != 200) {
                     throw new IOException("Loopback callback was rejected");

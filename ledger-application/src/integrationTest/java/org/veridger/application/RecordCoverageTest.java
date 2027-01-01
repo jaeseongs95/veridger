@@ -19,8 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.RecordCoverageScreens;
 import org.veridger.application.admin.TestCaseScreens;
@@ -34,9 +34,9 @@ import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordChecks.Row;
 import org.veridger.application.tests.RecordChecks.Standing;
-import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.application.write.AdrSaveCommand;
@@ -66,8 +66,8 @@ import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
@@ -84,7 +84,7 @@ class RecordCoverageTest {
     private static final String MILESTONE = "18.9.0";
 
     private static String in(Scenario s, String entity, Map<String, String> fields) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), entity, null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), entity, null, 0L,
                 Fields.of(fields), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -161,7 +161,7 @@ class RecordCoverageTest {
     }
 
     private static String keyOf(String item) {
-        return RecordItems.of("- " + item).getFirst().key();
+        return new RecordItems(new LedgerApplicationConfiguration().recordItemParser()).of("- " + item).getFirst().key();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10380")
@@ -210,7 +210,7 @@ class RecordCoverageTest {
         TestRuns.publish(s, MILESTONE, "PASS", "r::one");
         String one = TestRuns.caseId(s, "r::one");
         String spec = specIn(s, "reworded", "1. The total is summed\n");
-        int linkNo = link(s, "spec", spec, one, 1).linkNo();
+        int linkNo = Objects.requireNonNull(link(s, "spec", spec, one, 1).linkNo());
         assertThat(row(s, spec).standing()).isEqualTo(Standing.CONFIRMED);
 
         edit(s, spec, "1. The total is summed with taxes\n");
@@ -448,7 +448,8 @@ class RecordCoverageTest {
         assertThat(Objects.requireNonNull(shown.test()).name()).contains("f::one");
         assertThat(shown.checks()).containsExactly(new TestReadService.CheckRef("spec", spec));
         assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", task));
-        TestReadService.View runs = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "runs", null), Set.of());
+        TestReadService.View runs = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "runs", null),
+                Set.of());
         String run = Objects.requireNonNull(runs.runs()).getFirst().id();
         assertThat(Objects.requireNonNull(read(s, "run", run).results())).filteredOn(r -> r.caseId().equals(one))
                 .extracting(TestReadService.ResultRow::outcome).containsExactly("PASS");
@@ -553,7 +554,7 @@ class RecordCoverageTest {
         String other = s.otherProject();
         // a link needs the write grant of its kind in the projects of both of its ends
         s.grant(Scenario.AUTHOR, other, "read", "task", "spec_update");
-        String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(Scenario.taskFieldsIn(other, "elsewhere")), Scenario.REASON)).id();
         s.link("spec_task", spec, foreign);
         String reader = s.actorWith("read");
@@ -658,7 +659,8 @@ class RecordCoverageTest {
         assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId(s)),
                 MilestoneStatus.CLOSED, TestOwners.OWNER)).isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY);
-                    assertThat(e.args().get(2)).contains("coverage_incomplete=1");
+                    assertThat(e.args().get(2)).contains(open + " has no test case");
+                    assertThat(e.details().get("records")).containsExactly("task:" + open + ":NO_CASE");
                 });
 
         TestRuns.attribute(s, "coverage_gate", "N");
@@ -678,12 +680,12 @@ class RecordCoverageTest {
         link(s, "issue", issue, one, null);
         String commit = "0123456789abcdef0123456789abcdef01234567";
         CiCaller ci = TestRuns.ci(s, commit);
-        String runId = s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(),
+        String runId = s.bean(TestSyncService.class).resultsAsCi(ci, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), milestoneId(s), null, "ci-1", "ci", List.of(TestRuns.result(s, "e::one", "PASS"),
                         TestRuns.result(s, "e::other", "FAIL")), Scenario.REASON)).runId();
 
         long deliverable = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", commit,
+                RecordDeliverableCommand.of(Scenario.uuid(), "issue", issue, "code_change", commit,
                         Scenario.REASON, "repo", "the fix", null, null, null, false))).deliverableId();
         assertThat(s.bean(DeliverableService.class).deliverable(Long.toString(deliverable)).evidenceRuns())
                 .singleElement().satisfies(run -> {
@@ -718,7 +720,7 @@ class RecordCoverageTest {
         TestRuns.publish(s, MILESTONE, "FAIL", "l::ran");
         String commit = "0123456789abcdef0123456789abcdef01234567";
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        String runId = s.bean(TestSyncService.class).resultsAsCi(TestRuns.ci(s, commit), new TestResultsCommand(
+        String runId = s.bean(TestSyncService.class).resultsAsCi(TestRuns.ci(s, commit), TestResultsCommand.of(
                 UUID.randomUUID().toString(), s.projectId(), milestoneId(s), null, "ci-last", "ci",
                 List.of(TestRuns.result(s, "l::ran", "PASS")), Scenario.REASON)).runId();
 
@@ -867,7 +869,7 @@ class RecordCoverageTest {
         TestRuns.enable(s, MILESTONE);
         TestRuns.sync(s, MILESTONE, "n::one");
         String spec = specIn(s, "unlinked item", "1. Pays\n2. Ships\n");
-        int first = link(s, "spec", spec, TestRuns.caseId(s, "n::one"), 1).linkNo();
+        int first = Objects.requireNonNull(link(s, "spec", spec, TestRuns.caseId(s, "n::one"), 1).linkNo());
         edit(s, spec, "1. Ships\n");
 
         carry(s, spec, first);
@@ -944,7 +946,7 @@ class RecordCoverageTest {
         TestRuns.sync(s, MILESTONE, "c::one", "c::two");
         TestRuns.publish(s, MILESTONE, "PASS", "c::one", "c::two");
         String spec = specIn(s, "lost item", "1. Pays\n2. Ships\n");
-        int first = link(s, "spec", spec, TestRuns.caseId(s, "c::one"), 1).linkNo();
+        int first = Objects.requireNonNull(link(s, "spec", spec, TestRuns.caseId(s, "c::one"), 1).linkNo());
         link(s, "spec", spec, TestRuns.caseId(s, "c::two"), 2);
         edit(s, spec, "1. Ships\n");
         assertThat(row(s, spec).droppedItems()).isEqualTo(1);
@@ -975,10 +977,10 @@ class RecordCoverageTest {
 
         assertThat(s.spec(spec).version()).isEqualTo(specVersion);
         assertThat(s.task(task).state().name()).isNotEqualTo("COMPLETED");
-        assertThat(dropped(s, "SPEC", spec)).isEmpty();
+        assertThat(dropped(s, spec)).isEmpty();
 
         batch(s, save(spec, "spec", specVersion, "acceptance_criteria", "1. Pays\n"));
-        assertThat(dropped(s, "SPEC", spec)).containsExactly("Ships");
+        assertThat(dropped(s, spec)).containsExactly("Ships");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10654")
@@ -1006,8 +1008,8 @@ class RecordCoverageTest {
 
         assertThat(s.spec(earlier).status().name()).isEqualTo("COMPLETED");
         assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
-        assertThat(dropped(s, "SPEC", earlier)).isEmpty();
-        assertThat(dropped(s, "SPEC", within)).isEmpty();
+        assertThat(dropped(s, earlier)).isEmpty();
+        assertThat(dropped(s, within)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10655")
@@ -1018,10 +1020,10 @@ class RecordCoverageTest {
         coverageGated(s, "z::one");
         String one = TestRuns.caseId(s, "z::one");
         String before = specIn(s, "reworded before", "1. The total is summed\n");
-        int beforeLink = link(s, "spec", before, one, 1).linkNo();
+        int beforeLink = Objects.requireNonNull(link(s, "spec", before, one, 1).linkNo());
         edit(s, before, "1. The total is summed with taxes\n");
         String within = specIn(s, "reworded within", "1. The total is summed\n");
-        int withinLink = link(s, "spec", within, one, 1).linkNo();
+        int withinLink = Objects.requireNonNull(link(s, "spec", within, one, 1).linkNo());
         long withinVersion = s.spec(within).version();
 
         batch(s, carryOp(s, before, beforeLink), batchDelivery(s, "spec", before, s.spec(before).version()));
@@ -1030,8 +1032,8 @@ class RecordCoverageTest {
 
         assertThat(s.spec(before).status().name()).isEqualTo("COMPLETED");
         assertThat(s.spec(within).status().name()).isEqualTo("COMPLETED");
-        assertThat(dropped(s, "SPEC", before)).isEmpty();
-        assertThat(dropped(s, "SPEC", within)).isEmpty();
+        assertThat(dropped(s, before)).isEmpty();
+        assertThat(dropped(s, within)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10656")
@@ -1044,11 +1046,11 @@ class RecordCoverageTest {
         fields.put("acceptance_criteria", "1. Pays\n2. Ships\n");
         String spec = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", s.code() + ":MOVING", fields)).id();
 
-        batch(s, new BatchOpInput.Save("spec", Fields.of(Map.of("project_id", target, "acceptance_criteria", "1. Pays\n")),
+        batch(s, BatchOpInput.Save.of("spec", Fields.of(Map.of("project_id", target, "acceptance_criteria", "1. Pays\n")),
                 Scenario.REASON, spec, s.spec(spec).version()));
 
         assertThat(s.spec(spec).projectId().value()).isEqualTo(target);
-        assertThat(dropped(s, "SPEC", spec)).isEmpty();
+        assertThat(dropped(s, spec)).isEmpty();
     }
 
     private static void coverageGated(Scenario s, String key) {
@@ -1065,7 +1067,7 @@ class RecordCoverageTest {
     }
 
     private static BatchOpInput save(String id, String entity, long version, String field, String text) {
-        return new BatchOpInput.Save(entity, Fields.of(field, text), Scenario.REASON, id, version);
+        return BatchOpInput.Save.of(entity, Fields.of(field, text), Scenario.REASON, id, version);
     }
 
     private static BatchOpInput batchCompletion(Scenario s, String spec, long version) {
@@ -1083,8 +1085,8 @@ class RecordCoverageTest {
                 Scenario.REASON);
     }
 
-    private static List<String> dropped(Scenario s, String entity, String id) {
-        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner(entity, id)).stream()
+    private static List<String> dropped(Scenario s, String specId) {
+        return s.bean(TestItemRepository.class).dropsOf(new TestScopeRepository.Owner("SPEC", specId)).stream()
                 .map(TestItemRepository.Change::text).toList();
     }
 

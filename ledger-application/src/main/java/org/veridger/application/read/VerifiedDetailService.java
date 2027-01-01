@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,9 +19,6 @@ import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.ProjectId;
 
 /**
@@ -79,8 +75,8 @@ public class VerifiedDetailService {
     private final TestScopeDropRepository drops;
     private final TestGate testGate;
     private final TestItemRepository items;
-    private final TestScopeRepository links;
     private final RecordEvidence evidence;
+    private final RecordItems recordItems;
 
     public Issue issue(String rawId) {
         return issue(rawId, null);
@@ -140,7 +136,7 @@ public class VerifiedDetailService {
                 .map(d -> new ItemChange(d.key(), d.text(), d.by(), d.at(), d.reason(), d.historyId(), false)).toList();
     }
 
-    /** The items asked back, each met when the text has it and a link names it with a case (for a task, one met in its scope). */
+    /** The items asked back, each met as the completion gate decides it ({@link TestGate#itemsBack}). */
     private List<ItemChange> askedItems(HistoryEntity entity, String id, String project, @Nullable String text) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestItemRepository.Change> asked = items.demandsOf(owner);
@@ -148,16 +144,10 @@ public class VerifiedDetailService {
             return List.of();
         }
         Set<String> present = new HashSet<>();
-        RecordItems.of(text).forEach(item -> present.add(item.key()));
-        List<TestScopeRepository.Link> linked = links.links(project, owner);
-        Map<String, TestStanding> standing = entity != HistoryEntity.TASK || linked.isEmpty() ? Map.of()
-                : testGate.standingsOf(owner, project, Objects.requireNonNull(linked.getFirst().milestoneId()));
+        recordItems.of(text).forEach(item -> present.add(item.key()));
+        Set<String> met = testGate.itemsBack(entity, id, project, present).met();
         return asked.stream().map(d -> new ItemChange(d.key(), d.text(), d.by(), d.at(), d.reason(), d.historyId(),
-                present.contains(d.key()) && linked.stream()
-                        .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
-                        .filter(l -> Objects.equals(d.key(), l.itemKey()))
-                        .anyMatch(l -> entity != HistoryEntity.TASK
-                                || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied()))).toList();
+                met.contains(d.key()))).toList();
     }
 
     private List<AskedCase> askedCases(HistoryEntity entity, String id, String project) {

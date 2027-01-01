@@ -45,12 +45,12 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.RuleDecideResult;
 import org.veridger.application.write.WriteResult.RuleProposeResult;
-import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.RulesAckResult;
 import org.veridger.application.write.WriteResult.RulesPublishResult;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.application.write.WriteResult.TestResultsResult;
+import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestLinkResult;
+import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
@@ -95,14 +95,14 @@ class WorkRuleNoticeBoundaryTest {
         // Create a second project with published rules to verify extraProjects and multi-project merging
         String project2 = s.projectId() + "-extra";
         String code2 = s.code() + "EX";
-        projects.add(new ProjectCommand(project2, code2, "Extra Project"), TestOwners.OWNER);
+        projects.add(ProjectCommand.of(project2, code2, "Extra Project"), TestOwners.OWNER);
         s.stageDraft(code2, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
                 List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Extra rule", "Extra body"));
         publish.publishAsOwner(code2, PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Real history row + entity in primary project
         SaveResult saved = saves.save(Scenario.AUTHOR,
-                new SaveCommand(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Notice task")),
+                SaveCommand.of(Scenario.uuid(), "task", null, null, Fields.of(s.taskFields("Notice task")),
                         Scenario.REASON));
         long hid = saved.historyId();
         String p1 = s.projectId();
@@ -120,7 +120,7 @@ class WorkRuleNoticeBoundaryTest {
         // All history-backed WriteResult variants resolve project from history_id
         List<WriteResult> historyBacked = List.of(
                 saved,
-                new TransitionResult(WriteStatus.COMMITTED, "task", saved.id(), "PLANNED", "ACTIVE", 2L, hid, author,
+                TransitionResult.of(WriteStatus.COMMITTED, "task", saved.id(), "PLANNED", "ACTIVE", 2L, hid, author,
                         "ledger_author", null),
                 new RecordDeliverableResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, "ACTIVE", author, 2L, hid,
                         null, author, "ledger_author"),
@@ -143,7 +143,7 @@ class WorkRuleNoticeBoundaryTest {
                         0, hid, author, "ledger_author", null, null),
                 new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", false, 1, 0, 0, 0, 0, 1, 1,
                         0, hid, author, "ledger_author", "COMPLETE", null),
-                new TestLinkResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
+                new TestLinkResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, null, null, null, null, hid, author,
                         "ledger_author"),
                 new MilestoneResult(p1, "M1", "v1", true, 1L, 0L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,

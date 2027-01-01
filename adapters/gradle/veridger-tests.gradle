@@ -25,6 +25,13 @@
 // The source roots are those of the project's source sets unless sourceRoots names them (comma-separated, relative to that
 // folder). The script reads and changes nothing of another project.
 
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
@@ -32,6 +39,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.Callable
 import org.gradle.api.GradleException
 import org.gradle.api.file.FileCollection
+import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Provider
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
@@ -53,11 +61,104 @@ class VeridgerTestsExtension {
     Boolean discover = null
 }
 
-/** The id of this build: made as the service is, so a build that reuses the configuration cache has a new one too. */
-abstract class VeridgerRun implements BuildService<BuildServiceParameters.None> {
+/**
+ * The id of this build, made as the service is, so a build that reuses the configuration cache has a new one too; and the parts
+ * folders that the build holds.
+ */
+abstract class VeridgerRun implements BuildService<BuildServiceParameters.None>, AutoCloseable {
     // sorts by time: the join of the part files takes the newest one
     final String id = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssSSS'Z'").withZone(ZoneOffset.UTC).format(Instant.now()) +
             '-' + String.format('%08x', new SecureRandom().nextInt())
+
+    private final Map<Path, FileChannel> held = [:]
+
+    /** Holds the parts for this build and empties the folder of one task below them. */
+    void prepare(File folder) {
+        hold(folder.parentFile)
+        folder.mkdirs()
+        // a link would have the files of another folder removed
+        [folder.parentFile, folder].each { File each ->
+            BasicFileAttributes found = Files.readAttributes(each.toPath(), BasicFileAttributes, LinkOption.NOFOLLOW_LINKS)
+            if (found.isSymbolicLink() || found.isOther()) {
+                throw new GradleException("veridger: ${each} is a link; remove it, so that the build makes a folder of its own there")
+            }
+        }
+        File[] files = folder.listFiles()
+        if (files == null) {
+            throw new GradleException("veridger: the files of ${folder} cannot be listed; make it a folder that the build can read")
+        }
+        files.each { File file ->
+            if (file.isFile()) {
+                file.delete()
+            }
+        }
+    }
+
+    /**
+     * Holds the parts below a folder for this build, before a task empties its folder there and until Gradle closes the service,
+     * after the last task that uses it: another build of the project fails instead of emptying or mixing them. As for every output
+     * of the adapter, the lock file is beside the folder and is never removed, the system releases the lock of a process that
+     * ends, a lock file that cannot be opened is refused, and a file system that cannot lock a file is used without a lock.
+     */
+    private synchronized void hold(File parts) {
+        Path lockFile = new File(parts.parentFile, parts.name + '.lock').toPath().toAbsolutePath().normalize()
+        // no second channel on a file that is held: closing it could release the lock
+        if (held.keySet().any { Path each ->
+            each == lockFile || (Files.exists(each) && Files.exists(lockFile) && Files.isSameFile(each, lockFile))
+        }) {
+            return
+        }
+        FileChannel channel
+        try {
+            lockFile.parent.toFile().mkdirs()
+            channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
+        } catch (IOException refused) {
+            throw new GradleException("veridger: ${parts} cannot be kept from other builds, for its lock file cannot be opened: "
+                    + "${refused}; make the build folder writable, where ${lockFile} is a file or does not exist", refused)
+        }
+        boolean kept = false
+        try {
+            boolean locked
+            try {
+                locked = channel.tryLock() != null
+            } catch (OverlappingFileLockException otherInThisJvm) {
+                locked = false
+            } catch (IOException noLocks) {
+                Logging.getLogger(VeridgerRun).warn("veridger: ${parts} cannot be kept from other builds: ${noLocks.message}")
+                locked = true
+            }
+            if (!locked) {
+                throw new GradleException("veridger: another build is writing the test results in ${parts}; run one build "
+                        + "of a project at a time")
+            }
+            held[lockFile] = channel
+            kept = true
+        } finally {
+            if (!kept) {
+                channel.close()
+            }
+        }
+    }
+
+    @Override
+    synchronized void close() {
+        IOException failed = null
+        held.values().each { FileChannel channel ->
+            try {
+                channel.close()
+            } catch (IOException unclosed) {
+                if (failed == null) {
+                    failed = unclosed
+                } else {
+                    failed.addSuppressed(unclosed)
+                }
+            }
+        }
+        held.clear()
+        if (failed != null) {
+            throw failed
+        }
+    }
 }
 
 /** The options of the test JVMs, put together as the task starts, when the id of the build is known. */
@@ -213,12 +314,6 @@ proj.tasks.withType(Test).configureEach { Test testTask ->
             running.logger.warn("veridger: the adapter is not on the class path of ${running.path}, so it writes no result; "
                     + "take the class path from a source set, or add the adapter to it")
         }
-        File folder = parts.getOrNull()
-        folder.mkdirs()
-        folder.listFiles().each { File file ->
-            if (file.isFile()) {
-                file.delete()
-            }
-        }
+        run.getOrNull().prepare(parts.getOrNull())
     }
 }

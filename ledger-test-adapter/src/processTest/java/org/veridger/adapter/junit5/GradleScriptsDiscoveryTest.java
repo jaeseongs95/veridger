@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +45,7 @@ import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.attestation.Sha256Hex;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.Waits;
 
 /**
@@ -294,6 +297,67 @@ class GradleScriptsDiscoveryTest {
         assertThat(project.resolve("build/veridger/parts")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1749")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("while another process holds the parts folder, a build fails and says so, and leaves the files in it")
+    void aBuildLeavesThePartsThatAnotherProcessHolds(Script script, @TempDir Path project)
+            throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Path kept = project.resolve("build/veridger/parts/test/kept.txt");
+        write(kept, "kept");
+
+        try (FileChannel channel = FileChannel.open(project.resolve("build/veridger/parts.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); FileLock _ = channel.lock()) {
+            Result result = build(project, script, scriptFile, adapterJar(), "test");
+
+            assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+            assertThat(result.log()).contains("another build is writing the test results");
+        }
+        assertThat(kept).hasContent("kept");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1757")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("a build whose parts folder of a task is a link fails and says so, and leaves the files behind the link")
+    void aBuildEmptiesNoFolderBehindALink(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Path elsewhere = project.resolve("elsewhere");
+        write(elsewhere.resolve("kept.txt"), "kept");
+        Path parts = Files.createDirectories(project.resolve("build/veridger/parts"));
+        DirectoryLinks.createDirectoryLink(parts.resolve("test"), elsewhere);
+
+        Result result = build(project, script, scriptFile, adapterJar(), "test");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+        assertThat(result.log()).contains("is a link");
+        assertThat(elsewhere.resolve("kept.txt")).hasContent("kept");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1758")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("while the daemon of the build itself holds the parts folder, a build fails and says so")
+    void aBuildFailsForALockOfItsOwnDaemon(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        // the lock of another build that runs in the same daemon; the daemon lives on, so the build releases it at its end
+        Files.writeString(project.resolve("build.gradle"), """
+                def lockFile = file('build/veridger/parts.lock')
+                lockFile.parentFile.mkdirs()
+                def other = java.nio.channels.FileChannel.open(lockFile.toPath(), java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.WRITE)
+                other.lock()
+                tasks.register('releaseParts') { doLast { other.close() } }
+                tasks.named('test') { finalizedBy 'releaseParts' }
+                """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        Result result = build(project, script, scriptFile, adapterJar(), "test");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+        assertThat(result.log()).contains("another build is writing the test results");
+    }
+
     /** Stands for the installed ledger-cli: prints its arguments, and refuses a file that says so. */
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
     static final class FakeCli {
@@ -379,6 +443,8 @@ class GradleScriptsDiscoveryTest {
 
     @AfterAll
     static void stopTheDaemons() throws IOException, InterruptedException {
+        // the builds are in the folder of this run of the class: a later run builds them again
+        OneProjectBuiltAgain.BUILDS.clear();
         Result stopped = launch(List.of("--stop"));
         List<ProcessHandle> left = new ArrayList<>();
         // Not by onExit(): it waits for the number of the process, which Windows may have given to another one by now.

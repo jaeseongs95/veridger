@@ -29,7 +29,7 @@ final class StandInReleases implements ReleaseClient {
     }
 
     @Override
-    public void downloadToFile(URI url, Path target, long maxBytes) {
+    public void downloadToFile(URI url, Path target) {
         throw new UnsupportedOperationException("the admin tests download no release: " + url);
     }
 }

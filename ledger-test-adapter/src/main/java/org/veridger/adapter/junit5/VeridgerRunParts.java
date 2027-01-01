@@ -133,14 +133,24 @@ public final class VeridgerRunParts {
     /**
      * Joins the files of the newest run below the roots into the files that are asked for. A root holds files of JVMs, or one
      * level of folders that hold them. The files of an earlier run at the outputs are gone whatever happens; an output that can
-     * be written is written also when the other one cannot.
+     * be written is written also when the other one cannot. Not so when an output cannot be held against other runs, because
+     * another run holds it or its lock file cannot be opened: then nothing is written and the earlier files stay.
      *
-     * @throws IOException when a file that was asked for could not be written
+     * @throws IOException when an output cannot be held, or a file that was asked for could not be written
      */
     public static Joined join(List<Path> roots, @Nullable Path manifestOut, @Nullable Path resultsOut, String tool)
             throws IOException {
-        SafeFileWriter.clearStaleOutput(manifestOut == null ? null : manifestOut.toString());
-        SafeFileWriter.clearStaleOutput(resultsOut == null ? null : resultsOut.toString());
+        // held from before the stale files go until the new ones are written
+        try (OutputLocks _ = OutputLocks.hold(manifestOut == null ? null : manifestOut.toString(),
+                resultsOut == null ? null : resultsOut.toString())) {
+            return joinHeld(roots, manifestOut, resultsOut, tool);
+        }
+    }
+
+    private static Joined joinHeld(List<Path> roots, @Nullable Path manifestOut, @Nullable Path resultsOut, String tool)
+            throws IOException {
+        clearEarlier(manifestOut);
+        clearEarlier(resultsOut);
         List<Part> parts = new ArrayList<>();
         for (Path root : roots) {
             read(root, parts);
@@ -168,6 +178,18 @@ public final class VeridgerRunParts {
             throw all;
         }
         return new Joined(newest, tests, results, leftOut);
+    }
+
+    /**
+     * Clears the file of an earlier run at an output. A path that is refused for its text holds none: the write of that output
+     * tells why, and the other output is cleared and written.
+     */
+    private static void clearEarlier(@Nullable Path out) throws IOException {
+        try {
+            SafeFileWriter.clearStaleOutput(out == null ? null : out.toString());
+        } catch (SafeFileWriter.UnusablePathException unusable) {
+            LOG.log(System.Logger.Level.DEBUG, "nothing to clear at " + out + ": " + unusable.getMessage());
+        }
     }
 
     /** Writes one file from the parts with an ending and answers its lines, or adds why it cannot to {@code refused}. */

@@ -40,6 +40,7 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.FailingMaintenanceService;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.TestClock;
 import org.veridger.application.support.TestTrees;
 import org.veridger.application.support.Uploads;
@@ -173,8 +174,9 @@ class AttachmentKeyTest {
         String[] id = new String[1];
         AttachmentStorage before = uploadedWith(s, actor, keyA, body, id);
         Set<StorageKey> strays = withoutRow(store, maintenance);
-        AttachmentRekey failing = new AttachmentRekey(new FailingMaintenanceService(ctx), store, s.bean(StorageKeys.class),
-                s.bean(AttachmentProperties.class));
+        AttachmentRekey failing = TestBeans.assemble(AttachmentRekey.class,
+                List.of(new FailingMaintenanceService(ctx), store, s.bean(StorageKeys.class),
+                        s.bean(AttachmentProperties.class)));
 
         assertThatThrownBy(() -> failing.rekey(TestOwners.OWNER, keyA)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("injected failure");

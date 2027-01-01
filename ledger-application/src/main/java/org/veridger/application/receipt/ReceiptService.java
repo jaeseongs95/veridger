@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
@@ -127,7 +128,7 @@ public class ReceiptService {
     }
 
     /** Looks up a stored receipt once for reuse across answered-target resolution and reservation. */
-    public LoadedReceipt find(AuthorId author, String operationKey) {
+    public LoadedReceipt find(AuthorId author, @Nullable String operationKey) {
         return OperationKey.find(operationKey)
                 .flatMap(id -> lookup(author, id))
                 .<LoadedReceipt>map(LoadedReceipt.Found::new)
@@ -156,7 +157,7 @@ public class ReceiptService {
      * compared ({@link #reserve} compares the request); the gate asks it to find out which grants the call that was
      * answered needed, because a replay is checked against those and not against the state the world has now.
      */
-    public <R> Optional<R> answered(AuthorId author, String operationKey, ReceiptOperation operation,
+    public <R> Optional<R> answered(AuthorId author, @Nullable String operationKey, ReceiptOperation operation,
             Class<R> responseType) {
         return answered(find(author, operationKey), operation, responseType);
     }

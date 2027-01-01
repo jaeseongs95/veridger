@@ -7,13 +7,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.Waits;
 
 /**
@@ -58,13 +58,14 @@ final class HookProcess {
         Process process = builder.start();
         try {
             if (!process.waitFor(60, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
                 throw new AssertionError("the hook jar did not finish in 60 seconds");
             }
         } catch (InterruptedException failure) {
-            process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while waiting for the hook", failure);
+        } finally {
+            // the resident program that the hook starts goes on; a hook that hangs is ended with all it started
+            ChildProcesses.endIfRunning(process);
         }
         return new Result(process.exitValue(), Files.readString(out, StandardCharsets.UTF_8),
                 Files.readString(err, StandardCharsets.UTF_8));
@@ -92,7 +93,7 @@ final class HookProcess {
             throw new AssertionError("the resident hook program could not be stopped: " + stopped.err());
         }
         Path home = work.resolve("hook-home");
-        Waits.untilOrFail("the jars below " + home + " can be deleted", Duration.ofSeconds(15), () -> deletedJars(home));
+        Waits.untilOrFail("the jars below " + home + " can be deleted", Waits.STUCK, () -> deletedJars(home));
     }
 
     /** Deletes the jars that the resident program ran from; false while one of them is still held. */

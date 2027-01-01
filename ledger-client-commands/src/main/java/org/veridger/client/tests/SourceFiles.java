@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,7 +24,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CommandCall;
@@ -43,8 +45,8 @@ final class SourceFiles {
     static final String LANG = "lang";
     static final String EXCLUDE = "exclude";
 
-    static final int MAX_FILE_BYTES = 2 * 1024 * 1024;
-    static final int MAX_WALK_DEPTH = 64;
+    /** A source is the developer's own file and is read whole: this is only all that one array holds. */
+    static final int WHOLE_FILE = Integer.MAX_VALUE;
 
     private static final Set<String> DEFAULT_SKIPPED_DIRS = Set.of(
             ".git", "node_modules", "build", "target", "dist", "out", "coverage",
@@ -63,39 +65,17 @@ final class SourceFiles {
     record SourceFile(Path path, SourceScanLanguage language) {
     }
 
-    /** The files to read in the order of their paths, and how many more were left out because they are too large. */
-    record Found(List<SourceFile> files, int tooLarge) {
-    }
-
     private final DirectoryLister lister;
 
-    /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through. */
-    Found find(CommandCall call, List<String> operands, Path projectRoot, ApplicationArguments arguments) {
-        Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(arguments, LANG));
-        List<PathGlob> excludes = excludes(arguments.getOptionValues(EXCLUDE));
+    /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through, by path. */
+    List<SourceFile> find(CommandCall call, List<String> operands, Path projectRoot, CommandContext context) {
+        Set<SourceScanLanguage> languages = languages(CliOptions.valueOrNull(context, LANG));
+        List<PathGlob> excludes = excludes(CliOptions.values(context, EXCLUDE));
         List<SourceFile> named = collect(call, operands, projectRoot, languages, excludes);
         if (named.isEmpty()) {
             throw new UsageException(ClientErrorCode.TESTS_NO_FILES, String.join(", ", operands));
         }
-        List<SourceFile> files = new ArrayList<>(named.size());
-        int tooLarge = 0;
-        for (SourceFile file : named) {
-            BasicFileAttributes attrs;
-            try {
-                attrs = Files.readAttributes(file.path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            } catch (IOException unreadable) {
-                throw invalid(call, file.path, IngestProblem.UNREADABLE, unreadable);
-            }
-            if (PathGuards.isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
-                continue;
-            }
-            if (attrs.size() > MAX_FILE_BYTES) {
-                tooLarge++;
-            } else {
-                files.add(file);
-            }
-        }
-        return new Found(List.copyOf(files), tooLarge);
+        return named;
     }
 
     /** The text of a source file, which must be UTF-8; a byte order mark is its first character. */
@@ -103,7 +83,7 @@ final class SourceFiles {
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(file, MAX_FILE_BYTES))).toString();
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(file, WHOLE_FILE))).toString();
         } catch (CharacterCodingException notUtf8) {
             throw invalid(call, file, IngestProblem.BAD_ENCODING, notUtf8);
         } catch (IOException unreadable) {
@@ -112,8 +92,8 @@ final class SourceFiles {
     }
 
     /** The plain folder that {@code --root} names, or the one of the call. */
-    static Path root(CommandCall call, ApplicationArguments arguments) {
-        String raw = CliOptions.valueOrNull(arguments, ROOT_OPTION);
+    static Path root(CommandCall call, CommandContext context) {
+        String raw = CliOptions.valueOrNull(context, ROOT_OPTION);
         if (raw == null) {
             return call.folder().normalize();
         }
@@ -164,7 +144,7 @@ final class SourceFiles {
                     found.putIfAbsent(path, lang);
                 }
             } else if (attrs.isDirectory()) {
-                walkDirectory(call, path, projectRoot, languages, excludes, found, 0);
+                walkDirectory(call, path, projectRoot, languages, excludes, found);
             } else {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, rawOperand);
             }
@@ -178,13 +158,18 @@ final class SourceFiles {
 
     /**
      * Walks one folder. Its entries are listed and the listing is closed before any subfolder is entered, so a walk holds one
-     * open folder at a time however deep it goes.
+     * open folder at a time; the folders still to enter are in a queue, so that no depth of folders ends the walk.
      */
-    private void walkDirectory(CommandCall call, Path dir, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathGlob> excludes, Map<Path, SourceScanLanguage> found, int depth) {
-        if (depth > MAX_WALK_DEPTH) {
-            throw invalid(call, dir, IngestProblem.UNREADABLE, null);
+    private void walkDirectory(CommandCall call, Path top, Path projectRoot, Set<SourceScanLanguage> languages,
+            List<PathGlob> excludes, Map<Path, SourceScanLanguage> found) {
+        Deque<Path> folders = new ArrayDeque<>(List.of(top));
+        while (!folders.isEmpty()) {
+            walkEntries(call, folders.pop(), projectRoot, languages, excludes, found, folders);
         }
+    }
+
+    private void walkEntries(CommandCall call, Path dir, Path projectRoot, Set<SourceScanLanguage> languages,
+            List<PathGlob> excludes, Map<Path, SourceScanLanguage> found, Deque<Path> folders) {
         for (Path child : sortedEntries(call, dir)) {
             BasicFileAttributes attrs;
             try {
@@ -198,7 +183,7 @@ final class SourceFiles {
             String fileName = child.getFileName().toString();
             if (attrs.isDirectory()) {
                 if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && passesExcludes(child, projectRoot, excludes)) {
-                    walkDirectory(call, child, projectRoot, languages, excludes, found, depth + 1);
+                    folders.push(child);
                 }
             } else if (attrs.isRegularFile()) {
                 SourceScanLanguage lang = languageOfWalkedFile(fileName, languages);

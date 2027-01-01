@@ -223,7 +223,7 @@ class ReceiptTest {
     }
 
     private static SaveCommand create(Scenario s, String operationKey, String title) {
-        return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
+        return SaveCommand.of(operationKey, "issue", null, 0L, Fields.of(s.issueFields(title)), Scenario.REASON);
     }
 
     private static long receipts(Scenario s, String operationKey) {
@@ -236,13 +236,13 @@ class ReceiptTest {
 
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> changedSaves() {
         return Stream.of(
-                Named.of("another reason", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("another reason", (_, c) -> SaveCommand.of(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), c.fields(), "another reason, long enough")),
-                Named.of("another id", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), s.issueId(2),
+                Named.of("another id", (s, c) -> SaveCommand.of(c.operationKey(), c.entity(), s.issueId(2),
                         c.expectedVersion(), c.fields(), c.reason())),
-                Named.of("another expected version", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(), 5L,
+                Named.of("another expected version", (_, c) -> SaveCommand.of(c.operationKey(), c.entity(), c.id(), 5L,
                         c.fields(), c.reason())),
-                Named.of("another field value", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("another field value", (_, c) -> SaveCommand.of(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), Fields.of("title", "other title"), c.reason())));
     }
 
@@ -254,7 +254,7 @@ class ReceiptTest {
         s.newIssue("one");
         s.newIssue("two");
         String id = Scenario.uuid();
-        SaveCommand base = new SaveCommand(id, "issue", s.issueId(1), 1L, Fields.of("title", "edited"),
+        SaveCommand base = SaveCommand.of(id, "issue", s.issueId(1), 1L, Fields.of("title", "edited"),
                 Scenario.REASON);
         s.bean(SaveService.class).save(Scenario.AUTHOR, base);
         long history = s.historyCount();
@@ -279,22 +279,22 @@ class ReceiptTest {
 
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> samePayloadSpelledDifferently() {
         return Stream.of(
-                Named.of("reason padded with spaces", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("reason padded with spaces", (_, c) -> SaveCommand.of(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), c.fields(), "   " + c.reason() + "   ")),
-                Named.of("expected version absent instead of 0", (_, c) -> new SaveCommand(c.operationKey(), c.entity(),
+                Named.of("expected version absent instead of 0", (_, c) -> SaveCommand.of(c.operationKey(), c.entity(),
                         c.id(), null, c.fields(), c.reason())),
-                Named.of("blank id instead of absent", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), "  ",
+                Named.of("blank id instead of absent", (_, c) -> SaveCommand.of(c.operationKey(), c.entity(), "  ",
                         c.expectedVersion(), c.fields(), c.reason())),
                 Named.of("an optional field blank instead of absent", (s, c) -> {
                     Map<String, String> fields = new LinkedHashMap<>(s.issueFields("i"));
                     fields.put("owner_actor_id", "   ");
-                    return new SaveCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), Fields.of(fields),
+                    return SaveCommand.of(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), Fields.of(fields),
                             c.reason());
                 }),
                 Named.of("an optional field null instead of absent", (s, c) -> {
                     Map<String, @Nullable String> fields = new LinkedHashMap<>(s.issueFields("i"));
                     fields.put("owner_actor_id", null);
-                    return new SaveCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), Fields.of(fields),
+                    return SaveCommand.of(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), Fields.of(fields),
                             c.reason());
                 }));
     }
@@ -316,10 +316,10 @@ class ReceiptTest {
     void rcp06_versionConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         String id = Scenario.uuid();
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", i.id(), 9L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(id, "issue", i.id(), 9L,
                 Fields.of("title", "x"), Scenario.REASON)), ConflictCode.VERSION_CONFLICT);
         assertThat(receipts(s, id)).isZero();
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", i.id(), 1L,
+        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(id, "issue", i.id(), 1L,
                 Fields.of("title", "x"), Scenario.REASON)).version()).isEqualTo(2);
         assertThat(receipts(s, id)).isEqualTo(1);
     }
@@ -345,7 +345,7 @@ class ReceiptTest {
     @DisplayName("SVC-RCP-06: a grant failure leaves no receipt, the retry after the grant works")
     void rcp06_grant(Scenario s) {
         String id = Scenario.uuid();
-        String actor = "claude:late-grant";
+        String actor = s.actorWithoutGrants();
         Expect.fails(() -> s.bean(SaveService.class).save(actor, create(s, id, "i")),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(receipts(s, id)).isZero();
@@ -359,7 +359,7 @@ class ReceiptTest {
     void rcp07_caseAfterMerge(Scenario s) {
         SaveResult source = s.newIssue("source");
         SaveResult target = s.newIssue("target");
-        RecordCaseCommand observed = new RecordCaseCommand(Scenario.uuid(), source.id(), "seen", Scenario.REASON,
+        RecordCaseCommand observed = RecordCaseCommand.of(Scenario.uuid(), source.id(), "seen", Scenario.REASON,
                 null, null, null);
         var first = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, observed));
         MergeFixture.merge(s, source.id(), 1, target.id());
@@ -428,7 +428,7 @@ class ReceiptTest {
     static Stream<KeyedWrite> keyedWrites() {
         return Stream.of(
                 new KeyedWrite("save", s -> (key, reason) -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                        new SaveCommand(key, "issue", null, 0L, Fields.of(s.issueFields("i")), reason))),
+                        SaveCommand.of(key, "issue", null, 0L, Fields.of(s.issueFields("i")), reason))),
                 new KeyedWrite("transition", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
@@ -438,13 +438,13 @@ class ReceiptTest {
                 new KeyedWrite("record_deliverable", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                            s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(key, "issue", i.id(), "code_change", Scenario.ref('a'), reason,
+                            s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(key, "issue", i.id(), "code_change", Scenario.ref('a'), reason,
                                     "repo/e2e", "Deliverable summary", null, null, null, null)));
                 }),
                 new KeyedWrite("record_case", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                            new RecordCaseCommand(key, i.id(), "seen", reason, null, null, null));
+                            RecordCaseCommand.of(key, i.id(), "seen", reason, null, null, null));
                 }),
                 new KeyedWrite("link", s -> {
                     SaveResult i = s.newIssue("i");
@@ -455,7 +455,7 @@ class ReceiptTest {
                 new KeyedWrite("correct", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(CorrectService.class).correct(Scenario.AUTHOR,
-                            new CorrectCommand(key, i.historyId(), reason));
+                            CorrectCommand.of(key, i.historyId(), reason));
                 }),
                 new KeyedWrite("review", s -> {
                     SaveResult i = s.newIssue("i");
@@ -469,18 +469,18 @@ class ReceiptTest {
                             .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
                             .orElseThrow().id());
                     return (key, reason) -> s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
-                            new CorrectCommand(key, verification, reason));
+                            CorrectCommand.of(key, verification, reason));
                 }),
                 new KeyedWrite("record_verification", s -> {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
                             new RecordVerificationCommand(key, s.projectId(), List.of(new TargetInput("issue", i.id())),
                                     "Ran the checks of the change.",
-                                    List.of(new ItemInput("the change", "ran it", "it works", "it works", "PASS")), "PASS",
+                                    List.of(ItemInput.of("the change", "ran it", "it works", "it works", "PASS")), "PASS",
                                     reason, null, "local workstation", null));
                 }),
                 new KeyedWrite("batch", s -> (key, reason) -> s.bean(BatchService.class).batch(Scenario.AUTHOR, key,
-                        List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("i")), reason, null, null)))));
+                        List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("i")), reason, null, null)))));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8650")
@@ -587,7 +587,7 @@ class ReceiptTest {
         String other = s.actorWith("issue");
         String key = Scenario.uuid();
         OperationKey derived = OperationKey.parse(key).derive(0);
-        List<BatchOpInput> ops = List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("one")),
+        List<BatchOpInput> ops = List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("one")),
                 Scenario.REASON, null, null));
         BatchResult mine = s.bean(BatchService.class).batch(Scenario.AUTHOR, key, ops);
         BatchResult theirs = s.bean(BatchService.class).batch(other, key, ops);
@@ -602,7 +602,7 @@ class ReceiptTest {
         assertThat(s.bean(BatchService.class).batch(other, key, ops)).isEqualTo(theirs);
         assertThat(issues(s)).as("the replay writes nothing").isEqualTo(2);
 
-        List<BatchOpInput> changed = List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("other")),
+        List<BatchOpInput> changed = List.of(BatchOpInput.Save.of("issue", Fields.of(s.issueFields("other")),
                 Scenario.REASON, null, null));
         Expect.fails(() -> s.bean(BatchService.class).batch(other, key, changed), ConflictCode.OPERATION_CONFLICT);
         Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, key, changed),

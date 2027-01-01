@@ -17,7 +17,6 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
@@ -25,10 +24,6 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.VisibleText;
 
@@ -47,15 +42,14 @@ class ItemChecks {
     static final String ITEMS_TO_RETURN = "items_to_return";
 
     private final TestItemRepository items;
-    private final TestScopeRepository links;
     private final TestGate testGate;
-    private final TestCaseRepository cases;
     private final HistoryRepository historyRows;
     private final LedgerJson json;
+    private final RecordItems recordItems;
 
     /** Refuses a text that holds an item twice. */
-    static void requireDistinct(String field, @Nullable String text) {
-        RecordItems.repeated(RecordItems.of(text)).ifPresent(repeated -> {
+    void requireDistinct(String field, @Nullable String text) {
+        RecordItems.repeated(recordItems.of(text)).ifPresent(repeated -> {
             throw ValidationException.invalid(field, ValidationReason.DUPLICATE_ITEM, repeated);
         });
     }
@@ -90,10 +84,10 @@ class ItemChecks {
      */
     void saved(WriteContext ctx, HistoryEntity entity, String id, String project, @Nullable String before, @Nullable String after,
             long historyId) {
-        List<RecordItems.Item> now = RecordItems.of(after);
+        List<RecordItems.Item> now = recordItems.of(after);
         Set<String> present = new HashSet<>();
         now.forEach(item -> present.add(item.key()));
-        List<TestItemRepository.Item> lost = RecordItems.of(before).stream().filter(item -> !present.contains(item.key()))
+        List<TestItemRepository.Item> lost = recordItems.of(before).stream().filter(item -> !present.contains(item.key()))
                 .map(item -> new TestItemRepository.Item(item.key(), item.text())).toList();
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         items.undrop(owner, present);
@@ -140,7 +134,7 @@ class ItemChecks {
                         .flatMap(drop -> historyRows.findById(drop.historyId()))
                         .map(loss -> json.read(loss.changes(), ChangeSet.class)))
                 .map(changes -> changes.entries().get(field))
-                .filter(change -> RecordItems.of(change.before()).stream().noneMatch(item -> Objects.equals(item.key(), into)))
+                .filter(change -> recordItems.of(change.before()).stream().noneMatch(item -> Objects.equals(item.key(), into)))
                 .ifPresent(_ -> {
                     items.undrop(owner, List.of(replaced));
                     if (batch != null) {
@@ -215,27 +209,10 @@ class ItemChecks {
             return new Returned(List.of(), new Waived(null, TestTally.EMPTY));
         }
         Set<String> present = new HashSet<>();
-        RecordItems.of(text).forEach(item -> present.add(item.key()));
-        List<TestScopeRepository.Link> linked = links.links(project, owner);
-        String milestone = entity != HistoryEntity.TASK || linked.isEmpty() ? null
-                : Objects.requireNonNull(linked.getFirst().milestoneId());
-        // the results of a milestone that the task left meet nothing asked back, as at the test gate
-        Map<String, TestStanding> standing = milestone == null || testGate.left(project, entity, id, milestone) ? Map.of()
-                : testGate.standingsOf(owner, project, milestone);
-        List<TestScopeRepository.Link> named = linked.stream()
-                .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null).toList();
-        // a retired case checks nothing, so a link to one does not bring an item back
-        Set<String> active = new HashSet<>();
-        cases.casesOfProject(project, named.stream().map(TestScopeRepository.Link::pattern).toList()).forEach((caseId, c) -> {
-            if (c.state() == TestCaseState.ACTIVE) {
-                active.add(caseId);
-            }
-        });
-        List<String> missing = asked.stream().filter(d -> !present.contains(d.key()) || named.stream()
-                .filter(l -> Objects.equals(d.key(), l.itemKey()))
-                .noneMatch(l -> active.contains(l.pattern()) && (entity != HistoryEntity.TASK
-                        || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied())))
-                .map(TestItemRepository.Change::text).toList();
-        return new Returned(missing, new Waived(milestone, TestTally.of(standing.values())));
+        recordItems.of(text).forEach(item -> present.add(item.key()));
+        TestGate.ItemsBack back = testGate.itemsBack(entity, id, project, present);
+        List<String> missing = asked.stream().filter(d -> !back.met().contains(d.key())).map(TestItemRepository.Change::text)
+                .toList();
+        return new Returned(missing, new Waived(back.milestoneId(), TestTally.of(back.standing().values())));
     }
 }

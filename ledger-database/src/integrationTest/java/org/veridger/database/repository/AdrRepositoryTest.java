@@ -30,6 +30,7 @@ import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.value.AdrId;
+import org.veridger.testing.Waits;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.testplatform.database.ClonedDatabase;
 
@@ -67,7 +68,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0063")
     @Test
-    @DisplayName("ADR-05: numbers start at 1 per project; an update writes only over the version it read and gives the next one; a stale version writes nothing")
+    @DisplayName("ADR-05: numbers start at 1 per project; an update writes only over the version it read and gives the next one; a stale "
+            + "version writes nothing")
     void numbersAndTheConditionalUpdate() {
         Project project = seed.project();
         Project other = seed.project();
@@ -92,7 +94,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0064")
     @Test
-    @DisplayName("ADR-06: a page lists the filter newest number first and stops at the number before; the statuses narrow it, none means all; the text matches the id or the title, ignores case and takes % and _ literally; count and countByStatus agree")
+    @DisplayName("ADR-06: a page lists the filter newest number first and stops at the number before; the statuses narrow it, none means "
+            + "all; the text matches the id or the title, ignores case and takes % and _ literally; count and countByStatus agree")
     void pagesFiltersAndCounts() {
         Project project = seed.project();
         Adr one = insert(project, "Use PostgreSQL", AdrStatus.ACCEPTED, null);
@@ -148,7 +151,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0065")
     @Test
-    @DisplayName("ADR-08: a link is added once and removed once; the links list the issue, specification and task with title, state and project, by kind and id")
+    @DisplayName("ADR-08: a link is added once and removed once; the links list the issue, specification and task with title, state and "
+            + "project, by kind and id")
     void linksAreAddedOnceAndListedWithTheirTargets() {
         Project project = seed.project();
         var issue = seed.issue(project, 1, "An issue", T0);
@@ -183,7 +187,8 @@ class AdrRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9837")
     @Test
-    @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers that it was there, without a duplicate key")
+    @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers "
+            + "that it was there, without a duplicate key")
     void theSameLinkAddedTwiceAtTheSameTimeIsAddedOnce() throws Exception {
         Project project = seed.project();
         var issue = seed.issue(project, 1, "An issue", T0);
@@ -199,7 +204,7 @@ class AdrRepositoryTest {
             awaitRelease(release);
             return linked;
         }));
-        assertThat(added.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(added.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         Future<Boolean> second = Parallel.start(() -> ctx.tx(() -> {
             boolean linked = adrs.link(adr.id(), LinkKind.ISSUE, issue.id().value(), "claude:bob");
             // the transaction goes on after the link that was there already
@@ -209,8 +214,8 @@ class AdrRepositoryTest {
         LockWaits.awaitWaitingFor(jdbc, holder.get());
         release.countDown();
 
-        assertThat(first.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(second.get(10, TimeUnit.SECONDS)).isFalse();
+        assertThat(first.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isFalse();
         assertThat(jdbc.sql("SELECT created_by FROM adr_link WHERE adr_id = :adr").param("adr", adr.id().value())
                 .query(String.class).list()).containsExactly("claude:alice");
     }

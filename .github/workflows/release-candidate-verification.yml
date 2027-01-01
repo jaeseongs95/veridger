@@ -16,6 +16,10 @@ jobs:
   checks:
     name: Check release candidate
     if: startsWith(github.ref, 'refs/heads/release/')
+    # what the ledger job of the called workflow asks for; its other jobs read only
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/repository-checks.yml
     secrets: inherit
     with:
@@ -30,6 +34,10 @@ jobs:
       task-id: ${{ steps.analysis.outputs.task_id }}
     env:
       SONAR_PROJECT_KEY: veridger-release
+      # npm keeps what it downloads beside the libraries of Gradle, so both go from job to job in one cache entry, and reads it
+      # without asking the registry again
+      npm_config_cache: ${{ github.workspace }}/.gradle/libraries/npm
+      npm_config_prefer_offline: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,17 +66,16 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
-          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-          # The downloaded libraries go from job to job and from run to run in an entry of their own, so they stay out of this one.
+          # The downloaded libraries stay out of the entry: they go from job to job and from run to run in an entry of their own,
+          # under a key of the dependencies. The action keeps the configuration cache only with an encryption key, and gets
+          # none: an entry of it refers to files of the Gradle home that only this run has, so a later run throws it away.
           gradle-home-cache-excludes: caches/modules-2
 
       - name: Take the libraries of the build job
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries
-          key: libraries-${{ github.run_id }}
+          key: ${{ needs.checks.outputs.libraries-key }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -76,6 +83,8 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: .github/scripts/coverage-requirements.txt
 
       - name: Download Ubuntu JaCoCo execution data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

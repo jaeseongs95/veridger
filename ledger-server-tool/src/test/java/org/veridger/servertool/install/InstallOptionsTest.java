@@ -17,9 +17,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.FailureException;
@@ -62,7 +62,7 @@ class InstallOptionsTest {
         InstallPrompts noPrompts = nonInteractivePrompts();
 
         InstallPlan plan = InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux",
                         "--jars=" + jars,
                         "--java=/opt/jdk-25/bin/java",
@@ -101,7 +101,7 @@ class InstallOptionsTest {
         Path driver = tempDir.resolve("postgresql.jar");
 
         InstallPlan plan = InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=windows",
                         "--name=acme",
                         "--home=C:/ProgramData/acme-home",
@@ -124,7 +124,8 @@ class InstallOptionsTest {
                 DEFAULTS, nonInteractivePrompts(), tempDir);
 
         assertThat(plan.platformKind()).isEqualTo(InstallPlatform.Kind.WINDOWS);
-        assertThat(plan.serviceAccount()).isEqualTo(DeployLayout.WINDOWS_SERVICE_ACCOUNT);
+        // a first installation on Windows gets an account of its own for each service
+        assertThat(plan.serviceAccount()).isEqualTo(DeployLayout.NEW_INSTALLATION_WINDOWS_ACCOUNT);
         assertThat(plan.java()).isEqualTo("C:/Program Files (x86)/jdk-25/bin/java.exe");
         assertThat(plan.mcpPort()).isEqualTo(9765);
         assertThat(plan.adminPort()).isEqualTo(9865);
@@ -155,7 +156,7 @@ class InstallOptionsTest {
                 () -> true);
 
         InstallPlan plan = InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux",
                         "--jars=" + tempDir.resolve("jars"),
                         "--java=/opt/jdk-25/bin/java"),
@@ -171,7 +172,7 @@ class InstallOptionsTest {
     @DisplayName("refuses missing required options in non-interactive mode")
     void refusesMissingRequiredOptions() {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux",
                         "--jars=" + tempDir.resolve("jars"),
                         "--java=/opt/jdk-25/bin/java",
@@ -186,7 +187,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.MISSING_ARGUMENT);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=windows",
                         "--jars=" + tempDir.resolve("jars"),
                         "--java=C:/Java/bin/java.exe",
@@ -211,7 +212,7 @@ class InstallOptionsTest {
     @DisplayName("refuses JDBC URL carrying a password without echoing the secret")
     void refusesPasswordInJdbcUrl(String jdbcUrl) {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux",
                         "--jars=" + tempDir.resolve("jars"),
                         "--java=/opt/jdk-25/bin/java",
@@ -243,7 +244,7 @@ class InstallOptionsTest {
     @DisplayName("refuses UNC, mixed-slash UNC, drive-relative, and reserved device paths")
     void refusesUnsafePaths(String unsafePath) {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux",
                         "--jars=" + unsafePath,
                         "--java=/opt/jdk-25/bin/java",
@@ -264,7 +265,7 @@ class InstallOptionsTest {
     @DisplayName("refuses invalid instance name, and Linux --home/--winsw")
     void refusesInvalidNameAndPlatformMismatches() {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--name=veridger-admin",
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
@@ -277,7 +278,7 @@ class InstallOptionsTest {
                 .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--home=/opt/custom",
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
@@ -290,7 +291,7 @@ class InstallOptionsTest {
                 .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--winsw=" + tempDir.resolve("winsw.exe"),
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
@@ -308,7 +309,7 @@ class InstallOptionsTest {
     @DisplayName("refuses invalid pg-dump combinations, service account, and java metacharacters")
     void refusesInvalidPgDumpServiceAccountAndJava() {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--pg-dump=/usr/bin/pg_dump",
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("other.jar"),
@@ -321,7 +322,7 @@ class InstallOptionsTest {
                 .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--pg-dump=/usr/bin/pg_dump",
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
@@ -334,7 +335,7 @@ class InstallOptionsTest {
                 .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--service-account=-bad",
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
@@ -347,7 +348,7 @@ class InstallOptionsTest {
                 .isEqualTo(ServerErrorCode.INVALID_DEPLOY_VALUE);
 
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java;id",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
                         "--driver-class=org.postgresql.Driver",
@@ -364,7 +365,7 @@ class InstallOptionsTest {
     @DisplayName("refuses duplicate mcp-host and admin-host values")
     void refusesDuplicateProxyHostNames() {
         assertThatThrownBy(() -> InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux",
                         "--mcp-host=same.example.test",
                         "--admin-host=same.example.test",
@@ -499,7 +500,7 @@ class InstallOptionsTest {
     /** The plan of a Linux installation with every required option and {@code option}. */
     private InstallPlan parse(String option) {
         return InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=linux", option,
                         "--jars=" + tempDir, "--java=/opt/jdk-25/bin/java",
                         "--driver-jar=" + tempDir.resolve("pg.jar"),
@@ -512,7 +513,7 @@ class InstallOptionsTest {
     /** The plan of a Windows installation with every required option and {@code option}. */
     private InstallPlan parseWindows(String option) {
         return InstallOptions.parseAndResolve(
-                new DefaultApplicationArguments(
+                CommandLines.options(
                         "--platform=windows", "--home=C:/ProgramData/veridger", option,
                         "--jars=" + tempDir, "--winsw=" + tempDir.resolve("winsw.exe"),
                         "--java=C:/Program Files/Java/jdk-25/bin/java.exe",

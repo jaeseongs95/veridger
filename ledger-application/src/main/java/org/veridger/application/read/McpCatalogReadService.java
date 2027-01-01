@@ -28,7 +28,7 @@ public class McpCatalogReadService {
     private final TestReadService tests;
     private final WorkRuleReadService rules;
 
-    public CatalogService.ProjectCatalog projectCatalog(String actor, CatalogService.ProjectsQuery query,
+    public CatalogService.ProjectCatalog projectCatalog(@Nullable String actor, CatalogService.ProjectsQuery query,
             @Nullable Boolean includeMilestones, @Nullable Boolean includeInactive,
             @Nullable Boolean includeAttributeDefs) {
         ReadGate.ReadSession session = readGate.openProjectsRead(actor, query.project());
@@ -36,34 +36,34 @@ public class McpCatalogReadService {
                 session.allowedProjects());
     }
 
-    public Page<CatalogService.CodeView> codes(String actor, CatalogService.CodesQuery query) {
+    public CatalogService.CodesWithStates codes(@Nullable String actor, CatalogService.CodesQuery query) {
         readGate.openAnyRead(actor);
-        return catalog.codes(query);
+        return catalog.codesWithStates(query);
     }
 
-    public Page<ListService.IssueItem> issues(String actor, ListService.IssuesQuery query) {
+    public Page<ListService.IssueItem> issues(@Nullable String actor, ListService.IssuesQuery query) {
         ReadGate.ReadSession session = readGate.openProjectRead(actor, query.project());
         return lists.issues(query, readGate.allowedProjectsOf(session.author()));
     }
 
-    public Page<ListService.SpecItem> specs(String actor, ListService.SpecsQuery query) {
+    public Page<ListService.SpecItem> specs(@Nullable String actor, ListService.SpecsQuery query) {
         readGate.openProjectRead(actor, query.project());
         return lists.specs(query);
     }
 
-    public Page<ListService.TaskItem> tasks(String actor, ListService.TasksQuery query) {
+    public Page<ListService.TaskItem> tasks(@Nullable String actor, ListService.TasksQuery query) {
         readGate.openProjectRead(actor, query.project());
         return lists.tasks(query);
     }
 
-    public TestReadService.View tests(String actor, TestReadService.Query query) {
+    public TestReadService.View tests(@Nullable String actor, TestReadService.Query query) {
         ReadGate.ReadSession session = readGate.openProjectRead(actor, query.project());
         Set<String> readable = readGate.allowedProjectsOf(session.author()).stream().map(ProjectId::value)
                 .collect(Collectors.toUnmodifiableSet());
         return tests.read(query, readable);
     }
 
-    public WorkRuleModels.RulesSnapshot rules(String actor, String project, @Nullable String phase,
+    public WorkRuleModels.RulesSnapshot rules(@Nullable String actor, String project, @Nullable String phase,
             @Nullable String role, @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format,
             @Nullable String lang) {
         readGate.openProjectRead(actor, project);

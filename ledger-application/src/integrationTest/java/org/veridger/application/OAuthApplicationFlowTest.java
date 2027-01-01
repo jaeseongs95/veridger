@@ -17,6 +17,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -65,6 +67,7 @@ import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.StoredRows;
 
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -74,7 +77,7 @@ class OAuthApplicationFlowTest {
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
     private static final String LOCK_ORDER_REDIRECT = "https://client.example.test/lock-order";
-    private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
+    private static final TokenPolicy POLICY = TokenPolicy.of(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
 
     private static String pkceChallenge(String verifier) throws Exception {
@@ -83,6 +86,7 @@ class OAuthApplicationFlowTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8396")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAUTH-APP-01: OAuth 2.1 full application flow: disk key bootstrap, DCR, consent with initial grants, handoff, PKCE S256 exchange, CallerScope whoami/save, refresh rotation, reuse detection, and revocation")
     void fullOAuthLifecycleAndReuseRevocation(Scenario s, @TempDir Path tempDir) throws Exception {
@@ -109,7 +113,7 @@ class OAuthApplicationFlowTest {
         // Dynamic Client Registration (public PKCE client)
         String redirectUri = "http://127.0.0.1:43210/oauth/callback";
         DcrOutcome dcr = admin.registerDynamicClient(new DcrRequest("Remote Test Client", List.of(redirectUri),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(dcr).isInstanceOf(DcrOutcome.Registered.class);
         String clientId = ((DcrOutcome.Registered) dcr).client().client().clientId();
 
@@ -191,6 +195,7 @@ class OAuthApplicationFlowTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8397")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAUTH-APP-02: confidential client Basic/Post auth, RFC 7009 revocation, owner audit lock order, and retention pruning")
     void confidentialClientRevocationLockOrderAndPruning(Scenario s, @TempDir Path tempDir) throws Exception {

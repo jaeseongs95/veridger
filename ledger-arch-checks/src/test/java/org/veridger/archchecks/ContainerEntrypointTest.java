@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.HostShells;
 
 /**
@@ -59,11 +60,13 @@ class ContainerEntrypointTest {
         ChildEnvironment.remove(builder.environment(), "VERIDGER_COMPONENT", "VERIDGER_CLI_STDIN_FILE");
         ChildEnvironment.put(builder.environment(), "PATH", work + File.pathSeparator + System.getenv("PATH"));
         ChildEnvironment.put(builder.environment(), "JAVA_OPTS", javaOpts);
-        Process process = builder.start();
-        process.getOutputStream().close();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertThat(process.waitFor()).as(output).isZero();
-        return output.lines().toList();
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder);
+            process.getOutputStream().close();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.waitFor()).as(output).isZero();
+            return output.lines().toList();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7008")
@@ -90,5 +93,23 @@ class ContainerEntrypointTest {
                         "--stdin");
         assertThat(javaArguments("   ", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
                 "-XX:TieredStopAtLevel=1", "-jar", jar("admin-web"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8756")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("A component that the image holds extracted starts from that copy with its AOT cache, whose refusal goes to the "
+            + "standard error, and JAVA_OPTS comes after it; one without a cache starts from the copy alone")
+    void anExtractedComponentStartsWithItsCache() throws IOException, InterruptedException {
+        Path run = Files.createDirectories(work.resolve("run/admin-web"));
+        Files.writeString(run.resolve("ledger-admin-web.jar"), "jar");
+        List<String> withoutCache = javaArguments("", "admin-web");
+        Files.writeString(run.resolve("app.aot"), "cache");
+
+        assertThat(withoutCache).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1",
+                "-jar", "./run/admin-web/ledger-admin-web.jar");
+        assertThat(javaArguments("-Xmx1g", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
+                "-XX:TieredStopAtLevel=1", "-XX:AOTCache=./run/admin-web/app.aot", "-Xlog:disable", "-Xlog:all=warning:stderr",
+                "-Xmx1g", "-jar", "./run/admin-web/ledger-admin-web.jar");
     }
 }

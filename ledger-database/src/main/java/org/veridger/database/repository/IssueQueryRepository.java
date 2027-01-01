@@ -9,6 +9,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -19,8 +21,6 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
 
 /**
  * Issue lists and project-scoped keyword searches, in keyset pages ({@code created_at`/`id} comparisons).
@@ -33,7 +33,7 @@ public class IssueQueryRepository {
             List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
             List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId,
             @Nullable String text) {
-        public static final Filter NONE = new Filter(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), null);
+        public static final Filter NONE = Filter.of(List.of(), List.of(), List.of(), null, null, List.of(), List.of(), null);
 
         public Filter {
             statuses = FilterValues.sorted(statuses);
@@ -43,16 +43,16 @@ public class IssueQueryRepository {
             attentions = FilterValues.sorted(attentions);
         }
 
-        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+        public static Filter of(List<IssueStatus> statuses, List<CodeValue> severities,
                 List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
                 List<String> owners, List<AttentionKind> attentions, @Nullable TaskId taskId) {
-            this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, taskId, null);
+            return new Filter(statuses, severities, categories, createdFrom, createdTo, owners, attentions, taskId, null);
         }
 
-        public Filter(List<IssueStatus> statuses, List<CodeValue> severities,
+        public static Filter of(List<IssueStatus> statuses, List<CodeValue> severities,
                 List<CodeValue> categories, @Nullable Instant createdFrom, @Nullable Instant createdTo,
                 List<String> owners, List<AttentionKind> attentions) {
-            this(statuses, severities, categories, createdFrom, createdTo, owners, attentions, null);
+            return Filter.of(statuses, severities, categories, createdFrom, createdTo, owners, attentions, null);
         }
 
         /** The text of the key of a cursor. */
@@ -86,8 +86,6 @@ public class IssueQueryRepository {
             + " AND milestone_id = :milestoneId))";
 
     private static final String PAGE_ROWS = PAGE_SELECT + BASE_WHERE;
-    private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
-
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -111,7 +109,9 @@ public class IssueQueryRepository {
         DateQuery sort = dates.defaultOrder(DateQuery.Column.CREATED, order == Order.OLDEST_FIRST);
         ItemListPages.Seek seek = after == null ? null : new ItemListPages.Seek(after.at(), after.id().value());
         ItemListPages pages = ItemListPages.of("issue", sort);
-        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId) + (seek == null ? pages.first : pages.after);
+        String sql = PAGE_ROWS + conditions(filter, dates, milestoneId)
+                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.ISSUE)
+                + (seek == null ? pages.first : pages.after);
         JdbcClient.StatementSpec page = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"));
         return readPage(bindMatching(ItemListPages.bind(page, sort, maxRows, seek), project, filter, dates, milestoneId), maxRows);
     }
@@ -122,12 +122,13 @@ public class IssueQueryRepository {
     }
 
     private static String countSql(Filter filter, DateQuery dates, @Nullable String milestoneId) {
-        return COUNT_BASE + conditions(filter, dates, milestoneId);
+        return AttentionSql.count(BASE_WHERE + conditions(filter, dates, milestoneId), filter.attentions(), HistoryEntity.ISSUE);
     }
 
     /**
-     * The conditions that are given, for the list and its count. One that is not given is not written: an optional condition
-     * ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no rows in the plan it keeps for a repeated statement.
+     * The conditions that are given, for the list and its count, but for the attention kinds, which each adds its own way. One
+     * that is not given is not written: an optional condition ({@code :x IS NULL OR ...}) makes PostgreSQL expect almost no
+     * rows in the plan it keeps for a repeated statement.
      */
     private static String conditions(Filter filter, DateQuery dates, @Nullable String milestoneId) {
         return (milestoneId == null ? "" : IN_MILESTONE)
@@ -140,8 +141,7 @@ public class IssueQueryRepository {
                 + (filter.taskId() == null ? "" : " AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId "
                         + "AND it.issue_id = issue.id)")
                 + (filter.text() == null ? "" : TitleOrId.CONDITION)
-                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null)
-                + AttentionSql.anyOf(filter.attentions(), HistoryEntity.ISSUE);
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null);
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,

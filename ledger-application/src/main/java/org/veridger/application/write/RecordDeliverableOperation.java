@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
@@ -53,8 +55,6 @@ import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.stereotype.Component;
 
 /**
  * Records a deliverable produced for an issue, specification, or task (or amends external check facts on an already
@@ -201,7 +201,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         Instant now = now();
         AuthorId author = ctx.author();
         Evidence evidence = Evidence.of(checkRef, null);
-        Supplier<Known> afterTheTarget = () -> readKnown(target, targetId, kind, deliverableRef, location, checkRef,
+        Supplier<Known> afterTheTarget = () -> readKnown(ctx, target, targetId, kind, deliverableRef, location, checkRef,
                 checkResult, checkedAt);
 
         TargetUpdate targetUpdate = switch (target) {
@@ -279,13 +279,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
      * Reads the deliverable of the request. Called by the update of the target once it has the row of the target and
      * not before (see the class comment); refuses a kind that is not a code when the deliverable is new.
      */
-    private Known readKnown(DeliverableTarget target, String targetId, CodeValue kind, String deliverableRef,
+    private Known readKnown(WriteContext ctx, DeliverableTarget target, String targetId, CodeValue kind, String deliverableRef,
             @Nullable String location, @Nullable String checkRef, @Nullable CheckResult checkResult,
             @Nullable Instant checkedAt) {
         return findDeliverable(target, targetId, kind, deliverableRef, location)
                 .<Known>map(row -> amendment(row, checkRef, checkResult, checkedAt))
                 .orElseGet(() -> {
-                    codeRules.checkDeliverableKind(kind);
+                    codeRules.checkDeliverableKind(ctx, kind);
                     return new Known.New();
                 });
     }
@@ -338,13 +338,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         }
         String oldOwner = row.ownerActorId() == null ? null : row.ownerActorId().value();
         Snapshot before = Snapshot.IssueRow.of(row);
-        if (row.status() == IssueStatus.OPEN && mark.done()) {
+        if ((row.status() == IssueStatus.OPEN || row.status() == IssueStatus.ACTIVE) && mark.done()) {
             var completion = new CompletionGates.Completion(HistoryEntity.ISSUE, id.value(), row.projectId(),
                     IssueStatus.RESOLVED);
             var passed = gates.check(ctx, completion, null, CompletionGates.Reasons.ofTests(mark.testsWaiver()));
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(author, now);
             long version = rows().saveIssue(after).version();
-            return new TargetUpdate(row.projectId(), completion, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), oldOwner,
+            return new TargetUpdate(row.projectId(), completion, row.status().name(), IssueStatus.RESOLVED.name(), oldOwner,
                     author.value(), version, before, known, passed);
         }
         known.requireNews();

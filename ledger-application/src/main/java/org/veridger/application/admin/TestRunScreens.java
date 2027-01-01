@@ -40,7 +40,7 @@ import org.veridger.domain.value.VisibleText;
 
 /** The runs of the tests for the admin web: those of a milestone, and one run with its results. */
 @Service
-@Transactional
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class TestRunScreens {
 
@@ -125,7 +125,6 @@ public class TestRunScreens {
     private final Cursors cursors;
 
     /** The runs of a milestone, the newest first, with how many it has in all ({@code matchingCount}). */
-    @Transactional(readOnly = true)
     public Page<RunItemView> milestoneRuns(RunListRequest req) {
         String project = req.project();
         String milestoneId = req.milestoneId();
@@ -156,19 +155,16 @@ public class TestRunScreens {
     }
 
     /** How many runs the milestone has. */
-    @Transactional(readOnly = true)
     public long milestoneRunCount(String project, String milestoneId) {
         return runs.runCount(project, milestoneId, List.of(), List.of());
     }
 
     /** The code coverage of a milestone, or null when it has none and the project asks for none. */
-    @Transactional(readOnly = true)
     public @Nullable MilestoneCoverage milestoneCoverage(String project, String milestoneId) {
         return coverages.ofMilestone(project, milestoneId);
     }
 
     /** Single test run detail ({@code GET /tests/runs/{id}}) with shards, ingest error, and keyset-paged results. */
-    @Transactional(readOnly = true)
     public PageModel runDetail(RunDetailRequest req) {
         String runId = TestRunId.of(req.id() == null ? null : VisibleText.token(req.id())).value();
         TestRunRepository.Run run = runs.run(runId)
@@ -210,7 +206,7 @@ public class TestRunScreens {
         model.put("shards", shards);
         model.put("coverage", coverages.ofRuns(List.of(runId)).get(runId));
         model.put("outcomes", List.of(TestOutcome.values()));
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor)
+        model.put("resultsPage", Page.of(resultViews, truncated, nextCursor)
                 .withMatchingCount(runs.resultCount(runId, req.unmetOnly(), outcomes, q)));
         return PageModel.of(model);
     }

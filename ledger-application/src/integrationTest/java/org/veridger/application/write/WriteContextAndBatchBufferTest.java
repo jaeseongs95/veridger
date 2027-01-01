@@ -65,7 +65,7 @@ import org.veridger.domain.value.TaskId;
 class WriteContextAndBatchBufferTest {
 
     private static WriteContext context(String actor, BatchBuffer batch) {
-        return new WriteContext(new GateSession(AuthorId.of(actor), Channel.AUTHOR), Reason.of(Scenario.REASON),
+        return WriteContext.of(GateSession.of(AuthorId.of(actor), Channel.AUTHOR), Reason.of(Scenario.REASON),
                 OperationKey.parse(Scenario.uuid()), batch);
     }
 
@@ -80,7 +80,7 @@ class WriteContextAndBatchBufferTest {
         HistoryWriter writer = s.bean(HistoryWriter.class);
         ProjectId project = items.project();
 
-        WriteContext ctx = new WriteContext(new GateSession(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
+        WriteContext ctx = WriteContext.of(GateSession.of(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
                 Reason.of(Scenario.REASON), OperationKey.parse(Scenario.uuid()));
         assertThat(ctx.isBatched()).isFalse();
         assertThat(ctx.author()).isEqualTo(AuthorId.of(Scenario.AUTHOR));
@@ -349,12 +349,12 @@ class WriteContextAndBatchBufferTest {
         String batchId = Scenario.uuid();
         OperationKey batchKey = OperationKey.parse(batchId);
         Map<String, String> firstFields = s.issueFields("pre-executed-first");
-        SaveResult singleFirst = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(
+        SaveResult singleFirst = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(
                 batchKey.derive(0).toString(), "issue", null, 0L, Fields.of(firstFields), Scenario.REASON));
 
         BatchResult result = s.bean(BatchService.class).batch(Scenario.AUTHOR, batchId, List.of(
-                new BatchOpInput.Save("issue", Fields.of(firstFields), Scenario.REASON, null, 0L),
-                new BatchOpInput.Save("issue", Fields.of(s.issueFields("second-in-batch")), Scenario.REASON, null, 0L)));
+                BatchOpInput.Save.of("issue", Fields.of(firstFields), Scenario.REASON, null, 0L),
+                BatchOpInput.Save.of("issue", Fields.of(s.issueFields("second-in-batch")), Scenario.REASON, null, 0L)));
 
         assertThat(result.count()).isEqualTo(2);
         assertThat(result.results().get(0)).isEqualTo(singleFirst);
@@ -363,7 +363,7 @@ class WriteContextAndBatchBufferTest {
             assertThat(second.historyId()).isPositive();
         });
         Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, batchId, List.of(
-                new BatchOpInput.Save("issue", Fields.of(firstFields), Scenario.REASON, null, 0L))),
+                BatchOpInput.Save.of("issue", Fields.of(firstFields), Scenario.REASON, null, 0L))),
                 ConflictCode.OPERATION_CONFLICT);
     }
 
@@ -374,7 +374,7 @@ class WriteContextAndBatchBufferTest {
         ProjectId project = ProjectId.of(s.projectId());
         BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
         WriteContext batched = context(Scenario.AUTHOR, buffer);
-        WriteContext unbatched = new WriteContext(new GateSession(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
+        WriteContext unbatched = WriteContext.of(GateSession.of(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
                 Reason.of(Scenario.REASON), OperationKey.parse(Scenario.uuid()));
 
         assertThat(unbatched.retractedVerifications()).isEmpty();

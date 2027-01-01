@@ -13,28 +13,34 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.springframework.util.backoff.BackOff;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.commandline.FailureException;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AotStart;
 import org.veridger.servertool.deploy.DeployOptions;
+import org.veridger.servertool.deploy.HealthPolling;
 import org.veridger.servertool.deploy.HostCommands;
 import org.veridger.servertool.deploy.HostCommands.CommandResult;
 import org.veridger.servertool.deploy.HostCommands.CommandSpec;
 import org.veridger.servertool.deploy.HostUpdateHealthProbe;
 import org.veridger.servertool.deploy.JvmPreset;
+import org.veridger.servertool.deploy.TrainingDriver;
 import org.veridger.servertool.secret.SecretInput;
 
 /**
@@ -46,7 +52,6 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     private static final Duration COMMAND_TIMEOUT = Duration.ofMinutes(15);
     static final Duration DEFAULT_HEALTH_TIMEOUT = Duration.ofSeconds(60);
-    private static final Duration HEALTH_POLL_INTERVAL = Duration.ofSeconds(1);
     private static final long MAX_OUTPUT_BYTES = 256 * 1024;
 
     @FunctionalInterface
@@ -58,24 +63,29 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     private final SystemInstallPlatform platform;
     private final Function<Boolean, SecretInput> secretInputs;
     private final Supplier<HostUpdateHealthProbe> healthProbes;
+    private final Function<Duration, BackOff> healthWaits;
     private final Clock clock;
     private final Duration healthTimeout;
 
     SystemInstallStepRunner(HostCommands commands, SystemInstallPlatform platform,
             Function<Boolean, SecretInput> secretInputs, Supplier<HostUpdateHealthProbe> healthProbes,
-            Clock clock, Duration healthTimeout) {
+            Function<Duration, BackOff> healthWaits, Clock clock, Duration healthTimeout) {
         this.commands = Objects.requireNonNull(commands, "commands");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.secretInputs = Objects.requireNonNull(secretInputs, "secretInputs");
         this.healthProbes = Objects.requireNonNull(healthProbes, "healthProbes");
+        this.healthWaits = Objects.requireNonNull(healthWaits, "healthWaits");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.healthTimeout = Objects.requireNonNull(healthTimeout, "healthTimeout");
     }
+
+    private static final String OWN_CHANGE_OF_ACCOUNTS = "--" + DeployOptions.INSTALLER_CHANGES_ACCOUNT + "=true";
 
     @Override
     public void renderDeployCheck(InstallPlan plan) throws IOException, InterruptedException {
         List<String> args = new ArrayList<>();
         args.add(nonexistentSecretsArg(plan));
+        args.add(OWN_CHANGE_OF_ACCOUNTS);
         args.add("render-deploy");
         args.add("--check");
         args.addAll(plan.renderArguments());
@@ -83,9 +93,10 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     }
 
     @Override
-    public void prepareHost(InstallPlan plan) throws IOException, InterruptedException {
+    public String prepareHost(InstallPlan plan) throws IOException, InterruptedException {
         List<String> args = new ArrayList<>();
         args.add(nonexistentSecretsArg(plan));
+        args.add(OWN_CHANGE_OF_ACCOUNTS);
         args.add("prepare-host");
         args.add("--jars=" + plan.jars());
         args.add("--driver-jar=" + plan.driverJar());
@@ -93,7 +104,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             args.add("--winsw=" + plan.winsw());
         }
         args.addAll(plan.renderArguments());
-        requireSuccess(runJar(plan, plan.stagedServerCommands(), args, null, false), "prepare-host");
+        return requireSuccess(runJar(plan, plan.stagedServerCommands(), args, null, false), "prepare-host").stderr();
     }
 
     @Override
@@ -197,13 +208,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         List<String> args = setupArgs(plan);
         if (useProvisionedOwnerPassword) {
             requireSuccess(runJar(plan, plan.installedServerCommands(), args, plan.ownerPasswordFile(),
-                    platform.requiresServiceUser()), "setup");
+                    platform.requiresServiceUser(), driverEnvironment(plan)), "setup");
             return;
         }
         withSecretFile(plan,
                 "Database DDL owner password (" + plan.options().ownerAccount() + "): ", secretFile ->
                         requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
-                                platform.requiresServiceUser()), "setup"));
+                                platform.requiresServiceUser(), driverEnvironment(plan)), "setup"));
     }
 
     private static List<String> setupArgs(InstallPlan plan) {
@@ -216,11 +227,49 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     }
 
     @Override
+    public List<AotStart.Uncached> buildAotCaches(InstallPlan plan) throws InterruptedException {
+        if (!platform.requiresServiceUser()) {
+            return AotStart.build(commands, plan.lib(), plan.etc(), plan.java(), installedDriver(plan));
+        }
+        List<String> account;
+        try {
+            account = List.of(platform.requireTool("runuser").toString(), "-u", plan.serviceAccount(), "--");
+        } catch (IOException noTool) {
+            account = List.of();
+        }
+        return AotStart.buildAs(commands, plan.lib(), plan.etc(), plan.java(), account);
+    }
+
+    /** The driver that this run checked and put into the settings folder, or null where it is not there to be read. */
+    private static @Nullable TrainingDriver installedDriver(InstallPlan plan) {
+        Path driver = plan.installedDriverJar();
+        try {
+            return new TrainingDriver(driver, Sha256Hex.of(Files.readAllBytes(driver)), plan.options().driverClass());
+        } catch (IOException unreadable) {
+            return null;
+        }
+    }
+
+    @Override
+    public void removeUnusedAotCaches(InstallPlan plan) throws IOException {
+        AotStart.removeUnused(plan.lib());
+    }
+
+    @Override
     public void verifyHealth(InstallPlan plan) throws IOException, InterruptedException {
-        Instant deadline = Instant.now(clock).plus(healthTimeout);
+        verifyHealth(plan, Set.of());
+    }
+
+    @Override
+    public void verifyHealth(InstallPlan plan, Set<String> keptOff) throws IOException, InterruptedException {
+        HealthPolling polling = new HealthPolling(healthWaits, clock, healthTimeout);
         try (HostUpdateHealthProbe probe = healthProbes.get()) {
-            waitUntilUp(probe, plan.mcpPort(), "MCP", deadline);
-            waitUntilUp(probe, plan.adminPort(), "Admin", deadline);
+            if (!keptOff.contains(plan.mcpServiceName())) {
+                waitUntilUp(polling, probe, plan.mcpPort(), "MCP");
+            }
+            if (!keptOff.contains(plan.adminServiceName())) {
+                waitUntilUp(polling, probe, plan.adminPort(), "Admin");
+            }
         }
     }
 
@@ -239,23 +288,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         }
     }
 
-    private void waitUntilUp(HostUpdateHealthProbe probe, int port, String label, Instant deadline)
+    private static void waitUntilUp(HealthPolling polling, HostUpdateHealthProbe probe, int port, String label)
             throws IOException, InterruptedException {
-        while (true) {
+        polling.await(() -> {
             HostUpdateHealthProbe.ProbeResult answer = probe.probe(port);
-            if (answer.up()) {
-                return;
-            }
-            if (!Instant.now(clock).isBefore(deadline)) {
-                throw new IOException(label + " server at http://127.0.0.1:" + port
-                        + "/healthz did not report UP before timeout: " + answer.detail());
-            }
-            pause();
-        }
-    }
-
-    private static void pause() throws InterruptedException {
-        Thread.sleep(HEALTH_POLL_INTERVAL);
+            return answer.up() ? Optional.empty() : Optional.of(new IOException(label + " server at http://127.0.0.1:" + port
+                    + "/healthz did not report UP before timeout: " + answer.detail()));
+        });
     }
 
     /**
@@ -290,8 +329,22 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         }
     }
 
+    /** The driver that this run installed, for a command that does not read the registration of the admin web. */
+    private Map<String, String> driverEnvironment(InstallPlan plan) {
+        TrainingDriver driver = platform.requiresServiceUser() ? null : installedDriver(plan);
+        return driver == null ? Map.of() : Map.of(
+                "LEDGER_JDBC_DRIVER_JAR", driver.jar().toString(),
+                "LEDGER_JDBC_DRIVER_SHA256", driver.sha256(),
+                "LEDGER_JDBC_DRIVER_CLASS_NAME", driver.className());
+    }
+
     private CommandResult runJar(InstallPlan plan, Path jar, List<String> cliArgs, @Nullable Path stdinFile,
             boolean asServiceUser) throws IOException, InterruptedException {
+        return runJar(plan, jar, cliArgs, stdinFile, asServiceUser, Map.of());
+    }
+
+    private CommandResult runJar(InstallPlan plan, Path jar, List<String> cliArgs, @Nullable Path stdinFile,
+            boolean asServiceUser, Map<String, String> environment) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         if (asServiceUser) {
             Path runuser = platform.requireTool("runuser");
@@ -306,8 +359,13 @@ final class SystemInstallStepRunner implements InstallStepRunner {
         command.add(jar.toString());
         command.addAll(cliArgs);
         Path workingDir = Files.isDirectory(plan.lib()) ? plan.lib() : plan.jars();
+        Map<String, String> overrides = new LinkedHashMap<>(environment);
+        if (!asServiceUser) {
+            // an administrator's command reads nothing that the account of the admin web writes
+            overrides.put("LEDGER_SECRETS_DRIVER_STATE", plan.etc().resolve(".no-driver-state").toString());
+        }
         CommandSpec spec = new CommandSpec(
-                command, workingDir, Map.of(), CommandSpec.MIGRATION_STRIPPED_PREFIXES,
+                command, workingDir, overrides, CommandSpec.MIGRATION_STRIPPED_PREFIXES,
                 COMMAND_TIMEOUT, MAX_OUTPUT_BYTES, null, stdinFile);
         return commands.run(spec);
     }

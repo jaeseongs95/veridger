@@ -61,8 +61,11 @@ class ConstraintTest {
     @Test
     void repo021_aPipeInAnIdNeverMakesTwoDifferentPairsCollide() {
         Project project = seed.project();
-        seed.task(project, TaskId.of("A|T"), "pipe task");
-        seed.task(project, TaskId.of("T"), "plain task");
+        // a task id is unique in the whole database; the piped id still ends with the whole plain one
+        String code = project.code().value();
+        String plain = code + "-T";
+        seed.task(project, TaskId.of(code + "-A|" + plain), "pipe task");
+        seed.task(project, TaskId.of(plain), "plain task");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0187")
@@ -106,6 +109,9 @@ class ConstraintTest {
         Spec spec = seed.spec(project, 1, "spec", LedgerTestContext.START);
         Task task = seed.task(project, 1, "task");
         CodeValue sameSite = CodeValue.of("same_site");
+        // the counts span every project of the shared database
+        long blocksBefore = links.countRelations(CodeValue.of("blocks"));
+        long sameSiteBefore = links.countRelations(sameSite);
         assertThat(ctx.tx(() -> links.add(IssueRelation.between(i2.id(), i1.id(), sameSite, CodeDirection.CANONICAL,
                 BY)))).isTrue();
         assertThat(ctx.tx(() -> links.add(IssueRelation.between(i1.id(), i2.id(), sameSite, CodeDirection.CANONICAL,
@@ -119,8 +125,8 @@ class ConstraintTest {
                         tuple(i1.id(), i2.id(), "same_site"),
                         tuple(i1.id(), i2.id(), "blocks"),
                         tuple(i2.id(), i1.id(), "blocks"));
-        assertThat(links.countRelations(CodeValue.of("blocks"))).isEqualTo(2);
-        assertThat(links.countRelations(sameSite)).isEqualTo(1);
+        assertThat(links.countRelations(CodeValue.of("blocks"))).isEqualTo(blocksBefore + 2);
+        assertThat(links.countRelations(sameSite)).isEqualTo(sameSiteBefore + 1);
         assertThat(ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), task.id(), BY)))).isTrue();
         assertThat(ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), task.id(), BY)))).isFalse();
         assertThat(links.tasksOf(i1.id())).hasSize(1);

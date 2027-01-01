@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.veridger.testing.ChildProcesses;
 import tools.jackson.databind.JsonNode;
 import org.veridger.testing.ChildEnvironment;
 
@@ -94,13 +95,14 @@ final class HookJar {
         Process process = builder.start();
         try {
             if (!process.waitFor(60, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
                 throw new AssertionError("hook jar did not finish in 60 s");
             }
         } catch (InterruptedException e) {
-            process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted", e);
+        } finally {
+            // the resident program that the hook starts goes on; a hook that hangs is ended with all it started
+            ChildProcesses.endIfRunning(process);
         }
         finishedAt = clock.instant().getEpochSecond();
         long millis = (System.nanoTime() - start) / 1_000_000;

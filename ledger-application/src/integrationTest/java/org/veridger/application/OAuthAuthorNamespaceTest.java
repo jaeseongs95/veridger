@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.AttestationVerifier;
@@ -20,6 +22,7 @@ import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-07: the client {@code oauth} of the authors belongs to OAuth connections. An attestation signed by a registered
@@ -29,6 +32,7 @@ import org.veridger.domain.value.AuthorId;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthAuthorNamespaceTest {
 
     private static final ToolCall CALL = new ToolCall.Named("ledger_issue_save");

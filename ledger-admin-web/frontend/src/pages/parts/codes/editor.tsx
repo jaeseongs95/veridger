@@ -65,7 +65,9 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
   const others = slots.filter(({ slot }) => !slot.byGroup[selected]);
   const attribute = ({ slot, index }: (typeof slots)[number]) => {
     const meaning = slot.byGroup[selected];
-    const name = meaning ? `${localName(meaning.nameKo, meaning.nameEn)} (${label("attrFormat", meaning.format)})` : t("codes.attributes.other", index + 1);
+    const name = meaning
+      ? `${localName(meaning.nameKo, meaning.nameEn)} (${label("attrFormat", meaning.format)})`
+      : t("codes.attributes.other", index + 1);
     return (
       <Field key={slot.column} label={name} error={form.error(slot.column)}>
         {(control) => (
@@ -90,7 +92,14 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
     <Form form={form} save={t("codes.submit")}>
       <FieldGroup legend={t("codes.code")} className={LEGEND}>
         <Field label={t("codes.group")} error={form.error("group")}>
-          {(control) => <Select {...control} {...form.bind("group")} disabled={!!code} options={groups.map((one) => ({ value: one, label: label("codeGroup", one) }))} />}
+          {(control) => (
+            <Select
+              {...control}
+              {...form.bind("group")}
+              disabled={!!code}
+              options={groups.map((one) => ({ value: one, label: label("codeGroup", one) }))}
+            />
+          )}
         </Field>
         <Field label={t("codes.code")} error={form.error("code")}>
           {(control) => <Input {...control} {...form.bind("code")} required readOnly={!!code} spellCheck={false} />}
@@ -102,7 +111,13 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
       </FieldGroup>
       <FieldGroup legend={t("codes.display")} className={`${LEGEND} border-t pt-4`}>
         <Field label={t("common.state")} error={form.error("state")}>
-          {(control) => <Select {...control} {...form.bind("state")} options={states.map((state) => ({ value: state, label: label("codeState", state) }))} />}
+          {(control) => (
+            <Select
+              {...control}
+              {...form.bind("state")}
+              options={states.map((state) => ({ value: state, label: label("codeState", state) }))}
+            />
+          )}
         </Field>
         <Field label={t("codes.sort")} optional error={form.error("sortOrder")}>
           {(control) => <Input {...control} {...form.bind("sortOrder")} type="number" inputMode="numeric" min={0} max={100000} />}
@@ -113,15 +128,23 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
               <Select
                 {...control}
                 {...form.bind("direction")}
-                options={[{ value: "", label: t("codes.direction.keep") }, ...directions.map((one) => ({ value: one, label: label("codeDirection", one) }))]}
+                options={[
+                  { value: "", label: t("codes.direction.keep") },
+                  ...directions.map((one) => ({ value: one, label: label("codeDirection", one) })),
+                ]}
               />
             )}
           </Field>
         )}
         {reactivates && (
           <div>
-            <Choice name="confirmReactivation" label={t("codes.confirmReactivation")} checked={reactivation} onChange={(event) => setReactivation(event.target.checked)} />
-            {form.error("confirmReactivation") && <p className="text-sm text-bad">{form.error("confirmReactivation")}</p>}
+            <Choice
+              name="confirmReactivation"
+              label={t("codes.confirmReactivation")}
+              checked={reactivation}
+              onChange={(event) => setReactivation(event.target.checked)}
+              error={form.error("confirmReactivation")}
+            />
           </div>
         )}
       </FieldGroup>
@@ -129,14 +152,25 @@ export function CodeEditor({ code, group, onSaved }: { code: CommonCode | null; 
         {operational && <p className="text-sm text-muted">{t("codes.affectedProjectsNotice", opened.affected)}</p>}
         {meant.map(attribute)}
         {others.length > 0 && (
-          <Disclosure key={selected} plain title={t("codes.attributes.more", others.length)} open={others.some(({ slot }) => !!code?.attributes[slot.column] || !!form.error(slot.column))}>
+          <Disclosure
+            key={selected}
+            plain
+            title={t("codes.attributes.more", others.length)}
+            open={others.some(({ slot }) => !!code?.attributes[slot.column] || !!form.error(slot.column))}
+          >
             <div className="space-y-4">{others.map(attribute)}</div>
           </Disclosure>
         )}
         {needsImpact && (
           <Notice tone="warn" title={t("codes.impactSummary", opened.affected)}>
-            <Choice name="confirmImpact" label={t("codes.confirmImpact")} required checked={impact} onChange={(event) => setImpact(event.target.checked)} />
-            {form.error("confirmImpact") && <p className="text-sm text-bad">{form.error("confirmImpact")}</p>}
+            <Choice
+              name="confirmImpact"
+              label={t("codes.confirmImpact")}
+              required
+              checked={impact}
+              onChange={(event) => setImpact(event.target.checked)}
+              error={form.error("confirmImpact")}
+            />
           </Notice>
         )}
       </FieldGroup>

@@ -66,18 +66,31 @@ function Settings() {
 
 function BottomBar({ openMenu }: { openMenu: () => void }) {
   const { groups, current, project } = useNav();
-  const items = BAR.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter((item): item is NavItem => !!item);
-  // a name is never broken or cut: a large text makes its item wider, and items that do not fit side by side take a second line
-  const look = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-1 text-xs whitespace-nowrap text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
+  const items = BAR.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter(
+    (item): item is NavItem => !!item,
+  );
+  // a name is never broken or cut: the cells are equally wide and grow with the text, so items that do not fit side by side take
+  // a second line
+  const look =
+    "flex min-h-14 flex-col items-center justify-center gap-1 py-1 text-xs whitespace-nowrap text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
   return (
-    <nav aria-label={t("nav.bottom.label")} className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap border-t bg-surface pb-[env(safe-area-inset-bottom)]">
+    <nav
+      aria-label={t("nav.bottom.label")}
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-[repeat(auto-fit,minmax(min(3.75rem,100%),1fr))] border-t bg-surface pb-[env(safe-area-inset-bottom)]"
+    >
       {items.map((item) => (
         <Link key={item.key} href={navHref(item, project)} aria-current={item === current ? "page" : undefined} className={look}>
           <item.icon aria-hidden="true" className="size-5" />
           {navLabel(item)}
         </Link>
       ))}
-      <button type="button" onClick={openMenu} aria-haspopup="dialog" aria-current={current && !items.includes(current) ? "true" : undefined} className={look}>
+      <button
+        type="button"
+        onClick={openMenu}
+        aria-haspopup="dialog"
+        aria-current={current && !items.includes(current) ? "true" : undefined}
+        className={look}
+      >
         <LayoutGrid aria-hidden="true" className="size-5" />
         {t("nav.bottom.menu")}
       </button>
@@ -109,7 +122,13 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
         {primary.label}
       </ButtonLink>
     ) : (
-      <Button look="primary" icon={primary.icon} onClick={primary.onSelect} disabled={primary.disabled} className={back ? undefined : "w-full"}>
+      <Button
+        look="primary"
+        icon={primary.icon}
+        onClick={primary.onSelect}
+        disabled={primary.disabled}
+        className={back ? undefined : "w-full"}
+      >
         {primary.label}
       </Button>
     ));
@@ -136,7 +155,11 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
             <Choices
               label={t("ui.switchProject")}
               trigger={
-                <button type="button" aria-label={`${t("ui.switchProject")}: ${shown.name}`} className="flex h-11 min-w-0 max-w-[min(7rem,40vw)] min-[360px]:max-w-[min(10rem,40vw)] items-center gap-1 rounded-md px-2 text-muted">
+                <button
+                  type="button"
+                  aria-label={`${t("ui.switchProject")}: ${shown.name}`}
+                  className="flex h-11 min-w-0 max-w-[min(7rem,40vw)] min-[360px]:max-w-[min(10rem,40vw)] items-center gap-1 rounded-md px-2 text-muted"
+                >
                   <span className="truncate">{shown.name}</span>
                   <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
                 </button>
@@ -178,12 +201,23 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
   );
 }
 
-function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]; onClose: () => void; onApply: (changed: Query) => void; onReset?: () => void }) {
+function FilterSheet({
+  filters,
+  onClose,
+  onApply,
+  onReset,
+}: {
+  filters: Filter[];
+  onClose: () => void;
+  onApply: (changed: Query) => void;
+  onReset?: () => void;
+}) {
   const [values, setValues] = useState<Query>({});
   const id = useId();
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
   const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, from: null, to: null });
-  const set = (name: string, value: string | boolean | string[]) => setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
+  const set = (name: string, value: string | boolean | string[]) =>
+    setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
   const several = (filter: Extract<Filter, { type: "select" }>, control: object) => {
     const picked = values[filter.name];
     const shown = { ...filter, value: Array.isArray(picked) ? picked : chosenOf(filter.value) };
@@ -215,17 +249,40 @@ function FilterSheet({ filters, onClose, onApply, onReset }: { filters: Filter[]
         }}
       >
         {filters.map((filter) => {
-          if (filter.type === "dates") return <div key="dates" className="col-span-2 grid gap-5">{range.fields}</div>;
-          if (filter.type === "check") return <Choice key={filter.name} label={filter.label} defaultChecked={filter.value} onChange={(event) => set(filter.name, event.target.checked)} />;
+          if (filter.type === "dates")
+            return (
+              <div key="dates" className="col-span-2 grid gap-5">
+                {range.fields}
+              </div>
+            );
+          if (filter.type === "check")
+            return (
+              <Choice
+                key={filter.name}
+                label={filter.label}
+                defaultChecked={filter.value}
+                onChange={(event) => set(filter.name, event.target.checked)}
+              />
+            );
           return (
             <Field key={filter.name} label={filter.label}>
               {(control) =>
                 filter.type === "select" && filter.multiple ? (
                   several(filter, control)
                 ) : filter.type === "select" ? (
-                  <Select {...control} options={filter.options} defaultValue={chosenOf(filter.value)[0] ?? ""} onChange={(event) => set(filter.name, event.target.value)} />
+                  <Select
+                    {...control}
+                    options={filter.options}
+                    defaultValue={chosenOf(filter.value)[0] ?? ""}
+                    onChange={(event) => set(filter.name, event.target.value)}
+                  />
                 ) : (
-                  <Input {...control} defaultValue={filter.value ?? ""} placeholder={filter.placeholder} onChange={(event) => set(filter.name, event.target.value)} />
+                  <Input
+                    {...control}
+                    defaultValue={filter.value ?? ""}
+                    placeholder={filter.placeholder}
+                    onChange={(event) => set(filter.name, event.target.value)}
+                  />
                 )
               }
             </Field>
@@ -251,9 +308,21 @@ function Filters(props: FiltersProps) {
     <div className="space-y-2">
       {/* a filter of its own that does not fit beside the search goes to the next line, not past the screen */}
       <div className="flex flex-wrap gap-2">
-        {search && <SearchBox label={search.label} value={search.value} onSearch={(text) => open({ [search.name]: text })} className="min-w-32 flex-1" />}
+        {search && (
+          <SearchBox
+            label={search.label}
+            value={search.value}
+            onSearch={(text) => open({ [search.name]: text })}
+            className="min-w-32 flex-1"
+          />
+        )}
         {filters.length > 0 && (
-          <Button icon={<SlidersHorizontal />} onClick={() => setSheet(true)} aria-haspopup="dialog" className={search ? undefined : "flex-1"}>
+          <Button
+            icon={<SlidersHorizontal />}
+            onClick={() => setSheet(true)}
+            aria-haspopup="dialog"
+            className={search ? undefined : "flex-1"}
+          >
             {t("ui.filters")}
             {active.length > 0 && <span className="rounded-full bg-accent px-1.5 text-xs text-surface">{active.length}</span>}
           </Button>
@@ -262,7 +331,9 @@ function Filters(props: FiltersProps) {
       </div>
       {narrowed && (
         <div className="flex items-center gap-2 text-sm">
-          <p className="min-w-0 flex-1 truncate text-muted">{active.map((filter) => [filter.label, valueText(filter)].filter(Boolean).join(": ")).join(" · ")}</p>
+          <p className="min-w-0 flex-1 truncate text-muted">
+            {active.map((filter) => [filter.label, valueText(filter)].filter(Boolean).join(": ")).join(" · ")}
+          </p>
           <button type="button" onClick={reset} className="min-h-11 shrink-0 px-1 font-medium text-accent">
             {t("common.resetFilters")}
           </button>
@@ -310,7 +381,8 @@ function Records<T>(props: RecordsProps<T>) {
           const body = (
             <>
               {subtitle && <span className="block truncate font-mono text-xs text-muted">{subtitle}</span>}
-              <span className="line-clamp-2 font-medium break-words">{title}</span>
+              {/* a title that opens nothing is read here and nowhere else, so none of it is cut */}
+              <span className={cx("font-medium wrap-anywhere", address ? "line-clamp-2" : "block overflow-hidden")}>{title}</span>
               {(status || shown.length > 0) && (
                 // no fact is cut: a short one goes to the next line whole, one longer than the line wraps
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted">
@@ -328,16 +400,30 @@ function Records<T>(props: RecordsProps<T>) {
             <li key={key} className="flex items-center border-b last:border-b-0">
               {selection && (selection.can?.(row) ?? true) && (
                 <label className="grid size-11 shrink-0 place-content-center pl-2">
-                  <input type="checkbox" aria-label={selection.name(row)} checked={selection.selected.has(key)} onChange={() => selection.toggle(key)} className="size-5 accent-accent" />
+                  <input
+                    type="checkbox"
+                    aria-label={selection.name(row)}
+                    checked={selection.selected.has(key)}
+                    onChange={() => selection.toggle(key)}
+                    className="size-5 accent-accent"
+                  />
                 </label>
               )}
               {address ? (
-                <Link href={address} className={cx("flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                <Link
+                  href={address}
+                  className={cx("flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 -outline-offset-2", menu ? "pr-1" : "pr-3")}
+                >
                   <span className="min-w-0 flex-1">{body}</span>
                   {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
                 </Link>
               ) : onOpen ? (
-                <button type="button" aria-haspopup="dialog" onClick={() => onOpen(row)} className={cx("flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left -outline-offset-2", menu ? "pr-1" : "pr-3")}>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => onOpen(row)}
+                  className={cx("flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left -outline-offset-2", menu ? "pr-1" : "pr-3")}
+                >
                   <span className="min-w-0 flex-1">{body}</span>
                   {!menu && <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />}
                 </button>

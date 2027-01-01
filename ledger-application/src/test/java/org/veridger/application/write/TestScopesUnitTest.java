@@ -59,10 +59,11 @@ class TestScopesUnitTest {
         TestScopeRepository.Owner openTask = new TestScopeRepository.Owner("TASK", "P-T-0001");
         TestScopeRepository.Link dbSel = new TestScopeRepository.Link("p1", "TASK", "P-T-0001", 1, "ms1",
                 TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", null, null, null, null, "user:a", T0);
-        when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(openTask, List.of(dbSel)));
+        when(scopes.linksMatching("p1", "ms1", active.id(), active.kindCode(), none))
+                .thenReturn(Map.of(openTask, List.of(dbSel)));
         service.updateCaseInMilestone("p1", "ms1", active, none, true);
         verify(scopes).addMember(openTask, "p1", "ms1", active.id());
-        when(scopes.ownersOfCases("p1", List.of(retired.id()))).thenReturn(Map.of(retired.id(), List.of(openTask)));
+        when(scopes.holdersWithLinks("p1", "ms1", retired.id())).thenReturn(Set.of(openTask));
         service.updateCaseInMilestone("p1", "ms1", retired, none, true);
         verify(scopes).removeMember(openTask, retired.id());
 
@@ -81,11 +82,10 @@ class TestScopesUnitTest {
         TestScopeRepository.Owner gains = new TestScopeRepository.Owner("TASK", "P-T-0001");
         TestScopeRepository.Owner keeps = new TestScopeRepository.Owner("TASK", "P-T-0002");
         TestScopeRepository.Owner loses = new TestScopeRepository.Owner("TASK", "P-T-0003");
-        TestScopeRepository.Owner never = new TestScopeRepository.Owner("TASK", "P-T-0004");
-        when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(gains, List.of(kindRule(gains, "UNIT")),
-                keeps, List.of(kindRule(keeps, "UNIT")), loses, List.of(kindRule(loses, "INT")),
-                never, List.of(kindRule(never, "INT"))));
-        when(scopes.ownersOfCases("p1", List.of(active.id()))).thenReturn(Map.of(active.id(), List.of(keeps, loses)));
+        // the links that name the kind of the case: those of the scopes that choose it
+        when(scopes.linksMatching("p1", "ms1", active.id(), active.kindCode(), Set.of())).thenReturn(
+                Map.of(gains, List.of(kindRule(gains)), keeps, List.of(kindRule(keeps))));
+        when(scopes.holdersWithLinks("p1", "ms1", active.id())).thenReturn(Set.of(keeps, loses));
 
         service.updateCaseInMilestone("p1", "ms1", active, Set.of(), true);
 
@@ -96,9 +96,9 @@ class TestScopesUnitTest {
         verify(scopes, times(1)).removeMember(any(), any());
     }
 
-    private static TestScopeRepository.Link kindRule(TestScopeRepository.Owner owner, String kind) {
+    private static TestScopeRepository.Link kindRule(TestScopeRepository.Owner owner) {
         return new TestScopeRepository.Link("p1", owner.entity(), owner.id(), 1, "ms1", TestSelectorMode.INCLUDE,
-                TestPatternKind.KIND, kind, null, null, null, null, "user:a", Instant.EPOCH);
+                TestPatternKind.KIND, "UNIT", null, null, null, null, "user:a", Instant.EPOCH);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7790")

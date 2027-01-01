@@ -2,6 +2,7 @@
 
 package org.veridger.admin.update;
 
+import org.springframework.cache.Cache;
 import java.io.IOException;
 import java.io.Serial;
 import java.nio.ByteBuffer;
@@ -10,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
@@ -31,7 +31,6 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.release.ChecksumMismatchException;
 import org.veridger.release.ChecksumVerifier;
-import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.UpdateState;
@@ -52,7 +51,8 @@ public final class UpdateService {
     private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";
     private static final long MAX_SUMS_BYTES = 1_048_576L;
     private static final long MAX_SIGNATURE_BYTES = 16_384L;
-    private static final Duration INSPECT_CACHE_TTL = Duration.ofMinutes(5);
+    /** The key of the one entry of the release cache. */
+    private static final String LATEST = "latest";
 
     /** A release asset (the manifest, its signature or a jar) could not be downloaded. */
     private static final String ERROR_DOWNLOAD = "updates.error.downloadFailed";
@@ -70,9 +70,6 @@ public final class UpdateService {
     private static final String ERROR_SCHEMA_REQUIRED = "updates.error.schemaRequired";
     /** A failure of this service itself: the background task was refused, or it ended with an unexpected exception. */
     private static final String ERROR_INTERNAL = "updates.error.internal";
-
-    private record CachedRelease(ReleaseInfo release, Instant expiresAt) {
-    }
 
     /** High-level availability classification shown on {@code /updates}. */
     public enum Availability {
@@ -118,7 +115,8 @@ public final class UpdateService {
     private final Executor backgroundExecutor;
     private final ReentrantLock applyLock = new ReentrantLock();
     private final Object stagingLock = new Object();
-    private final AtomicReference<@Nullable CachedRelease> latestCache = new AtomicReference<>();
+    /** The release of the last check, which expires ({@link ReleaseCacheConfiguration}). */
+    private final Cache latestRelease;
     private final AtomicReference<@Nullable StagingState> stagingState = new AtomicReference<>();
 
     /**
@@ -128,7 +126,8 @@ public final class UpdateService {
      */
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,
-            @Qualifier("applicationTaskExecutor") Executor backgroundExecutor) {
+            @Qualifier("applicationTaskExecutor") Executor backgroundExecutor, Cache latestReleaseCache) {
+        this.latestRelease = latestReleaseCache;
         this.config = properties.update();
         this.currentVersion = Objects.requireNonNullElse(build.getVersion(), config.currentVersion());
         this.schema = schema;
@@ -141,8 +140,7 @@ public final class UpdateService {
 
     /**
      * Evaluates current version, host updater status, and latest release availability without mutating anything.
-     * Caches successful GitHub release metadata per service instance for {@link #INSPECT_CACHE_TTL} (using the
-     * injected {@link Clock}, no {@code ThreadLocal} or mutable static) to avoid rate-limiting and repeated HTTPS
+     * Caches successful GitHub release metadata ({@link ReleaseCacheConfiguration}) to avoid rate-limiting and repeated HTTPS
      * round-trips on page reloads; failed checks are never cached.
      */
     public UpdateView inspect() {
@@ -311,14 +309,14 @@ public final class UpdateService {
         }
     }
 
+    /** The release of the last check while it is fresh, else the feed; a check that fails is not kept. */
     private ReleaseInfo latestCached() throws IOException {
-        Instant now = clock.instant();
-        CachedRelease cached = latestCache.get();
-        if (cached != null && now.isBefore(cached.expiresAt())) {
-            return cached.release();
+        ReleaseInfo cached = latestRelease.get(LATEST, ReleaseInfo.class);
+        if (cached != null) {
+            return cached;
         }
         ReleaseInfo fresh = releases.fetchLatest();
-        latestCache.set(new CachedRelease(fresh, now.plus(INSPECT_CACHE_TTL)));
+        latestRelease.put(LATEST, fresh);
         return fresh;
     }
 
@@ -347,7 +345,7 @@ public final class UpdateService {
         ReleaseInfo latest;
         try {
             latest = releases.fetchLatest();
-            latestCache.set(new CachedRelease(latest, clock.instant().plus(INSPECT_CACHE_TTL)));
+            latestRelease.put(LATEST, latest);
         } catch (IOException e) {
             LOG.warn("update aborted: could not fetch latest release", e);
             return new ApplyResult(false, "updates.error.checkFailed", "");
@@ -521,7 +519,7 @@ public final class UpdateService {
 
     private void downloadToFile(ReleaseAsset asset, Path file) throws ApplyFailure {
         try {
-            releases.downloadToFile(asset.downloadUrl(), file, ReleaseDownloader.MAX_SERVER_JAR_BYTES);
+            releases.downloadToFile(asset.downloadUrl(), file);
         } catch (TargetWriteException e) {
             throw new ApplyFailure(ERROR_STAGING, "could not write " + asset.name() + " to disk", e);
         } catch (IOException e) {

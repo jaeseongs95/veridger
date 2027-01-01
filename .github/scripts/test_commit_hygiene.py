@@ -18,6 +18,12 @@ from ledger_cases import veridger_case, veridger_kind
 
 @veridger_kind("UNIT")
 class CommitHygieneTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # git reads nothing of the machine or of a hook that runs the tests: no signing, hooks or other repository
+        self.enterContext(mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}))
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            os.environ.pop(name, None)
+
     @veridger_case("PG_LEDGER_MCP-TC-UNIT-8178")
     def test_clean_conventional_commits_pass(self) -> None:
         clean_messages = [

@@ -74,7 +74,7 @@ class GrantLockOrderTest {
     private static final List<Scope> SCOPES = List.of(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
 
     private static String suffix() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
 
     private static List<String> projects(Scenario s) {
@@ -82,7 +82,7 @@ class GrantLockOrderTest {
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < BYTE_ORDER.size(); i++) {
             String id = BYTE_ORDER.get(i) + suffix;
-            s.bean(ProjectService.class).add(new ProjectCommand(id, "LK" + suffix.toUpperCase() + i, "lock order " + id),
+            s.bean(ProjectService.class).add(ProjectCommand.of(id, "LK" + suffix.toUpperCase() + i, "lock order " + id),
                     TestOwners.OWNER);
             ids.add(id);
         }
@@ -187,10 +187,10 @@ class GrantLockOrderTest {
             long version = held;
             List<BatchOpInput> ops = new ArrayList<>();
             // an edit that names the project of its task holds that project too
-            tasks.reversed().forEach(id -> ops.add(new BatchOpInput.Save("task",
+            tasks.reversed().forEach(id -> ops.add(BatchOpInput.Save.of("task",
                     Fields.of(Map.of("project_id", s.task(id).projectId().value(), "title", text)), Scenario.REASON, id,
                     version)));
-            ops.add(new BatchOpInput.Save("spec", Fields.of("title", text), Scenario.REASON, spec, version));
+            ops.add(BatchOpInput.Save.of("spec", Fields.of("title", text), Scenario.REASON, spec, version));
             issues.reversed().forEach(id -> ops.add(
                     new BatchOpInput.RecordCase(id, text, Scenario.REASON, null, null, null, null)));
 
@@ -219,7 +219,7 @@ class GrantLockOrderTest {
         DELIVERABLE(Scope.DELIVERABLE_ADD) {
             @Override
             Runnable on(Scenario s, String issue) {
-                RecordDeliverableCommand command = s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+                RecordDeliverableCommand command = s.withEvidence(Scenario.AUTHOR, RecordDeliverableCommand.of(Scenario.uuid(),
                         "issue", issue, "code_change", Scenario.ref('b'), Scenario.REASON, "repo/e2e", "Second deliverable",
                         null, null, null, false));
                 return () -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, command);
@@ -247,7 +247,7 @@ class GrantLockOrderTest {
         TestRuns.enable(s, milestone);
         TestRuns.sync(s, milestone, "a::one");
         TestRuns.publish(s, milestone, "PASS", "a::one");
-        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("gated issue")), Scenario.REASON, milestone)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(TestRuns.rule(s, "issue", issue, null, "TAG", "a")));

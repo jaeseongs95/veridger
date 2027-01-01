@@ -564,7 +564,18 @@
     "closedUnverified": 0,
     "done": 7,
     "remaining": 15,
-    "total": 22
+    "total": 22,
+    "items": 22,
+    "verifiedItems": 7,
+    "reportedItems": 0,
+    "unworkedItems": 15,
+    "reportedIssues": 0,
+    "reportedSpecs": 0,
+    "reportedTasks": 0,
+    "itemTestsTotal": 0,
+    "itemTestsUnmet": 0,
+    "itemTestsPassed": 0,
+    "testsPassed": 0
    },
    {
     "id": "studio-ms-4",
@@ -589,7 +600,18 @@
     "closedUnverified": 1,
     "done": 68,
     "remaining": 36,
-    "total": 104
+    "total": 104,
+    "items": 39,
+    "verifiedItems": 5,
+    "reportedItems": 0,
+    "unworkedItems": 33,
+    "reportedIssues": 0,
+    "reportedSpecs": 0,
+    "reportedTasks": 0,
+    "itemTestsTotal": 0,
+    "itemTestsUnmet": 0,
+    "itemTestsPassed": 0,
+    "testsPassed": 62
    },
    {
     "id": "studio-ms-3",
@@ -614,7 +636,18 @@
     "closedUnverified": 2,
     "done": 72,
     "remaining": 38,
-    "total": 110
+    "total": 110,
+    "items": 45,
+    "verifiedItems": 11,
+    "reportedItems": 0,
+    "unworkedItems": 32,
+    "reportedIssues": 0,
+    "reportedSpecs": 0,
+    "reportedTasks": 0,
+    "itemTestsTotal": 0,
+    "itemTestsUnmet": 0,
+    "itemTestsPassed": 0,
+    "testsPassed": 59
    }
   ],
   "totalActiveMilestones": 3,

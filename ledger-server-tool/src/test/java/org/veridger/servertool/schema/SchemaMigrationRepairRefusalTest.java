@@ -10,15 +10,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -48,30 +48,6 @@ import org.veridger.servertool.database.LedgerRefusals;
 @VeridgerKind("UNIT")
 class SchemaMigrationRepairRefusalTest {
 
-    private static <T> ObjectProvider<T> provider(@Nullable T bean) {
-        return new ObjectProvider<>() {
-            @Override
-            public T getObject(@Nullable Object... args) {
-                return Objects.requireNonNull(bean);
-            }
-
-            @Override
-            public T getObject() {
-                return Objects.requireNonNull(bean);
-            }
-
-            @Override
-            public @Nullable T getIfAvailable() {
-                return bean;
-            }
-
-            @Override
-            public @Nullable T getIfUnique() {
-                return bean;
-            }
-        };
-    }
-
     static Stream<Arguments> failures() {
         return Stream.of(
                 Arguments.of(ValidationException.invalid("milestone_name", ValidationReason.MUST_NOT_BE_BLANK),
@@ -82,6 +58,26 @@ class SchemaMigrationRepairRefusalTest {
                         ServerErrorCode.LEDGER_REFUSED, List.of("CONCURRENT_MODIFICATION")),
                 Arguments.of(new DataAccessResourceFailureException("connection lost"), ServerErrorCode.DATABASE_FAILED,
                         List.of()));
+    }
+
+    /** The containers of this test, open until it ends: the migration asks them for its steps when it runs. */
+    private final List<AnnotationConfigApplicationContext> contexts = new ArrayList<>();
+
+    @AfterEach
+    void closeTheContexts() {
+        contexts.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /** The migration as a container assembles it over the doubles of a test; a step without a double is not there. */
+    private SchemaMigration assembled(Object... doubles) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        contexts.add(context);
+        for (int index = 0; index < doubles.length; index++) {
+            context.getBeanFactory().registerSingleton("double" + index, doubles[index]);
+        }
+        context.register(LedgerRefusals.class, SchemaMigration.class);
+        context.refresh();
+        return context.getBean(SchemaMigration.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6384")
@@ -95,9 +91,8 @@ class SchemaMigrationRepairRefusalTest {
         MilestoneNameRepairService repair = mock(MilestoneNameRepairService.class);
         when(repair.repair(any())).thenThrow(failure);
         MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
-        SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider(null), provider(repair), provider(backfill),
-                mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
+        SchemaMigration migration = assembled(migrator, mock(GrantApplier.class), repair, backfill, mock(CliActor.class),
+                new RecordingOutput(), mock(CliMessages.class));
 
         FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
 
@@ -117,10 +112,8 @@ class SchemaMigrationRepairRefusalTest {
         when(migrator.migrate()).thenReturn(List.of());
         MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
         doThrow(failure).when(backfill).backfill(any());
-        SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider(null), provider(mock(MilestoneNameRepairService.class)),
-                provider(backfill), mock(CliActor.class), new LedgerRefusals(),
-                new RecordingOutput(), mock(CliMessages.class));
+        SchemaMigration migration = assembled(migrator, mock(GrantApplier.class), mock(MilestoneNameRepairService.class),
+                backfill, mock(CliActor.class), new RecordingOutput(), mock(CliMessages.class));
 
         FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
 

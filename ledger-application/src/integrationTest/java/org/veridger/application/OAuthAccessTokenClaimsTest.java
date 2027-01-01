@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
@@ -19,6 +21,7 @@ import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.domain.model.OAuthSigningKey;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-15: an access token signed by the server's key is accepted only when its claims are those the server writes for
@@ -28,6 +31,7 @@ import org.veridger.domain.model.OAuthSigningKey;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthAccessTokenClaimsTest {
 
     private static final long NOW = Instant.parse("2026-11-05T10:00:00Z").getEpochSecond();

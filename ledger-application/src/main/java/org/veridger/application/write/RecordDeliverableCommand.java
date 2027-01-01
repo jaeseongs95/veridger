@@ -11,27 +11,29 @@ import org.jspecify.annotations.Nullable;
  * {@code expectedVersion} is the version of the target that the author read. A call that amends a deliverable or gives
  * {@code markDone} needs it, because it writes over what others may have changed since; one that only adds a deliverable does not.
  */
-public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+public record RecordDeliverableCommand(@Nullable String operationKey, String targetEntity, String targetId, String kind,
         @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
         @Nullable String checkRef,
         @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
         @Nullable String attachmentId, @Nullable String testsWaivedReason, @Nullable Long expectedVersion)
         implements WriteCommand {
 
-    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+    public static RecordDeliverableCommand of(@Nullable String operationKey, String targetEntity, String targetId,
+            String kind,
             @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
             @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId) {
-        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+        return new RecordDeliverableCommand(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
                 checkResult, checkedAt, markDone, attachmentId, null, null);
     }
 
-    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
+    public static RecordDeliverableCommand of(@Nullable String operationKey, String targetEntity, String targetId,
+            String kind,
             @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
             @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone) {
-        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
+        return RecordDeliverableCommand.of(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
                 checkResult, checkedAt, markDone, null);
     }
 }

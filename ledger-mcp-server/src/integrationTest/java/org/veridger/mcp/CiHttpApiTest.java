@@ -5,15 +5,11 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -40,6 +36,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.HttpAnswer;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
@@ -50,7 +47,9 @@ import org.veridger.mcp.support.TestCaseCalls;
 import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
 import org.veridger.mcp.tool.TestOutputs;
+import org.veridger.testing.TestHttp;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -68,7 +67,7 @@ class CiHttpApiTest {
     private static final String OIDC_ISSUER = "https://oidc.example.test";
     private static final String OIDC_AUDIENCE = "veridger:test-server";
 
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final TestHttp http = new TestHttp(Waits.STUCK);
 
     private final Environment environment;
     private final JsonMapper mapper;
@@ -87,7 +86,8 @@ class CiHttpApiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9652")
     @Test
-    @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
+    @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails "
+            + "mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
     void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp,
             TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
@@ -108,7 +108,7 @@ class CiHttpApiTest {
                 Header.bearer(issued.rawToken())).status()).isEqualTo(401);
 
         // 3. Rejected on /api/ci/tests/sync (upload token only grants test_upload)
-        HttpResponse<String> syncRefused = postJson("/api/ci/tests/sync", bearer, Map.of(
+        HttpAnswer<String> syncRefused = postJson("/api/ci/tests/sync", bearer, Map.of(
                 "operation_key", "ci-http-op-1",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
@@ -120,7 +120,7 @@ class CiHttpApiTest {
         // 4. Stage JUnit XML results file via /api/ci/tests/ingest
         byte[] junitXml = junitXml(caseId);
         String sha256 = Sha256.ofBytes(junitXml).hex();
-        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of(
+        HttpAnswer<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of(
                 "operation_key", "ci-http-op-2",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
@@ -137,11 +137,11 @@ class CiHttpApiTest {
         assertThat(ticket).isNotBlank();
 
         // 5. Upload chunk via /tests/ingest-chunk using signed ticket
-        HttpResponse<String> chunkResp = transfer.post(ticket, Chunk.ofTestFile(ingestId, 0, junitXml));
+        HttpAnswer<String> chunkResp = transfer.post(ticket, Chunk.ofTestFile(ingestId, 0, junitXml));
         assertThat(chunkResp.statusCode()).isEqualTo(200);
 
         // 6. Publish via /api/ci/tests/results
-        HttpResponse<String> published = postJson("/api/ci/tests/results", bearer, Map.of(
+        HttpAnswer<String> published = postJson("/api/ci/tests/results", bearer, Map.of(
                 "operation_key", "ci-http-op-3",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
@@ -153,7 +153,7 @@ class CiHttpApiTest {
         assertThat(pubJson.get("author").asString()).isEqualTo("ci:" + issued.token().id());
 
         // 7. Mid-upload revocation: stage a second file, revoke token BEFORE uploading chunk -> chunk AND publish fail!
-        HttpResponse<String> staged2 = postJson("/api/ci/tests/ingest", bearer, Map.of(
+        HttpAnswer<String> staged2 = postJson("/api/ci/tests/ingest", bearer, Map.of(
                 "operation_key", "ci-http-op-4",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
@@ -168,11 +168,11 @@ class CiHttpApiTest {
 
         ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
 
-        HttpResponse<String> chunkAfterRevoke = transfer.post(ticket2, Chunk.ofTestFile(ingestId2, 0, junitXml));
+        HttpAnswer<String> chunkAfterRevoke = transfer.post(ticket2, Chunk.ofTestFile(ingestId2, 0, junitXml));
         assertThat(chunkAfterRevoke.statusCode()).isEqualTo(401);
         assertThat(chunkAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
 
-        HttpResponse<String> publishAfterRevoke = postJson("/api/ci/tests/results", bearer, Map.of(
+        HttpAnswer<String> publishAfterRevoke = postJson("/api/ci/tests/results", bearer, Map.of(
                 "operation_key", "ci-http-op-5",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
@@ -183,7 +183,8 @@ class CiHttpApiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9653")
     @Test
-    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown ingest kind")
+    @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown "
+            + "ingest kind")
     void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario,
             TransferHttp transfer) throws Exception {
         attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
@@ -200,19 +201,21 @@ class CiHttpApiTest {
         String projectId = scenario.projectId();
 
         // Null array elements -> HTTP 400 VALIDATION_FAILED (never 500 NPE)
-        HttpResponse<String> nullResult = postRawJson("/api/ci/tests/results", bearer,
-                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"results\":[null]}");
+        HttpAnswer<String> nullResult = postRawJson("/api/ci/tests/results", bearer,
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
+                        + "\",\"results\":[null]}");
         assertThat(nullResult.statusCode()).isEqualTo(400);
         assertThat(nullResult.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullResult.body()).contains("VALIDATION_FAILED");
 
-        HttpResponse<String> nullTest = postRawJson("/api/ci/tests/sync", bearer,
-                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"suite\":\"backend\",\"tests\":[null]}");
+        HttpAnswer<String> nullTest = postRawJson("/api/ci/tests/sync", bearer,
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
+                        + "\",\"suite\":\"backend\",\"tests\":[null]}");
         assertThat(nullTest.statusCode()).isEqualTo(400);
         assertThat(nullTest.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullTest.body()).contains("VALIDATION_FAILED");
 
-        HttpResponse<String> nullPart = postRawJson("/api/ci/tests/results", bearer,
+        HttpAnswer<String> nullPart = postRawJson("/api/ci/tests/results", bearer,
                 "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
                         + "\",\"results\":[{\"case_id\":\"" + caseId + "\",\"outcome\":\"PASS\",\"parts\":[null]}]}");
         assertThat(nullPart.statusCode()).isEqualTo(400);
@@ -223,7 +226,7 @@ class CiHttpApiTest {
         byte[] junitXml = junitXml(caseId);
         String sha256 = Sha256.ofBytes(junitXml).hex();
         for (String badKind : List.of("bogus_kind", "manfiest")) {
-            HttpResponse<String> badIngest = postJson("/api/ci/tests/ingest", bearer, Map.of(
+            HttpAnswer<String> badIngest = postJson("/api/ci/tests/ingest", bearer, Map.of(
                 "operation_key", "ci-http-op-6",
                     "project_id", projectId,
                     "milestone_id", msId,
@@ -238,7 +241,7 @@ class CiHttpApiTest {
         }
 
         // Explicit kind="results" and blank kind="   " both stage results ingests (publish first to free the per-project staging slot)
-        HttpResponse<String> explicitResults = postJson("/api/ci/tests/ingest", bearer, Map.of(
+        HttpAnswer<String> explicitResults = postJson("/api/ci/tests/ingest", bearer, Map.of(
                 "operation_key", "ci-http-op-7",
                 "project_id", projectId,
                 "milestone_id", msId,
@@ -258,7 +261,7 @@ class CiHttpApiTest {
                 "milestone_id", msId,
                 "ingest_id", explicitIngestId)).statusCode()).isEqualTo(200);
 
-        HttpResponse<String> blankKind = postJson("/api/ci/tests/ingest", bearer, Map.of(
+        HttpAnswer<String> blankKind = postJson("/api/ci/tests/ingest", bearer, Map.of(
                 "operation_key", "ci-http-op-9",
                 "project_id", projectId,
                 "milestone_id", msId,
@@ -294,15 +297,15 @@ class CiHttpApiTest {
         body.put("size", junitXml.length);
         body.put("sha256", Sha256.ofBytes(junitXml).hex());
 
-        HttpResponse<String> keyless = postJson("/api/ci/tests/ingest", bearer, body);
+        HttpAnswer<String> keyless = postJson("/api/ci/tests/ingest", bearer, body);
         assertThat(keyless.statusCode()).isEqualTo(400);
         assertThat(keyless.headers().allValues("Set-Cookie")).as("a request of the CI starts no session").isEmpty();
         assertThat(keyless.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(mapper.readTree(keyless.body()).get("code").asString()).isEqualTo("VALIDATION_FAILED");
 
         body.put("operation_key", "ci-run-" + UUID.randomUUID());
-        HttpResponse<String> first = postJson("/api/ci/tests/ingest", bearer, body);
-        HttpResponse<String> retry = postJson("/api/ci/tests/ingest", bearer, body);
+        HttpAnswer<String> first = postJson("/api/ci/tests/ingest", bearer, body);
+        HttpAnswer<String> retry = postJson("/api/ci/tests/ingest", bearer, body);
         assertThat(first.statusCode()).isEqualTo(200);
         assertThat(retry.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(retry.body()).get("ingest_id").asString())
@@ -344,7 +347,7 @@ class CiHttpApiTest {
         body.put("suite", "backend");
         body.put("tests", List.of(full, off, TestCaseCalls.test("ci.sync.listed()", "UNIT")));
 
-        HttpResponse<String> synced = postJson("/api/ci/tests/sync", bearer, body);
+        HttpAnswer<String> synced = postJson("/api/ci/tests/sync", bearer, body);
 
         assertThat(synced.statusCode()).as(synced.body()).isEqualTo(200);
         assertThat(synced.headers().firstValue("Cache-Control")).contains("no-store");
@@ -381,7 +384,7 @@ class CiHttpApiTest {
         manifest.put("milestones", List.of("ci-sync-d"));
         manifest.put("size", 64);
         manifest.put("sha256", "b".repeat(64));
-        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, manifest);
+        HttpAnswer<String> staged = postJson("/api/ci/tests/ingest", bearer, manifest);
         assertThat(staged.statusCode()).as(staged.body()).isEqualTo(200);
         JsonNode stagedJson = mapper.readTree(staged.body());
         assertThat(stagedJson.get("ingest_id").asString()).isNotBlank();
@@ -425,20 +428,18 @@ class CiHttpApiTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private HttpResponse<String> postJson(String path, String authorization, Map<String, Object> body)
+    private HttpAnswer<String> postJson(String path, String authorization, Map<String, Object> body)
             throws Exception {
         return postRawJson(path, authorization, ledgerJson.write(body).text());
     }
 
-    private HttpResponse<String> postRawJson(String path, String authorization, String payload) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(url(path))
-                .timeout(Duration.ofSeconds(10))
+    private HttpAnswer<String> postRawJson(String path, String authorization, String payload) throws Exception {
+        TestHttp.Request req = TestHttp.Request.of("POST", url(path))
                 .header("Authorization", authorization)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(payload))
-                .build();
-        return http.send(req, HttpResponse.BodyHandlers.ofString());
+                .body(payload);
+        return HttpAnswer.text(http.send(req));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9656")
@@ -456,15 +457,17 @@ class CiHttpApiTest {
         String bearer = "Bearer " + oidcSyncToken(project);
         String header = "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"ci\",\"suite\":\"backend\",\"variant\":\"linux\"}\n";
 
-        String manifestTests = "{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.passes()\",\"case_kind\":\"UNIT\",\"case_ids\":[\""
-                + passing + "\"]}\n{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.fails()\",\"case_kind\":\"UNIT\",\"case_ids\":[\"";
-        HttpResponse<String> unknown = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
+        String manifestTests =
+                "{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.passes()\",\"case_kind\":\"UNIT\",\"case_ids\":[\""
+                + passing + "\"]}\n{\"format_version\":3,\"kind\":\"test\",\"name\":\"demo.A.fails()\",\"case_kind\":\"UNIT\","
+                + "\"case_ids\":[\"";
+        HttpAnswer<String> unknown = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
                 "/api/ci/tests/sync", header + manifestTests + scenario.code() + "-TC-UNIT-9999\"]}\n");
         assertThat(unknown.statusCode()).isEqualTo(400);
         assertThat(mapper.readTree(unknown.body()).path("code").asString()).isEqualTo("VALIDATION_FAILED");
         assertThat(TestCaseCalls.read(session, project, passing).test()).isNull();
 
-        HttpResponse<String> synced = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
+        HttpAnswer<String> synced = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",
                 "/api/ci/tests/sync", header + manifestTests + failing + "\"]}\n");
         assertThat(synced.statusCode()).as(synced.body()).isEqualTo(200);
         assertThat(mapper.readTree(synced.body()).path("linked_cases").asInt()).isEqualTo(2);
@@ -472,7 +475,7 @@ class CiHttpApiTest {
                 .isEqualTo("demo.A.passes()");
         assertThat(gaps(session, project, msId)).containsOnly(Map.entry(passing, "NOT_RUN"), Map.entry(failing, "NOT_RUN"));
 
-        HttpResponse<String> published = sendAndApply(transfer, bearer, project, msId, "results", "TEST_NDJSON",
+        HttpAnswer<String> published = sendAndApply(transfer, bearer, project, msId, "results", "TEST_NDJSON",
                 "/api/ci/tests/results", header + "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + passing
                         + "\",\"outcome\":\"PASS\"}\n{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + failing
                         + "\",\"outcome\":\"FAIL\",\"part_count\":2,\"parts\":[{\"name\":\"[1] a\",\"outcome\":\"PASS\"},"
@@ -489,10 +492,10 @@ class CiHttpApiTest {
     }
 
     /** Stages the file, sends its bytes with the ticket and applies it at {@code path}; the answer to the last call. */
-    private HttpResponse<String> sendAndApply(TransferHttp transfer, String bearer, String project, String milestoneId,
+    private HttpAnswer<String> sendAndApply(TransferHttp transfer, String bearer, String project, String milestoneId,
             String kind, String format, String path, String text) throws Exception {
         byte[] file = text.getBytes(StandardCharsets.UTF_8);
-        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of("operation_key", Calls.freshKey(),
+        HttpAnswer<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of("operation_key", Calls.freshKey(),
                 "project_id", project, "milestone_id", milestoneId, "kind", kind, "format", format, "size", file.length,
                 "sha256", Sha256.ofBytes(file).hex()));
         assertThat(staged.statusCode()).as(staged.body()).isEqualTo(200);

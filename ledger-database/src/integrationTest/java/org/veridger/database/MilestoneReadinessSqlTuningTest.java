@@ -48,40 +48,38 @@ class MilestoneReadinessSqlTuningTest {
 
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String projectId = project.id().value();
+        // a milestone id is unique in the whole database: the prefix of the project keeps the order of the ids
+        String ms = projectId + "|";
         ctx.txVoid(() -> {
-            milestones.insert(projectId, "ma", "a-full", "d");
-            milestones.insert(projectId, "mb", "b-empty", "d");
-            milestones.insert(projectId, "mc", "c-issues-only", "d");
-            milestones.insert(projectId, "md", "d-archived", "d");
-            milestones.updateStatus(projectId, "mc", MilestoneStatus.CLOSED);
-            milestones.updateStatus(projectId, "md", MilestoneStatus.ARCHIVED);
-            milestones.insert(other.id().value(), "mx", "x", "d");
-            milestones.linkItem(projectId, HistoryEntity.ISSUE, issue1.id().value(), "ma");
-            milestones.linkItem(projectId, HistoryEntity.ISSUE, issue2.id().value(), "ma");
-            milestones.linkItem(projectId, HistoryEntity.ISSUE, issue1.id().value(), "mc");
-            milestones.linkItem(projectId, HistoryEntity.ISSUE, p + "-I-9999", "ma");
-            milestones.linkItem(projectId, HistoryEntity.SPEC, spec.id().value(), "ma");
-            milestones.linkItem(projectId, HistoryEntity.TASK, task.id().value(), "ma");
-            milestones.linkItem(other.id().value(), HistoryEntity.ISSUE, otherIssue.id().value(), "mx");
+            milestones.insert(projectId, ms + "ma", "a-full", "d");
+            milestones.insert(projectId, ms + "mb", "b-empty", "d");
+            milestones.insert(projectId, ms + "mc", "c-issues-only", "d");
+            milestones.insert(projectId, ms + "md", "d-archived", "d");
+            milestones.updateStatus(projectId, ms + "mc", MilestoneStatus.CLOSED);
+            milestones.updateStatus(projectId, ms + "md", MilestoneStatus.ARCHIVED);
+            milestones.insert(other.id().value(), ms + "mx", "x", "d");
+            milestones.linkItem(projectId, HistoryEntity.ISSUE, issue1.id().value(), ms + "ma");
+            milestones.linkItem(projectId, HistoryEntity.ISSUE, issue2.id().value(), ms + "ma");
+            milestones.linkItem(projectId, HistoryEntity.ISSUE, issue1.id().value(), ms + "mc");
+            milestones.linkItem(projectId, HistoryEntity.ISSUE, p + "-I-9999", ms + "ma");
+            milestones.linkItem(projectId, HistoryEntity.SPEC, spec.id().value(), ms + "ma");
+            milestones.linkItem(projectId, HistoryEntity.TASK, task.id().value(), ms + "ma");
+            milestones.linkItem(other.id().value(), HistoryEntity.ISSUE, otherIssue.id().value(), ms + "mx");
         });
 
+        var full = new MilestoneRepository.Readiness(ms + "ma", "a-full", "d", MilestoneStatus.ACTIVE,
+                2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+        var empty = new MilestoneRepository.Readiness(ms + "mb", "b-empty", "d", MilestoneStatus.ACTIVE,
+                0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L);
         List<MilestoneRepository.Readiness> activeOnly = milestones.readiness(projectId, false);
-        assertThat(activeOnly).containsExactly(
-                new MilestoneRepository.Readiness("ma", "a-full", "d", MilestoneStatus.ACTIVE,
-                        2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
-                new MilestoneRepository.Readiness("mb", "b-empty", "d", MilestoneStatus.ACTIVE,
-                        0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 3L));
+        assertThat(activeOnly).containsExactly(full, empty);
 
         List<MilestoneRepository.Readiness> all = milestones.readiness(projectId, true);
-        assertThat(all).containsExactly(
-                new MilestoneRepository.Readiness("ma", "a-full", "d", MilestoneStatus.ACTIVE,
-                        2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L),
-                new MilestoneRepository.Readiness("mb", "b-empty", "d", MilestoneStatus.ACTIVE,
-                        0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 3L),
-                new MilestoneRepository.Readiness("mc", "c-issues-only", "d", MilestoneStatus.CLOSED,
-                        1, 1, 0, 0, 0, 0, 3L, 0L, 0L, 0L, 0L, 0L, 1L, 3L),
-                new MilestoneRepository.Readiness("md", "d-archived", "d", MilestoneStatus.ARCHIVED,
-                        0, 0, 0, 0, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 1L, 4L));
+        assertThat(all).containsExactly(full, empty,
+                new MilestoneRepository.Readiness(ms + "mc", "c-issues-only", "d", MilestoneStatus.CLOSED,
+                        1, 1, 0, 0, 0, 0, 3L, 0L, 0L, 0L, 0L, 0L, 1L, 3L, 0L, 0L, 0L),
+                new MilestoneRepository.Readiness(ms + "md", "d-archived", "d", MilestoneStatus.ARCHIVED,
+                        0, 0, 0, 0, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 1L, 4L, 0L, 0L, 0L));
 
         assertThat(milestones.readinessForProjects(List.of(projectId, other.id().value()), false))
                 .containsKeys(projectId, other.id().value());
@@ -115,35 +113,37 @@ class MilestoneReadinessSqlTuningTest {
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String projectId = project.id().value();
         String otherId = other.id().value();
+        // a milestone id is unique in the whole database; its name stays the letter
+        String ms = projectId + "|";
         ctx.txVoid(() -> {
-            for (String id : List.of("a", "b", "c", "d")) {
-                milestones.insert(projectId, id, id, null);
+            for (String name : List.of("a", "b", "c", "d")) {
+                milestones.insert(projectId, ms + name, name, null);
             }
-            milestones.insert(otherId, "x", "x", null);
-            milestones.insert(otherId, "y", "y", null);
+            milestones.insert(otherId, ms + "x", "x", null);
+            milestones.insert(otherId, ms + "y", "y", null);
             for (String id : List.of(onlyInA.id().value(), verified.id().value(), notAnIssue.id().value())) {
-                milestones.linkItem(projectId, HistoryEntity.ISSUE, id, "a");
+                milestones.linkItem(projectId, HistoryEntity.ISSUE, id, ms + "a");
             }
-            milestones.linkItem(projectId, HistoryEntity.SPEC, spec.id().value(), "a");
-            milestones.linkItem(projectId, HistoryEntity.SPEC, cancelledSpec.id().value(), "a");
-            milestones.linkItem(projectId, HistoryEntity.TASK, carried.id().value(), "a");
-            milestones.linkItem(projectId, HistoryEntity.TASK, cancelledTask.id().value(), "a");
-            milestones.linkItem(projectId, HistoryEntity.ISSUE, onlyInB.id().value(), "b");
-            milestones.linkItem(projectId, HistoryEntity.TASK, carried.id().value(), "c");
-            milestones.linkItem(otherId, HistoryEntity.ISSUE, foreign.id().value(), "x");
-            milestones.updateStatus(projectId, "a", MilestoneStatus.CLOSED);
-            milestones.updateStatus(projectId, "c", MilestoneStatus.ARCHIVED);
+            milestones.linkItem(projectId, HistoryEntity.SPEC, spec.id().value(), ms + "a");
+            milestones.linkItem(projectId, HistoryEntity.SPEC, cancelledSpec.id().value(), ms + "a");
+            milestones.linkItem(projectId, HistoryEntity.TASK, carried.id().value(), ms + "a");
+            milestones.linkItem(projectId, HistoryEntity.TASK, cancelledTask.id().value(), ms + "a");
+            milestones.linkItem(projectId, HistoryEntity.ISSUE, onlyInB.id().value(), ms + "b");
+            milestones.linkItem(projectId, HistoryEntity.TASK, carried.id().value(), ms + "c");
+            milestones.linkItem(otherId, HistoryEntity.ISSUE, foreign.id().value(), ms + "x");
+            milestones.updateStatus(projectId, ms + "a", MilestoneStatus.CLOSED);
+            milestones.updateStatus(projectId, ms + "c", MilestoneStatus.ARCHIVED);
         });
 
         assertThat(milestones.readiness(projectId, true))
                 .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
-                .containsExactly(tuple("a", 0L), tuple("b", 2L), tuple("c", 3L), tuple("d", 4L));
+                .containsExactly(tuple(ms + "a", 0L), tuple(ms + "b", 2L), tuple(ms + "c", 3L), tuple(ms + "d", 4L));
         assertThat(milestones.readiness(projectId, false))
                 .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
-                .containsExactly(tuple("b", 2L), tuple("d", 4L));
+                .containsExactly(tuple(ms + "b", 2L), tuple(ms + "d", 4L));
         assertThat(milestones.readiness(otherId, true))
                 .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
-                .containsExactly(tuple("x", 0L), tuple("y", 1L));
+                .containsExactly(tuple(ms + "x", 0L), tuple(ms + "y", 1L));
 
         // the list holds what the count counts: the carried task only until the milestone that holds it, finished items never
         var openA = new MilestoneRepository.OpenItem("issue", onlyInA.id().value(), "only in a",
@@ -153,11 +153,11 @@ class MilestoneReadinessSqlTuningTest {
                 stateOf("task", carried.id().value()));
         var openB = new MilestoneRepository.OpenItem("issue", onlyInB.id().value(), "only in b",
                 stateOf("issue", onlyInB.id().value()));
-        assertThat(openEarlierItems(milestones, projectId, "a")).isEmpty();
-        assertThat(openEarlierItems(milestones, projectId, "b")).containsExactly(openA, openSpec);
-        assertThat(openEarlierItems(milestones, projectId, "c")).containsExactly(openA, openSpec, openB);
-        assertThat(openEarlierItems(milestones, projectId, "d")).containsExactly(openA, openSpec, openCarried, openB);
-        assertThat(openEarlierItems(milestones, otherId, "y")).extracting(MilestoneRepository.OpenItem::id)
+        assertThat(openEarlierItems(milestones, projectId, ms + "a")).isEmpty();
+        assertThat(openEarlierItems(milestones, projectId, ms + "b")).containsExactly(openA, openSpec);
+        assertThat(openEarlierItems(milestones, projectId, ms + "c")).containsExactly(openA, openSpec, openB);
+        assertThat(openEarlierItems(milestones, projectId, ms + "d")).containsExactly(openA, openSpec, openCarried, openB);
+        assertThat(openEarlierItems(milestones, otherId, ms + "y")).extracting(MilestoneRepository.OpenItem::id)
                 .containsExactly(foreign.id().value());
     }
 

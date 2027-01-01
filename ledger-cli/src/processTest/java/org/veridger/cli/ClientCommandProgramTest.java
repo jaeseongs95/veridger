@@ -36,6 +36,8 @@ import org.veridger.cli.PrivateServer.RefusingProxy;
 import org.veridger.client.ClientCommand;
 import org.veridger.cli.InstalledCli.Run;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.testing.ChildProcesses;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The commands of the client side with the built {@code ledger-cli.jar}, on a PC where no hook has started the resident program. */
 @VeridgerKind("CLI")
@@ -106,10 +108,33 @@ class ClientCommandProgramTest {
 
         assertThat(refused.exit()).isEqualTo(2);
         assertThat(refused.out()).isEmpty();
-        String usage = Stream.concat(Stream.of("usage.header"), Stream.of(CliCommand.values()).map(CliCommand::usageKey))
-                .map(korean::getProperty).collect(Collectors.joining("\n"));
         assertThat(String.join("\n", refused.err())).isEqualTo(
-                MessageFormat.format(korean.getProperty("error.SECRET_ON_COMMAND_LINE"), named) + "\n" + usage).doesNotContain("a-secret");
+                MessageFormat.format(korean.getProperty("error.SECRET_ON_COMMAND_LINE"), named) + "\n" + usageOfEveryCommand())
+                .doesNotContain("a-secret");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1756")
+    @Test
+    @DisplayName("after -- every word is an operand: a file named --help is measured, and a line whose first operand is no command is refused with every command of ledger-cli")
+    void aWordAfterTheEndOfTheOptionsIsAnOperand(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("--help"), "data");
+        InstalledCli there = new InstalledCli(cli.home(), cli.keys(), folder);
+
+        Run prepared = there.run(Map.of(), "attachments-prepare", "--", "--help");
+        Run refused = there.run(Map.of(), "--", "--unknown", "attachments-prepare", "a.txt");
+
+        assertThat(prepared.exit()).as(prepared.toString()).isZero();
+        assertThat(JsonMapper.shared().readTree(String.join("\n", prepared.out())).get("fileName").asString()).isEqualTo("--help");
+        assertThat(refused.exit()).isEqualTo(2);
+        assertThat(refused.out()).isEmpty();
+        assertThat(String.join("\n", refused.err()))
+                .isEqualTo(korean.getProperty("error.UNKNOWN_COMMAND") + "\n" + usageOfEveryCommand());
+    }
+
+    /** The usage text that lists every command of ledger-cli. */
+    private String usageOfEveryCommand() {
+        return Stream.concat(Stream.of("usage.header"), Stream.of(CliCommand.values()).map(CliCommand::usageKey))
+                .map(korean::getProperty).collect(Collectors.joining("\n"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1689")
@@ -167,7 +192,7 @@ class ClientCommandProgramTest {
                 assertThat(statusOf(browser, redirect, "code=the-code&state=" + state)).isEqualTo(200);
                 assertThat(command.waitFor(120, TimeUnit.SECONDS)).as("the command ends").isTrue();
             } finally {
-                command.destroyForcibly();
+                ChildProcesses.endIfRunning(command);
             }
 
             assertThat(server.tokenRequests()).singleElement().asString().contains("code=the-code");

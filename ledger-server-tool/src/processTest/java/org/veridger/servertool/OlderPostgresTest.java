@@ -35,6 +35,7 @@ import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.ChildJvm;
+import org.veridger.testing.ChildProcesses;
 import org.veridger.testing.OwnerOnlyFiles;
 
 /**
@@ -87,10 +88,12 @@ class OlderPostgresTest {
         ChildEnvironment.put(builder.environment(), "LEDGER_JDBC_PASSWORD", "unused");
         Path out = root.resolve("out.txt");
         Path err = root.resolve("err.txt");
-        Process process = builder.redirectOutput(out.toFile()).redirectError(err.toFile()).start();
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
-        return new Run(process.exitValue(), Files.readString(out, StandardCharsets.UTF_8),
-                Files.readString(err, StandardCharsets.UTF_8));
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder.redirectOutput(out.toFile()).redirectError(err.toFile()));
+            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
+            return new Run(process.exitValue(), Files.readString(out, StandardCharsets.UTF_8),
+                    Files.readString(err, StandardCharsets.UTF_8));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1483")

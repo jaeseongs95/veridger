@@ -5,6 +5,7 @@ package org.veridger.application.gate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -32,7 +33,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
     private final AttestationVerifier attestationVerifier;
 
     @Override
-    public Proof prove(@Nullable String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         Optional<AuthorId> oauthCaller = CallerScope.currentAuthor();
         if (oauthCaller.isPresent()) {
             rejectAttestationInOAuthSession(presented);
@@ -45,14 +46,24 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
     }
 
     @Override
-    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
+        return writer(presented, () -> attestationVerifier.verifyForWrite(presented, call, operationKey));
+    }
+
+    @Override
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            HostKeyReads keys) {
+        return writer(presented, () -> attestationVerifier.verifyForWrite(presented, call, operationKey, keys));
+    }
+
+    private static AuthorId writer(@Nullable String presented, Supplier<AuthorId> attested) {
         Optional<AuthorId> oauthCaller = CallerScope.currentAuthor();
         if (oauthCaller.isPresent()) {
             rejectAttestationInOAuthSession(presented);
             return oauthCaller.orElseThrow();
         }
         if (VisibleText.hasVisibleGlyph(presented)) {
-            return attestationVerifier.verifyForWrite(presented, call, operationKey);
+            return attested.get();
         }
         throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
     }

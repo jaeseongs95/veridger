@@ -62,11 +62,12 @@ class ModalCrudUxTest {
     @Test
     @DisplayName("MUX-02: /codes gives the active and the inactive codes and answers a refused new code with 400, naming the wrong field on the same page")
     void mux02_codesSearchAndModals() throws Exception {
-        codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "MUX_OFF", "비활성시험", "Inactive Test",
+        String name = "MUX_OFF_" + seeds.project().code();
+        codes.set(CommonCodeService.CodeCommand.of("ISSUE_CATEGORY", name, "비활성시험", "Inactive Test",
                 null, null, 99, "INACTIVE"), TestOwners.OWNER);
         Browser browser = Browser.signedIn(mvc);
 
-        assertThat(browser.page("/codes").entry("/codes", "/code", "MUX_OFF").path("state").asString()).isEqualTo("INACTIVE");
+        assertThat(browser.page("/codes").entry("/codes", "/code", name).path("state").asString()).isEqualTo("INACTIVE");
 
         MultiValueMap<String, String> invalid = Form.of("group", "ISSUE_CATEGORY", "code", "bad code", "nameKo", "이름");
         Page refused = Page.of(browser.perform(browser.form("/codes", invalid, browser.csrfOf("/codes")))

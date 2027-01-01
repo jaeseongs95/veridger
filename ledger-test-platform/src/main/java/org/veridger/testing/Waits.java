@@ -18,6 +18,12 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Waits {
 
+    /**
+     * How long a test waits for what must happen before it takes the run to be stuck. A test that waits for a condition goes on
+     * as soon as it holds, so a limit this long costs a passing run nothing, and a slow machine does not fail it.
+     */
+    public static final Duration STUCK = Duration.ofSeconds(60);
+
     /** The first pause between two looks, in milliseconds. */
     static final long FIRST_PAUSE_MILLIS = 5;
     /** The longest pause between two looks, in milliseconds. */

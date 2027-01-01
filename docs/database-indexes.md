@@ -17,6 +17,7 @@ repository that reads several states at once is named without a method. A schema
 | `history` | `ix_history_entity_id` | History of a record | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
 | `history` | `ix_history_occurred` | History of a period | `HistoryQueryRepository.positions` | - | `occurred_at` (range, order); `project_id` (filter) |
 | `history` | `ix_history_owner` | History of the links and deliverables of a record | `HistoryQueryRepository.positions` | `owner_key` | - |
+| `history` | `ix_history_return` | Rows by which a reviewer returned work | `ReviewWorkRepository.count`, `ReviewWorkRepository.page` | `login`, `entity`, `from_state`, `to_state` | - |
 | `history_milestone` | `ix_hms_milestone` | History of a milestone in a period | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (range, order) |
 | `issue` | `ix_issue_created` | Issues made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `issue` | `ix_issue_merged_into` | Issues merged into an issue | `MergeChainRepository.childrenOf` | `merged_into` | - |
@@ -38,11 +39,13 @@ repository that reads several states at once is named without a method. A schema
 | `oauth_pending_consent` | `ix_oauth_pend_client` | Waiting requests of a client | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_pending_consent` | `ix_oauth_pend_exp` | Waiting requests that have not expired, and the expired ones | `OAuthPendingConsentRepository.countLive`, `OAuthPendingConsentRepository.pruneExpiredOrConsumed` | - | `expires_at` (range, order) |
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | Refresh tokens of a sign-in | `OAuthTokenRepository.findFamiliesOfLiveClients` | `family_id` | - |
+| `oauth_token_family` | `ix_oauth_tfam_author` | Sign-ins of one author, newest first | `OAuthTokenRepository.familyPageFiltered`, `OAuthTokenRepository.countFamiliesFiltered` | `author_id` | `created_at` (order) |
 | `oauth_token_family` | `ix_oauth_tfam_client` | Sign-ins of a client | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | Live sign-ins of clients, and the ended ones to clean up | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
 | `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (order) |
 | `session_grant` | `ix_session_grant_author` | Grants of a session | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
 | `session_grant` | `ix_session_grant_live` | Live grants of a project or of all sessions | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (filter) |
+| `session_grant` | `ix_session_grant_project` | Sessions that hold or held a grant of a project | `HistoryQueryRepository.possibleAuthors` | `project_id` | - |
 | `spec` | `ix_spec_created` | Specifications made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.specsCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `spec` | `ix_spec_parent` | Specifications below a specification | `SpecRepository.findByParentId`, `SpecRepository.findByParentIdIn` | `parent_id` | - |
 | `spec` | `ix_spec_proj_stat_id` | Completed specifications of a project that wait for a review | `AttentionQueryRepository`, `StatsQueryRepository.specsByStatus` | `project_id`, `status` | `id` (range, order) |

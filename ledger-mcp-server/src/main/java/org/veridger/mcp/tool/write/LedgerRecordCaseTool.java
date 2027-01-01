@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -28,12 +29,12 @@ public class LedgerRecordCaseTool implements ToolAdapter {
             @McpToolParam(description = "param.issue_id") String issue_id,
             @McpToolParam(description = "param.observation") String observation,
             @McpToolParam(description = "param.case_reason") String reason,
-            @McpToolParam(description = "param.case_evidence", required = false) String evidence,
-            @McpToolParam(description = "param.source_quote", required = false) String source_quote,
-            @McpToolParam(description = "param.observed_at", required = false) String observed_at,
-            @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
+            @McpToolParam(description = "param.case_evidence", required = false) @Nullable String evidence,
+            @McpToolParam(description = "param.source_quote", required = false) @Nullable String source_quote,
+            @McpToolParam(description = "param.observed_at", required = false) @Nullable String observed_at,
+            @McpToolParam(description = "param.attachment_id", required = false) @Nullable String attachment_id,
             @McpToolParam(description = "param.operation_key") String operationKey,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.caseRecorded(recordCase.recordCase(_hostAttestation,
                 new RecordCaseCommand(operationKey, issue_id, observation, reason, evidence, source_quote,
                         observed_at, attachment_id)));

@@ -6,10 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import io.modelcontextprotocol.server.McpSyncServer;
+import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -32,10 +35,30 @@ class ToolCatalogAdapterValidationTest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
-    private static ToolCatalog catalogOf(List<ToolAdapter> adapters) {
-        return new ToolCatalog(mock(McpSyncServer.class), adapters, new ToolBindings(MAPPER),
-                mock(CommonCodeService.class), mock(ToolResults.class), mock(MessageSourceAccessor.class),
-                mock(DescriptionVersions.class), MAPPER, mock(WorkRuleNoticeEnricher.class));
+    private final List<AnnotationConfigApplicationContext> opened = new ArrayList<>();
+
+    @AfterEach
+    void close() {
+        opened.forEach(AnnotationConfigApplicationContext::close);
+    }
+
+    /** A container that puts the catalog together with these adapters; refreshing it has the catalog read them. */
+    private AnnotationConfigApplicationContext catalogOf(List<ToolAdapter> adapters) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        opened.add(context);
+        for (int index = 0; index < adapters.size(); index++) {
+            ToolAdapter adapter = adapters.get(index);
+            context.registerBean("adapter" + index, ToolAdapter.class, () -> adapter);
+        }
+        context.registerBean(JsonMapper.class, () -> MAPPER);
+        context.registerBean(McpSyncServer.class, () -> mock(McpSyncServer.class));
+        context.registerBean(CommonCodeService.class, () -> mock(CommonCodeService.class));
+        context.registerBean(ToolResults.class, () -> mock(ToolResults.class));
+        context.registerBean(MessageSourceAccessor.class, () -> mock(MessageSourceAccessor.class));
+        context.registerBean(DescriptionVersions.class, () -> mock(DescriptionVersions.class));
+        context.registerBean(WorkRuleNoticeEnricher.class, () -> mock(WorkRuleNoticeEnricher.class));
+        context.register(ToolBindings.class, ToolCatalog.class);
+        return context;
     }
 
     static final class ZeroToolAdapter implements ToolAdapter {
@@ -115,9 +138,9 @@ class ToolCatalogAdapterValidationTest {
     @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() is null even when multiple adapters are sorted")
     void refusesNullToolName() {
         // a mock answers null for a name that nobody gave it, as an adapter that breaks the contract of toolName() does
-        ToolCatalog catalog = catalogOf(List.of(new ValidDuplicateA(), mock(ToolAdapter.class)));
+        AnnotationConfigApplicationContext context = catalogOf(List.of(new ValidDuplicateA(), mock(ToolAdapter.class)));
 
-        assertThatThrownBy(catalog::afterSingletonsInstantiated)
+        assertThatThrownBy(context::refresh)
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("toolName of")
                 .hasMessageContaining(ToolAdapter.class.getSimpleName());
@@ -127,9 +150,9 @@ class ToolCatalogAdapterValidationTest {
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter declaring zero @McpTool methods")
     void refusesAdapterWithZeroTools() {
-        ToolCatalog catalog = catalogOf(List.of(new ZeroToolAdapter()));
+        AnnotationConfigApplicationContext context = catalogOf(List.of(new ZeroToolAdapter()));
 
-        assertThatThrownBy(catalog::afterSingletonsInstantiated)
+        assertThatThrownBy(context::refresh)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("exactly one @McpTool method")
                 .hasMessageContaining("found 0");
@@ -139,9 +162,9 @@ class ToolCatalogAdapterValidationTest {
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter declaring multiple @McpTool methods")
     void refusesAdapterWithMultipleTools() {
-        ToolCatalog catalog = catalogOf(List.of(new TwoToolAdapter()));
+        AnnotationConfigApplicationContext context = catalogOf(List.of(new TwoToolAdapter()));
 
-        assertThatThrownBy(catalog::afterSingletonsInstantiated)
+        assertThatThrownBy(context::refresh)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("exactly one @McpTool method")
                 .hasMessageContaining("found 2");
@@ -151,9 +174,9 @@ class ToolCatalogAdapterValidationTest {
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose toolName() differs from @McpTool(name)")
     void refusesMismatchedToolName() {
-        ToolCatalog catalog = catalogOf(List.of(new MismatchedNameAdapter()));
+        AnnotationConfigApplicationContext context = catalogOf(List.of(new MismatchedNameAdapter()));
 
-        assertThatThrownBy(catalog::afterSingletonsInstantiated)
+        assertThatThrownBy(context::refresh)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("declared_name")
                 .hasMessageContaining("different_name");
@@ -163,9 +186,9 @@ class ToolCatalogAdapterValidationTest {
     @Test
     @DisplayName("ToolCatalog refuses a ToolAdapter whose @McpTool omits explicit name (binding mismatch)")
     void refusesBlankMcpToolName() {
-        ToolCatalog catalog = catalogOf(List.of(new BlankMcpToolNameAdapter()));
+        AnnotationConfigApplicationContext context = catalogOf(List.of(new BlankMcpToolNameAdapter()));
 
-        assertThatThrownBy(catalog::afterSingletonsInstantiated)
+        assertThatThrownBy(context::refresh)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("bound unexpected tool name")
                 .hasMessageContaining("run");
@@ -175,9 +198,9 @@ class ToolCatalogAdapterValidationTest {
     @Test
     @DisplayName("ToolCatalog refuses duplicate toolName() across two ToolAdapter beans")
     void refusesDuplicateToolName() {
-        ToolCatalog catalog = catalogOf(List.of(new ValidDuplicateA(), new ValidDuplicateB()));
+        AnnotationConfigApplicationContext context = catalogOf(List.of(new ValidDuplicateA(), new ValidDuplicateB()));
 
-        assertThatThrownBy(catalog::afterSingletonsInstantiated)
+        assertThatThrownBy(context::refresh)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("duplicate MCP tool adapter")
                 .hasMessageContaining("dup_tool");

@@ -15,6 +15,8 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
@@ -42,6 +44,7 @@ import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-09: the owner retires a signing key that no longer signs. The retired key verifies the access tokens it issued
@@ -54,6 +57,7 @@ import org.veridger.testing.database.LockWaits;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthKeyRetireTest {
 
     private static final Duration LIFETIME = OAuthFlows.POLICY.accessTokenTtl();
@@ -174,6 +178,7 @@ class OAuthKeyRetireTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8438")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAP-09: a key whose state another transaction changes while the retirement waits for its row is refused as CONCURRENT_MODIFICATION")
     void concurrentStateChangeIsRefused(LedgerAppContext ctx, @TempDir Path first, @TempDir Path second) throws Exception {
@@ -182,20 +187,27 @@ class OAuthKeyRetireTest {
         HeldTransaction<Integer> promoted = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("UPDATE oauth_signing_key SET key_state = 'ACTIVE' WHERE key_id = :kid")
                 .param("kid", old.keyId()).update());
-        int holder = promoted.awaitHeld();
-        Future<Retired> retiring = Parallel.start(
-                () -> ctx.bean(OAuthKeyAdminService.class).retire(old.keyId(), OAuthFlows.OWNER));
-        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
-        promoted.release();
+        try {
+            int holder = promoted.awaitHeld();
+            Future<Retired> retiring = Parallel.start(
+                    () -> ctx.bean(OAuthKeyAdminService.class).retire(old.keyId(), OAuthFlows.OWNER));
+            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+            promoted.release();
 
-        Throwable failure = org.assertj.core.api.Assertions.catchThrowable(retiring::get);
-        assertThat(failure.getCause()).isInstanceOfSatisfying(LedgerException.class,
-                refused -> assertThat(refused.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
-        assertThat(ctx.bean(OAuthSigningKeyRepository.class).findByKeyId(old.keyId()).orElseThrow().state())
-                .isEqualTo(OAuthKeyState.ACTIVE);
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :kid")
-                .param("kid", old.keyId()).query(Long.class).single()).as("the refused retirement is not audited")
-                .isZero();
+            Throwable failure = org.assertj.core.api.Assertions.catchThrowable(retiring::get);
+            assertThat(failure.getCause()).isInstanceOfSatisfying(LedgerException.class,
+                    refused -> assertThat(refused.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+            assertThat(ctx.bean(OAuthSigningKeyRepository.class).findByKeyId(old.keyId()).orElseThrow().state())
+                    .isEqualTo(OAuthKeyState.ACTIVE);
+            assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :kid")
+                    .param("kid", old.keyId()).query(Long.class).single()).as("the refused retirement is not audited")
+                    .isZero();
+        } finally {
+            promoted.release();
+            // the held write made a second active key, which the shared database must not keep
+            ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'VERIFY_ONLY' WHERE key_id = :kid")
+                    .param("kid", old.keyId()).update();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9884")

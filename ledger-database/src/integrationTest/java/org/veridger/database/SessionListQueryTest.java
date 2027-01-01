@@ -98,7 +98,8 @@ class SessionListQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0148")
     @Test
-    @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a deleted session is not listed")
+    @DisplayName("a page is a keyset page of the latest generation of each session in alias order (the author where there is no alias); a "
+            + "deleted session is not listed")
     void keysetPageOfTheLatestGenerations() {
         String host = newHost();
         String first = host + ":a1";
@@ -113,7 +114,7 @@ class SessionListQueryTest {
         session(closedLast, 1, "Four", false);
         session(closedLast, 2, "Four", true);
         session(last, 1, null, false);
-        SessionFilter byHost = new SessionFilter(null, List.of(host), null, null);
+        SessionFilter byHost = SessionFilter.of(null, List.of(host), null, null);
 
         List<ListedSession> all = sessions.listedPage(byHost, NOW, SessionSort.ALIAS, null, 10);
         assertThat(all).extracting(row -> row.session().author()).as("the alias, or the author without one, A to Z")
@@ -140,7 +141,8 @@ class SessionListQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0147")
     @Test
-    @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a scope, both in one grant, an empty list passes none")
+    @DisplayName("the narrowing: search in any case with % and _ literal, the exact host, a live grant on a project, a live grant of a "
+            + "scope, both in one grant, an empty list passes none")
     void narrowing() {
         Project p1 = seed.project();
         Project p2 = seed.project();
@@ -160,41 +162,43 @@ class SessionListQueryTest {
         SessionGrant revoked = grant(p1, three, Scope.ISSUE_CREATE, null);
         ctx.tx(() -> state.revoke(revoked.id(), NOW));
 
-        assertThat(authors(new SessionFilter(null, List.of(host), null, null), NOW)).containsExactly(three, one, two);
-        assertThat(authors(new SessionFilter(null, List.of(other), null, null), NOW)).containsExactly(other + ":one");
-        assertThat(authors(new SessionFilter("nightly", List.of(host), null, null), NOW)).containsExactly(one);
-        assertThat(authors(new SessionFilter("WEEK", List.of(host), null, null), NOW)).containsExactly(two);
-        assertThat(authors(new SessionFilter(":T", List.of(host), null, null), NOW)).containsExactly(three, two);
-        assertThat(authors(new SessionFilter("_", List.of(host), null, null), NOW)).isEmpty();
-        assertThat(authors(new SessionFilter("%", List.of(host), null, null), NOW)).isEmpty();
-        assertThat(authors(new SessionFilter("\\", List.of(host), null, null), NOW)).isEmpty();
-        assertThat(authors(new SessionFilter(host + ":one", List.of(), null, null), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), null, null), NOW)).containsExactly(three, one, two);
+        assertThat(authors(SessionFilter.of(null, List.of(other), null, null), NOW)).containsExactly(other + ":one");
+        assertThat(authors(SessionFilter.of(null, List.of(host, other), null, null), NOW))
+                .containsExactlyInAnyOrder(one, two, three, other + ":one");
+        assertThat(authors(SessionFilter.of("nightly", List.of(host), null, null), NOW)).containsExactly(one);
+        assertThat(authors(SessionFilter.of("WEEK", List.of(host), null, null), NOW)).containsExactly(two);
+        assertThat(authors(SessionFilter.of(":T", List.of(host), null, null), NOW)).containsExactly(three, two);
+        assertThat(authors(SessionFilter.of("_", List.of(host), null, null), NOW)).isEmpty();
+        assertThat(authors(SessionFilter.of("%", List.of(host), null, null), NOW)).isEmpty();
+        assertThat(authors(SessionFilter.of("\\", List.of(host), null, null), NOW)).isEmpty();
+        assertThat(authors(SessionFilter.of(host + ":one", List.of(), null, null), NOW))
                 .containsExactly(one);
 
-        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p1.id().value()), null), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), List.of(p1.id().value()), null), NOW))
                 .as("a live grant on the first project; the revoked one does not count").containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p2.id().value()), null), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), List.of(p2.id().value()), null), NOW))
                 .as("the grant that expires at now is not live at now").containsExactly(one);
-        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p2.id().value()), null), NOW.minusSeconds(1)))
+        assertThat(authors(SessionFilter.of(null, List.of(host), List.of(p2.id().value()), null), NOW.minusSeconds(1)))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p1.id().value(), p2.id().value()), null), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), List.of(p1.id().value(), p2.id().value()), null), NOW))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, List.of(host), null, List.of("ISSUE_CREATE")), NOW)).containsExactly(one);
-        assertThat(authors(new SessionFilter(null, List.of(host), null, List.of("VERIFY", "TASK_CREATE")), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), null, List.of("ISSUE_CREATE")), NOW)).containsExactly(one);
+        assertThat(authors(SessionFilter.of(null, List.of(host), null, List.of("VERIFY", "TASK_CREATE")), NOW))
                 .containsExactly(one, two);
-        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p2.id().value()), List.of("ISSUE_CREATE")), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), List.of(p2.id().value()), List.of("ISSUE_CREATE")), NOW))
                 .as("one grant must fit the project and the scope").isEmpty();
-        assertThat(authors(new SessionFilter(null, List.of(host), List.of(p1.id().value()), List.of("ISSUE_CREATE")), NOW))
+        assertThat(authors(SessionFilter.of(null, List.of(host), List.of(p1.id().value()), List.of("ISSUE_CREATE")), NOW))
                 .containsExactly(one);
-        assertThat(authors(new SessionFilter("nightly", List.of(host), List.of(p2.id().value()), List.of("VERIFY")), NOW))
+        assertThat(authors(SessionFilter.of("nightly", List.of(host), List.of(p2.id().value()), List.of("VERIFY")), NOW))
                 .as("every narrowing together").containsExactly(one);
 
-        assertThat(sessions.listedPage(new SessionFilter(null, List.of(host), List.of(), null), NOW, SessionSort.ALIAS, null, 10))
+        assertThat(sessions.listedPage(SessionFilter.of(null, List.of(host), List.of(), null), NOW, SessionSort.ALIAS, null, 10))
                 .isEmpty();
-        assertThat(sessions.countListed(new SessionFilter(null, List.of(host), List.of(), null), NOW)).isZero();
-        assertThat(sessions.listedPage(new SessionFilter(null, List.of(host), null, List.of()), NOW, SessionSort.ALIAS, null, 10))
+        assertThat(sessions.countListed(SessionFilter.of(null, List.of(host), List.of(), null), NOW)).isZero();
+        assertThat(sessions.listedPage(SessionFilter.of(null, List.of(host), null, List.of()), NOW, SessionSort.ALIAS, null, 10))
                 .isEmpty();
-        assertThat(sessions.countListed(new SessionFilter(null, List.of(host), null, List.of()), NOW)).isZero();
+        assertThat(sessions.countListed(SessionFilter.of(null, List.of(host), null, List.of()), NOW)).isZero();
         assertThat(sessions.countListedByHost()).containsEntry(host, 3).containsEntry(other, 1);
     }
 

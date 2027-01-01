@@ -12,10 +12,10 @@ name: SDK Publish
 #   github-packages: one job for each registry, with packages: write.
 # The jobs that upload run in the Environment sdk-publish, whose rules decide who may start them. It is not the Environment
 # release: a published release runs on its tag, which that Environment does not admit, and the signing key of release stays out
-# of reach of the uploads. No job has the signing key. A registry refuses a version that it holds, so when one upload failed,
-# start the failed jobs again and not the whole run.
+# of reach of the uploads. No job has the signing key. A registry refuses a version that it holds, so when one upload failed, start the failed jobs again
+# and not the whole run.
 #
-# By hand, for a release that is published already (18.2.0 or later):
+# By hand, for a release that is published already (18.2.0 or later; a job that uploads nothing fails):
 #   gh workflow run sdk-publish.yml --ref main -f tag=vX.Y.Z
 
 on:
@@ -116,6 +116,7 @@ jobs:
           path: ${{ runner.temp }}/sdk-packages
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
   github-packages:
     name: GitHub Packages (${{ matrix.package }})

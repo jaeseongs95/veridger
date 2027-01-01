@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -18,6 +19,7 @@ import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.gate.HostKeyReads;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
@@ -31,18 +33,21 @@ import org.veridger.application.write.WriteResult.RecordCaseResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.DeliverableTarget;
-import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
@@ -85,6 +90,10 @@ final class BatchBuffer {
             List<VerificationRepository.Target> targets, List<VerificationRepository.Item> items) {
     }
 
+    // both are filled by the operations, so what they hold is read after the locks of the batch
+    @Getter(AccessLevel.PACKAGE)
+    private final HostKeyReads hostKeys = new HostKeyReads();
+    private final Map<CodeGroup, CodeCatalog> codeLists = new EnumMap<>(CodeGroup.class);
     private final Set<ProjectId> pinnedProjects;
     private final Set<IssueId> pinnedIssues;
     private final Set<SpecId> pinnedSpecs;
@@ -120,6 +129,11 @@ final class BatchBuffer {
     /** Whether the code of the relation kind was held in this direction by the planner (Phase 1.6). */
     boolean hasHeldRelationKind(String kind, CodeDirection direction) {
         return direction == heldRelationKinds.get(kind);
+    }
+
+    /** The list of {@code group}, read once for all the operations of the batch: none of them changes a code. */
+    CodeCatalog codeList(CommonCodeRepository codes, CodeGroup group) {
+        return codeLists.computeIfAbsent(group, codes::catalog);
     }
 
     boolean hasPinnedProject(ProjectId id) {
@@ -184,7 +198,8 @@ final class BatchBuffer {
 
     /**
      * Runs {@code action} with the real id of the history row {@code historySlot} (a slot of {@link #deferHistory} or a real
-     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (the reason of a completion without its checks, a
+     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (the reason of a
+     * completion without its checks, a
      * retraction). They take no number, so the order of the numbers stays as it is.
      */
     void afterHistory(long historySlot, LongConsumer action) {
@@ -381,8 +396,8 @@ final class BatchBuffer {
                     r.id(), r.kind(), r.title(), r.state(), r.version(), r.milestoneIds(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.TestLinkResult r -> new WriteResult.TestLinkResult(r.status(), r.projectId(), r.entity(),
-                    r.id(), r.milestoneId(), r.action(), r.linkNo(), r.members(), r.left(),
-                    resolve(r.historyId(), historyIds), r.author(), r.login());
+                    r.id(), r.milestoneId(), r.action(), r.linkNo(), r.members(), r.left(), r.fromMilestoneId(),
+                    r.links(), r.dropped(), r.retired(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.PurposeResult r -> new WriteResult.PurposeResult(r.status(), r.projectId(), r.id(), r.state(),
                     r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.TestTagResult r -> new WriteResult.TestTagResult(r.status(), r.projectId(), r.code(),

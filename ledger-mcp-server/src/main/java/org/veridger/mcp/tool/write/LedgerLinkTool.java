@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -33,9 +34,9 @@ public class LedgerLinkTool implements ToolAdapter {
             @McpToolParam(description = "param.link_a") String a,
             @McpToolParam(description = "param.link_b") String b,
             @McpToolParam(description = "param.reason") String reason,
-            @McpToolParam(description = "param.remove", required = false) Boolean remove,
+            @McpToolParam(description = "param.remove", required = false) @Nullable Boolean remove,
             @McpToolParam(description = "param.operation_key") String operationKey,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.linked(link.link(_hostAttestation,
                 new LinkCommand(operationKey, kind, a, b, reason, remove)));
     }

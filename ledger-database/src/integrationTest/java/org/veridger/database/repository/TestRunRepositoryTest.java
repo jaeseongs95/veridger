@@ -28,9 +28,9 @@ import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.repository.TestRunRepository.StateCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
+import org.veridger.database.support.StoredResults;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseResult;
@@ -40,8 +40,12 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.Waits;
 
-/** The test runs of a milestone, their shards and results, the latest state of each case and the summary of the milestone, as they are listed and paged. */
+/**
+ * The test runs of a milestone, their shards and results, the latest state of each case and the summary of the milestone, as they
+ * are listed and paged.
+ */
 @VeridgerKind("INT")
 @DatabaseTest
 class TestRunRepositoryTest {
@@ -77,7 +81,8 @@ class TestRunRepositoryTest {
         for (int n = 0; n < cases.size(); n++) {
             String ref = "pkg.Suite.case" + (n + 1) + "()";
             String hash = Sha256.ofText(ref).hex();
-            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], null, "purpose " + (n + 1), null, null,
+            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], null, "purpose " + (n + 1), null,
+                    null,
                     null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
@@ -151,7 +156,8 @@ class TestRunRepositoryTest {
                 .containsExactly(2L);
         assertThat(runs.runCount(project, milestone, List.of(), List.of())).isEqualTo(3);
         assertThat(runs.runCount(project, milestone, List.of(TestRunState.OPEN), List.of(TestRunSource.LOCAL))).isEqualTo(1);
-        assertThat(runs.runPage(project, milestone, List.of(TestRunState.OPEN), List.of(TestRunSource.LOCAL), Long.MAX_VALUE, 10)).extracting(Run::runNo)
+        assertThat(runs.runPage(project, milestone, List.of(TestRunState.OPEN), List.of(TestRunSource.LOCAL), Long.MAX_VALUE, 10))
+                .extracting(Run::runNo)
                 .containsExactly(1L);
     }
 
@@ -233,7 +239,8 @@ class TestRunRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9985")
     @Test
-    @DisplayName("a merged result keeps the parts of each file, the gravest first, and a result of an earlier release is merged as one part")
+    @DisplayName("a merged result keeps the parts of each file, the gravest first, and a result of an earlier release is merged as one "
+            + "part")
     void theGravestPartsAreStored() {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
         ctx.txVoid(() -> StoredResults.insert(ctx, run.id(), List.of(result(0, TestOutcome.SKIP))));
@@ -279,7 +286,7 @@ class TestRunRepositoryTest {
                     () -> addShard(run, 2, new CaseResult(cases.getFirst(), windows)));
         });
 
-        assertThat(second.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(second.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
         assertThat(runs.resultsAmong(run.id(), cases)).containsOnly(Map.entry(cases.getFirst(), linux.mergedWith(windows)));
     }
 
@@ -350,7 +357,8 @@ class TestRunRepositoryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9988")
     @ParameterizedTest
     @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
-    @DisplayName("a run replaces the states of its own cases and adds the missing ones; a result published before the state of a case, or together with it, does not replace it")
+    @DisplayName("a run replaces the states of its own cases and adds the missing ones; a result published before the state of a case, or "
+            + "together with it, does not replace it")
     void anOlderResultDoesNotReplaceANewerOne(TestRunSource source) {
         applied(1, source, 3, List.of(result(0, TestOutcome.PASS)));
         List<Map<String, @Nullable Object>> newest = stateOf(cases.getFirst());
@@ -372,7 +380,8 @@ class TestRunRepositoryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9989")
     @ParameterizedTest
     @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
-    @DisplayName("a case that is no longer linked to the milestone gets no state from a run that has a result of it, and one that is left over stays as it is")
+    @DisplayName("a case that is no longer linked to the milestone gets no state from a run that has a result of it, and one that is left "
+            + "over stays as it is")
     void anUnlinkedCaseGetsNoState(TestRunSource source) {
         applied(1, source, 1, List.of(result(1, TestOutcome.PASS)));
         List<Map<String, @Nullable Object>> leftOver = stateOf(cases.get(1));

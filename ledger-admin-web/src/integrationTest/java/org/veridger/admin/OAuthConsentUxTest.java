@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -32,6 +34,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAW-06 to OAW-09: what the consent screen shows the owner and how it reacts to the keyboard and to a refused author,
@@ -40,6 +43,7 @@ import org.veridger.domain.value.OwnerIdentity;
 @VeridgerKind("INT")
 @FullAdminTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthConsentUxTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";

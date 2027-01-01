@@ -12,13 +12,13 @@ import org.veridger.domain.error.ValidationReason;
  * author that the CORRECT row points to (checked in the transaction of the write). A correction of a return that asked test cases
  * back takes that request back, for all of them or only for those of {@code cases} ({@link CaseDemands}).
  */
-public record CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason,
+public record CorrectCommand(@Nullable String operationKey, @Nullable Long historyId, @Nullable String reason,
         @Nullable String attachmentId, @Nullable List<@Nullable String> cases)
         implements WriteCommand {
 
     /** A correction without an attachment. */
-    public CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason) {
-        this(operationKey, historyId, reason, null, null);
+    public static CorrectCommand of(@Nullable String operationKey, @Nullable Long historyId, @Nullable String reason) {
+        return new CorrectCommand(operationKey, historyId, reason, null, null);
     }
 
     /**

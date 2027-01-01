@@ -56,6 +56,7 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     /** RFC 6749 section 5.2 / RFC 7591 JSON protocol errors on {@code /oauth/*}. */
     @ExceptionHandler(OAuthProtocolException.class)
     ResponseEntity<Object> oauthProtocolError(OAuthProtocolException failure) {
+        logRefusal(failure);
         HttpStatus status = switch (failure.code()) {
             case INVALID_CLIENT -> HttpStatus.UNAUTHORIZED;
             case TEMPORARILY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
@@ -69,6 +70,26 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             builder.header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"veridger-oauth\"");
         }
         return builder.body(new OAuthErrorBody(failure.code().wireValue()));
+    }
+
+    /** The one place that logs a refused token or revoke request: fixed words only, nothing of the request. */
+    private static void logRefusal(OAuthProtocolException failure) {
+        String error = failure.code().wireValue();
+        switch (failure.source()) {
+            case TOKEN -> {
+                if (failure.reason() == null) {
+                    LOG.info("oauth token rejected: grant_type={} error={} challenge={}", failure.grantType(), error,
+                            failure.basicChallenge());
+                } else {
+                    LOG.info("oauth token rejected: grant_type={} error={} reason={}", failure.grantType(), error,
+                            failure.reason());
+                }
+            }
+            case REVOKE -> LOG.info("oauth revoke rejected: error={} challenge={}", error, failure.basicChallenge());
+            case ENDPOINT -> LOG.info("oauth endpoint rejected: error={} reason={}", error, failure.reason());
+            case UNREPORTED -> {
+            }
+        }
     }
 
     /**

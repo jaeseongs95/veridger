@@ -18,9 +18,12 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.ref.Reference;
 import java.net.URI;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1073,17 +1076,17 @@ class VeridgerTestExecutionListenerTest {
         Thread first = Thread.ofPlatform().daemon()
                 .start(() -> listener.executionFinished(failing, TestExecutionResult.failed(failure)));
         try {
-            assertThat(failure.reading.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(failure.reading.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
             Thread second = Thread.ofPlatform().daemon()
                     .start(() -> listener.executionFinished(passing, TestExecutionResult.successful()));
-            Waits.untilOrFail("the second result waits for the first", Duration.ofSeconds(10),
+            Waits.untilOrFail("the second result waits for the first", Waits.STUCK,
                     () -> second.getState() == Thread.State.BLOCKED);
             failure.release.countDown();
-            assertThat(second.join(Duration.ofSeconds(10))).isTrue();
+            assertThat(second.join(Waits.STUCK)).isTrue();
         } finally {
             failure.release.countDown();
         }
-        assertThat(first.join(Duration.ofSeconds(10))).isTrue();
+        assertThat(first.join(Waits.STUCK)).isTrue();
         listener.testPlanExecutionFinished(plan);
 
         Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
@@ -1122,6 +1125,44 @@ class VeridgerTestExecutionListenerTest {
                 .hasMessageContaining("back end");
         assertThat(manifest).doesNotExist();
         assertThat(results).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8838")
+    @Test
+    @DisplayName("A run whose output another run holds leaves its files as they are and names the path")
+    void anOutputThatAnotherRunHoldsIsLeftAlone() throws IOException {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = Files.writeString(tmp.resolve("results.ndjson"), "of the other run");
+        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
+        TestPlan plan = plan(ListenerRuns.settings(tmp, manifest, results));
+
+        // the lock that the other run holds, taken here as a process of its own takes it
+        try (FileChannel other = FileChannel.open(tmp.resolve("results.ndjson.lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE); FileLock _ = other.lock()) {
+            assertThatThrownBy(() -> listener.testPlanExecutionStarted(plan)).isInstanceOf(UncheckedIOException.class)
+                    .hasMessageContaining(results.toString());
+            listener.testPlanExecutionFinished(plan);
+            assertThatThrownBy(() -> VeridgerRunParts.join(List.of(tmp), null, results,
+                    VeridgerTestExecutionListener.DEFAULT_TOOL_NAME)).isInstanceOf(IOException.class)
+                            .hasMessageContaining(results.toString());
+        }
+
+        assertThat(results).hasContent("of the other run");
+        assertThat(manifest).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8839")
+    @Test
+    @DisplayName("A run writes its outputs after the run before it has ended, whose lock files are still there")
+    void theLockFilesOfAnEndedRunDoNoHarm() throws IOException {
+        Path results = tmp.resolve("results.ndjson");
+        ListenerRuns.run(ListenerRuns.settings(tmp, results), OutcomesTestCase.class);
+        assertThat(tmp.resolve("results.ndjson.lock")).exists();
+        Files.writeString(results, "of the run before");
+
+        ListenerRuns.run(ListenerRuns.settings(tmp, results), OutcomesTestCase.class);
+
+        assertThat(ManifestFiles.results(results)).containsKey("SHOP-TC-UNIT-0101");
     }
 
     /** The plan of the fixture with every outcome, for a listener that the test calls itself. */

@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 final class McpAccessDeniedHandler implements AccessDeniedHandler {
 
     private final AuthenticationEntryPoint bearerEntryPoint;
-    private final AccessDeniedHandler forbidden = new AccessDeniedHandlerImpl();
+    private final AccessDeniedHandlerImpl forbidden;
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException denied)

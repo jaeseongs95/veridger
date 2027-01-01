@@ -81,7 +81,8 @@ public final class TestDatabases {
     private @Nullable HikariDataSource admin;
     private @Nullable String template;
     private final Map<Integer, String> versionTemplates = new HashMap<>();
-    private boolean hookInstalled;
+    /** The shutdown hook of these databases; {@code null} until the pool is opened here, and again once they are closed. */
+    private @Nullable Thread hook;
 
     public TestDatabases(DatabaseSettings settings) {
         this(settings, null);
@@ -555,11 +556,24 @@ public final class TestDatabases {
         @Getter(AccessLevel.PACKAGE)
         private final String currentTemplate;
 
+        private final List<String> versionTemplates = new ArrayList<>();
+
+        /** Creates an empty template of a version under the isolated prefix and returns its name. */
+        String addVersionTemplate(int version, String digest) {
+            String name = baseName + "_tpv" + version + "_" + digest;
+            createDatabase(name);
+            versionTemplates.add(name);
+            return name;
+        }
+
         /** Closes the pool of the isolated databases and drops every database of the fixture, also when one of them fails. */
         @Override
         public void close() {
             List<Runnable> steps = new ArrayList<>();
             steps.add(isolated::shutDown);
+            for (String name : versionTemplates) {
+                steps.add(() -> dropDatabase(name));
+            }
             for (String name : List.of(oldCopy, youngCopy, otherTemplate, currentTemplate, baseName)) {
                 steps.add(() -> dropDatabase(name));
             }
@@ -598,13 +612,6 @@ public final class TestDatabases {
             }
             throw failure;
         }
-    }
-
-    /** Creates an empty stale version template database for sweep tests and returns its name. */
-    String createStaleVersionTemplate(int version) {
-        String stale = settings.baseDatabase() + "_tpv" + version + "_000000000000";
-        createDatabase(stale);
-        return stale;
     }
 
     /** Creates a database whose name matches {@link DatabaseSettings#PLAIN_NAME}. */
@@ -672,10 +679,23 @@ public final class TestDatabases {
     }
 
     private void installHook() {
-        if (!hookInstalled) {
-            hookInstalled = true;
-            Runtime.getRuntime().addShutdownHook(new Thread(this::shutDown, "ledger-test-databases-shutdown"));
+        if (hook == null) {
+            hook = new Thread(this::shutDown, "ledger-test-databases-shutdown");
+            Runtime.getRuntime().addShutdownHook(hook);
         }
+    }
+
+    /** Takes the hook off, which would otherwise keep closed databases until the JVM ends. */
+    private void removeHook() {
+        if (hook == null) {
+            return;
+        }
+        try {
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ending) {
+            LOG.debug("the JVM is ending, so the hook of the test databases stays", ending);
+        }
+        hook = null;
     }
 
     /**
@@ -698,6 +718,7 @@ public final class TestDatabases {
                 }
             } finally {
                 closed = true;
+                removeHook();
             }
         }
     }

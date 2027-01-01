@@ -15,22 +15,19 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.InstallDefaults;
-import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
 class TestUploadClientBoundaryTest {
@@ -40,14 +37,15 @@ class TestUploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
+    @AutoClose
+    private final TransferTestBeans.Containers containers = new TransferTestBeans.Containers();
+
     private TestUploadClient client() {
-        return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
+        return containers.bean(TestUploadClient.class);
     }
 
-    private static TestUploadClient recordingClient(List<Duration> waits) {
-        return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), waits::add));
+    private TestUploadClient recordingClient(List<Duration> waits) {
+        return containers.bean(TestUploadClient.class, RecordingBackOff.of(waits, 0));
     }
 
     private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {

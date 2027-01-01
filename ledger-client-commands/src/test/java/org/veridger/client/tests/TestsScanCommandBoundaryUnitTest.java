@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -33,8 +34,15 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.veridger.adapter.junit5.TestEntry;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -43,16 +51,20 @@ import org.veridger.client.attachment.CiUploadClient;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
+import org.veridger.commandline.CommandLines;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.testing.Logs;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The options, the files and the limits of tests-scan on plain values, without the wiring of the command line tool. */
 @VeridgerKind("UNIT")
+@SpringJUnitConfig(TestsScanCommandBoundaryUnitTest.Scan.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @ResourceLock("the logs of tests-scan")
 class TestsScanCommandBoundaryUnitTest {
 
@@ -62,9 +74,23 @@ class TestsScanCommandBoundaryUnitTest {
     @TempDir
     Path tmp;
 
-    private final CiUploadClient ciClient = mock(CiUploadClient.class);
+    /** The command as the product configures it, with the JSON mapper of Spring Boot. */
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(JacksonAutoConfiguration.class)
+    @Import(ScanConfiguration.class)
+    static class Scan {
+    }
+
+    @MockitoBean
+    private CiUploadClient ciClient;
+    private final TestsScanCommand command;
+    private final JsonMapper json;
     private final RecordingOutput output = new RecordingOutput();
-    private final JsonMapper json = JsonMapper.builder().build();
+
+    TestsScanCommandBoundaryUnitTest(TestsScanCommand command, JsonMapper json) {
+        this.command = command;
+        this.json = json;
+    }
 
     private static CliMessages messages() {
         CliMessages messages = mock(CliMessages.class);
@@ -72,13 +98,26 @@ class TestsScanCommandBoundaryUnitTest {
         return messages;
     }
 
+    /** The command as a container assembles it over a lister of folders of this test. */
+    private TestsScanCommand commandListingWith(SourceFiles.DirectoryLister lister) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(CiUploadClient.class, () -> ciClient);
+            context.registerBean(JsonMapper.class, () -> json);
+            context.registerBean(LanguageDiscovery.class, () -> new ScanConfiguration().languageDiscovery());
+            context.registerBean(SourceFiles.DirectoryLister.class, () -> lister);
+            context.registerBean(SourceFiles.class);
+            context.registerBean(TestsScanCommand.class);
+            context.refresh();
+            return context.getBean(TestsScanCommand.class);
+        }
+    }
+
     private CommandCall call() {
         return Calls.writing(output, messages());
     }
 
     private TestsScanCommand command() {
-        return new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
-                new SourceFiles(Files::list));
+        return command;
     }
 
     private Path write(String path, String text) throws IOException {
@@ -121,8 +160,33 @@ class TestsScanCommandBoundaryUnitTest {
         String repo = tmp.resolve("repo").toString();
         DefaultApplicationArguments root = new DefaultApplicationArguments("--root=" + repo);
 
-        command().run(List.of(repo), root, call());
+        CommandLines.run(command(), List.of(repo), root, call());
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8816")
+    @Test
+    @DisplayName("files that are read side by side keep their order, and of the files that cannot be read the first is told")
+    void filesReadSideBySideKeepTheirOrder() throws IOException {
+        for (int n = 100; n < 180; n++) {
+            write("repo/A" + n + "Test.java",
+                    "package demo; @VeridgerKind(\"UNIT\") class A" + n + "Test { @Test void t() {} }\n");
+        }
+        String repo = tmp.resolve("repo").toString();
+        DefaultApplicationArguments options = new DefaultApplicationArguments("--root=" + repo, "--unnumbered");
+
+        CommandLines.run(command(), List.of(repo), options, call());
+
+        assertThat(json.readTree(output.info()).path("unnumbered").valueStream().map(test -> test.path("path").asString()))
+                .containsExactlyElementsOf(IntStream.range(100, 180).mapToObj(n -> "A" + n + "Test.java").toList());
+        for (int n : new int[] {130, 131, 170}) {
+            Files.write(tmp.resolve("repo/A" + n + "Test.java"), new byte[] {(byte) 0xC3, 0x28});
+        }
+        for (int round = 0; round < 20; round++) {
+            assertThatThrownBy(() -> CommandLines.run(command(), List.of(repo), options, call()))
+                    .isInstanceOfSatisfying(CliException.class,
+                            refused -> assertThat(refused.arguments()).first().asString().endsWith("A130Test.java"));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7690")
@@ -134,7 +198,7 @@ class TestsScanCommandBoundaryUnitTest {
         when(ciClient.upload(any(), any())).thenReturn("{\"ok\":true}");
 
         for (Path tokenFile : List.of(token, tmp.resolve("future.jwt"))) {
-            command().run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
+            CommandLines.run(command(), List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
                     "--oidc", "--oidc-token-file=" + tokenFile, "--url=https://example.test",
                     "--operation-key=scan-" + tokenFile.getFileName()), call());
         }
@@ -155,12 +219,11 @@ class TestsScanCommandBoundaryUnitTest {
             "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
-        TestsScanCommand withoutFiles = new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
-                new SourceFiles(folder -> {
-                    throw new AssertionError("the folder is read: " + folder);
-                }));
+        TestsScanCommand withoutFiles = commandListingWith(folder -> {
+            throw new AssertionError("the folder is read: " + folder);
+        });
 
-        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> withoutFiles.run(List.of(tmp.toString()),
+        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> CommandLines.run(withoutFiles, List.of(tmp.toString()),
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
     }
 
@@ -172,16 +235,16 @@ class TestsScanCommandBoundaryUnitTest {
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
 
-        command().run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
+        CommandLines.run(command(), List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
         assertThat(json.readTree(output.info()).path("firstTests")).extracting(JsonNode::asString)
                 .containsExactly("demo.AlphaTest.a()");
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> CommandLines.run(command(), List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + repo, "--lang=js,python"), call()));
         Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> CommandLines.run(command(), List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java"), call()));
         Path unsafe = write("repo/Beta\u200FTest.java", BETA);
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(unsafe.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> CommandLines.run(command(), List.of(unsafe.toString()),
                 new DefaultApplicationArguments("--root=" + repo), call()));
     }
 
@@ -214,10 +277,9 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json,
-                new ScanConfiguration().languageDiscovery(), new SourceFiles(counting));
+        TestsScanCommand command = commandListingWith(counting);
 
-        command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
+        CommandLines.run(command, List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 
         assertThat(output.info()).contains("\"tests\":6");
         assertThat(mostOpen).hasValue(1);
@@ -226,7 +288,7 @@ class TestsScanCommandBoundaryUnitTest {
 
     /** What the logger of {@code type} writes while {@code work} runs; a class that runs beside this one may add to it. */
     private static List<ILoggingEvent> logOf(Class<?> type, Runnable work) {
-        Logger logger = (Logger) LoggerFactory.getLogger(type);
+        Logger logger = Logs.logger(type);
         ListAppender<ILoggingEvent> events = new ListAppender<>();
         events.list = new CopyOnWriteArrayList<>();
         events.start();

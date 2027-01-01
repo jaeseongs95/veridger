@@ -3,23 +3,52 @@
 package org.veridger.commandline;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.boot.ApplicationArguments;
+import org.springframework.shell.core.command.CommandContext;
+import org.springframework.shell.core.command.CommandOption;
 
 /**
- * Reads the operands and the options of a command, the options in the form Spring Boot's own parser understands, {@code --name=value}
- * (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>;
- * the values come from {@code getOptionValues} of
- * <a href="https://docs.spring.io/spring-boot/api/java/org/springframework/boot/ApplicationArguments.html">ApplicationArguments</a>).
- * A value is never
- * written as a second word, because Boot reads that as a non-option argument. The runner has already refused every option
- * a command does not declare.
+ * Reads the operands and the options of a command from its {@link CommandContext}. The options have the form that Spring Boot's
+ * own parser understands, {@code --name=value}
+ * (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>).
+ * A value is never written as a second word, because Boot reads that as a non-option argument. The runner has already refused
+ * every option a command does not declare.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CliOptions {
+
+    /** The words after the command name. */
+    public static List<String> operands(CommandContext context) {
+        return context.parsedInput().arguments().stream()
+                .<String>map(argument -> Objects.requireNonNull(argument.value())).toList();
+    }
+
+    /** The names of the options that the line gives. */
+    public static Set<String> names(CommandContext context) {
+        return LedgerCommandParser.optionNames(context.parsedInput());
+    }
+
+    /** Whether the line gives the option {@code --name}, with a value or without. */
+    public static boolean given(CommandContext context, String name) {
+        return named(context, name).findAny().isPresent();
+    }
+
+    /** Every value of {@code --name=<value>}: null when the option is absent, empty when it is given without a value. */
+    public static @Nullable List<String> values(CommandContext context, String name) {
+        return given(context, name)
+                ? named(context, name).flatMap(option -> Stream.ofNullable(option.value())).toList()
+                : null;
+    }
+
+    private static Stream<CommandOption> named(CommandContext context, String name) {
+        return context.parsedInput().options().stream().filter(option -> Objects.equals(option.longName(), name));
+    }
 
     /**
      * The operand of a command that takes exactly one.
@@ -42,8 +71,8 @@ public final class CliOptions {
      * @throws UsageException MISSING_OPTION_VALUE for {@code --name} or {@code --name=} (no value), TOO_MANY_ARGUMENTS
      *         for the option given twice
      */
-    public static Optional<String> value(ApplicationArguments arguments, String name) {
-        return Optional.ofNullable(valueOrNull(arguments, name));
+    public static Optional<String> value(CommandContext context, String name) {
+        return Optional.ofNullable(valueOrNull(context, name));
     }
 
     /**
@@ -56,8 +85,8 @@ public final class CliOptions {
      * @throws UsageException MISSING_OPTION_VALUE for {@code --name} or {@code --name=} (no value), TOO_MANY_ARGUMENTS
      *         for the option given twice
      */
-    public static @Nullable String valueOrNull(ApplicationArguments arguments, String name) {
-        List<String> values = arguments.getOptionValues(name);
+    public static @Nullable String valueOrNull(CommandContext context, String name) {
+        List<String> values = values(context, name);
         if (values == null) {
             return null;
         }
@@ -76,8 +105,8 @@ public final class CliOptions {
      * @throws UsageException INVALID_OPTION_VALUE when the value is not a number (the {@link NumberFormatException} is the
      *         cause; the message names no value)
      */
-    public static @Nullable Integer integerOrNull(ApplicationArguments arguments, String name) {
-        String text = valueOrNull(arguments, name);
+    public static @Nullable Integer integerOrNull(CommandContext context, String name) {
+        String text = valueOrNull(context, name);
         if (text == null) {
             return null;
         }
@@ -89,8 +118,8 @@ public final class CliOptions {
     }
 
     /** As {@link #value}, but the option is required: its absence is MISSING_ARGUMENT. */
-    public static String required(ApplicationArguments arguments, String name) {
-        return value(arguments, name).orElseThrow(() -> new UsageException(ErrorCode.MISSING_ARGUMENT));
+    public static String required(CommandContext context, String name) {
+        return value(context, name).orElseThrow(() -> new UsageException(ErrorCode.MISSING_ARGUMENT));
     }
 
     /**
@@ -98,8 +127,8 @@ public final class CliOptions {
      *
      * @throws UsageException INVALID_OPTION_VALUE for {@code --name=<value>}
      */
-    public static boolean flag(ApplicationArguments arguments, String name) {
-        List<String> values = arguments.getOptionValues(name);
+    public static boolean flag(CommandContext context, String name) {
+        List<String> values = values(context, name);
         if (values == null) {
             return false;
         }

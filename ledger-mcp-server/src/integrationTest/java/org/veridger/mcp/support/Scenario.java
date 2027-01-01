@@ -64,7 +64,7 @@ public final class Scenario {
         this.projectId = "p" + number;
         this.code = "E2E" + number;
         this.actors = actorsOf.apply(projectId);
-        context.getBean(ProjectService.class).add(new ProjectCommand(projectId, code, "Project " + number),
+        context.getBean(ProjectService.class).add(ProjectCommand.of(projectId, code, "Project " + number),
                 TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
         context.getBean(TestSql.class).inTransaction(

@@ -22,14 +22,16 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The verification screens of the console: the list of verification records and waived completions of every project or of
  * one, newest first, with the count of each kind; the page of one record with its check items, evidence and the records of the same
  * targets; and the retraction of a record by the owner.
  */
-@Component
+@Service
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class VerificationScreens {
 
@@ -88,7 +90,7 @@ public class VerificationScreens {
         data.put("since", since);
         // the filter of who recorded offers these by name, as nobody knows the id of a session by heart
         data.put("authors", verifications.authors(request.project()));
-        Page<VerificationReadService.Row> page = new Page<>(listed.rows(), listed.truncated(), listed.nextCursor())
+        Page<VerificationReadService.Row> page = Page.of(listed.rows(), listed.truncated(), listed.nextCursor())
                 .withMatchingCount(total(listed, request.show()));
         return new ListScreens.ListScreen<>(projectChoice, data, page);
     }
@@ -130,6 +132,7 @@ public class VerificationScreens {
      * The owner retracts the record; a refusal shows its page again with the reason and the key the form sent (a refused write
      * does not consume it, so sending the form again is still one operation), or a fresh key when the form sent none.
      */
+    @Transactional
     public void retract(OwnerIdentity owner, RetractForm form, FailurePage<PageModel> failure) {
         failure.show(() -> {
             PageModel page = verification(form.id());

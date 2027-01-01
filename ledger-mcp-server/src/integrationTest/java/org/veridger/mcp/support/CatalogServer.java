@@ -32,6 +32,10 @@ public class CatalogServer {
             this.moved = true;
         }
 
+        public void moveBack() {
+            this.moved = false;
+        }
+
         @Override
         public String marker(String tool) {
             return MOVABLE.equals(tool) && moved ? MOVED_MARKER : super.marker(tool);

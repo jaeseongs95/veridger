@@ -17,12 +17,12 @@ import java.util.Map;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy;
+import org.veridger.application.support.TestBeans;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.rule.OAuthOperationalState;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,7 +45,6 @@ final class OAuthScreensFixture {
     final OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
     final CiTokenService ciTokens = mock(CiTokenService.class);
     final OidcTrustService oidcTrust = mock(OidcTrustService.class);
-    final LedgerJson json = new LedgerJson(JsonMapper.builder().build());
 
     OAuthScreensFixture() {
         when(admin.clientPage(anyBoolean(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));
@@ -75,7 +74,7 @@ final class OAuthScreensFixture {
     }
 
     OAuthScreens screens(Clock clock) {
-        return new OAuthScreens(consent, admin, tokenPolicy, choices, clock, settings,
-                new SigningKeysTab(keyAdmin, keyBootstrap, keyStore, json), new CiCredentialsTab(ciTokens, oidcTrust, choices));
+        return TestBeans.assemble(OAuthScreens.class, List.of(consent, admin, tokenPolicy, choices, clock, settings, keyAdmin,
+                keyBootstrap, keyStore, JsonMapper.builder().build(), ciTokens, oidcTrust));
     }
 }

@@ -3,11 +3,9 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import org.veridger.testing.TestOwners;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
@@ -18,16 +16,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.application.admin.CommonCodeService;
-import org.veridger.mcp.error.ToolError;
-import org.veridger.mcp.support.Calls;
-import org.veridger.mcp.support.CodeChanges;
-import org.veridger.mcp.support.McpCatalogServerTest;
-import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.ProbeTools.Pong;
-import org.veridger.mcp.support.SchemaView;
-import org.veridger.mcp.tool.ToolAdapter;
-import org.veridger.mcp.tool.WriteOutputs.Whoami;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
@@ -35,6 +23,17 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.util.StringUtils;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.mcp.error.ToolError;
+import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.CodeChanges;
+import org.veridger.mcp.support.McpCatalogServerTest;
+import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.OwnCodes;
+import org.veridger.mcp.support.ProbeTools.Pong;
+import org.veridger.mcp.support.SchemaView;
+import org.veridger.mcp.tool.ToolAdapter;
+import org.veridger.mcp.tool.WriteOutputs.Whoami;
+import org.veridger.testing.Waits;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -102,7 +101,7 @@ class RuntimeToolTest {
         database.sql("DROP TABLE code_revision").update();
         Whoami during;
         try {
-            Awaitility.await().atMost(Duration.ofSeconds(10))
+            Awaitility.await().atMost(Waits.STUCK)
                     .untilAsserted(() -> assertThat(output.getAll()).contains("a scheduled task failed"));
             during = session.ok("ledger_whoami", Calls.Whoami.as("claude:nobody"), Whoami.class);
         } finally {
@@ -117,12 +116,15 @@ class RuntimeToolTest {
                     .param("revision", revision)
                     .update();
         }
-        context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "AFTER_OUTAGE"), TestOwners.OWNER);
-        List<Tool> announced = session.awaitListChange();
+        try (OwnCodes own = new OwnCodes(context)) {
+            String code = own.code("AFTER_OUTAGE");
+            own.set(CodeChanges.active(CodeChanges.CATEGORY, code));
+            List<Tool> announced = session.awaitListChange();
 
-        assertThat(during.author()).isEqualTo("claude:nobody");
-        assertThat(announced).extracting(Tool::name).contains("ledger_issue_save");
-        assertThat(SchemaView.of(session.mapper(), session.tool("ledger_issue_save").inputSchema())
-                .at("category").orElseThrow().allowed()).contains("AFTER_OUTAGE");
+            assertThat(during.author()).isEqualTo("claude:nobody");
+            assertThat(announced).extracting(Tool::name).contains("ledger_issue_save");
+            assertThat(SchemaView.of(session.mapper(), session.tool("ledger_issue_save").inputSchema())
+                    .at("category").orElseThrow().allowed()).contains(code);
+        }
     }
 }

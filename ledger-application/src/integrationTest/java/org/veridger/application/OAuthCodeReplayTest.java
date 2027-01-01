@@ -9,6 +9,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
@@ -20,6 +22,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthRevocationReason;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-06: an authorization code that was already exchanged is refused to everyone, and its token family is revoked
@@ -28,6 +31,7 @@ import org.veridger.domain.rule.OAuthRevocationReason;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthCodeReplayTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";

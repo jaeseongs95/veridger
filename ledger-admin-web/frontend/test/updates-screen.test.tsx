@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // /updates: the versions, the state of the host updater with what to do about it, and the start of an update.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test } from "vitest";
 import { dialog, openPage, sample } from "./page";
@@ -79,7 +79,7 @@ test.each(["desktop", "tablet", "phone"] as const)("an available update is confi
   await page.user.click(within(open).getByRole("button", { name: "Verify & update" }));
 
   expect(page.sent.at(-1)).toMatchObject({ method: "POST", url: expect.stringMatching(/\/updates\/apply$/) });
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }));
 
 test("a failed staging is told as an alert", veridgerCase("PG_LEDGER_MCP-TC-INT-10642", async () => {

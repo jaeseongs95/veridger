@@ -15,7 +15,7 @@ import org.veridger.application.LedgerApplicationConfiguration;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerTestFixtures;
-import org.veridger.application.support.RecordingDataSource;
+import org.veridger.testing.database.RecordingDataSource;
 import org.veridger.application.support.TestClock;
 
 /**

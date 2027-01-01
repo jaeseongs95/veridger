@@ -26,6 +26,7 @@ import org.veridger.commandline.ExitStatus;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.testing.ChildJvm;
+import org.veridger.testing.ChildProcesses;
 
 /**
  * CLH-01 and CLH-02: the main method of {@code ledger-cli}, run in a JVM of its own as {@code java -jar ledger-cli.jar} runs it
@@ -51,10 +52,12 @@ class HelpEntryPointTest {
                 args);
         Path out = Files.createTempFile(tmp, "out", ".txt");
         Path err = Files.createTempFile(tmp, "err", ".txt");
-        Process process = builder.redirectOutput(out.toFile()).redirectError(err.toFile()).start();
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
-        return new Run(process.exitValue(), Files.readAllLines(out, StandardCharsets.UTF_8),
-                Files.readString(err, StandardCharsets.UTF_8));
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process process = children.start(builder.redirectOutput(out.toFile()).redirectError(err.toFile()));
+            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
+            return new Run(process.exitValue(), Files.readAllLines(out, StandardCharsets.UTF_8),
+                    Files.readString(err, StandardCharsets.UTF_8));
+        }
     }
 
     private static List<String> usage(Properties messages, CliCommand... commands) {
@@ -88,6 +91,17 @@ class HelpEntryPointTest {
             LocaleContextHolder.resetLocaleContext();
         }
         assertThat(captured.getAll()).contains("Unknown command.").contains(Bundles.ENGLISH.load().getProperty("usage.header"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1755")
+    @Test
+    @DisplayName("--help after -- is the argument of the command and no request for help: install-default refuses it with exit code 2")
+    void helpAfterTheEndOfTheOptionsIsAnArgument() throws Exception {
+        Run result = run("install-default", "--", "--help");
+
+        assertThat(result.exit()).as(result.toString()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(result.out()).isEmpty();
+        assertThat(result.err()).contains(Bundles.KOREAN.load().getProperty("error.INVALID_OPTION_VALUE"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1482")

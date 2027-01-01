@@ -9,9 +9,9 @@ import java.time.Instant;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.LedgerIdConfiguration;
+import org.veridger.application.attachment.ConditionalOnAttachments;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -28,7 +28,8 @@ public class AttachmentDownloadTickets {
     private final Clock clock;
     private final SignedTickets signed;
 
-    public AttachmentDownloadTickets(Clock clock, JsonMapper json, @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
+    public AttachmentDownloadTickets(Clock clock, JsonMapper json,
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.clock = clock;
         this.signed = new SignedTickets(clock, json, random);
     }

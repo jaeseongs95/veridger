@@ -18,7 +18,7 @@ set "VH_ICACLS=%VH_SYS32%\icacls.exe" & set "VH_WHOAMI=%VH_SYS32%\whoami.exe"
 set "VH_WHERE=%VH_SYS32%\where.exe" & set "VH_SSHKEYGEN=%VH_SYS32%\OpenSSH\ssh-keygen.exe"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
-set "VH_VER=v18.3.1" & set "VH_VERSION=" & set "VH_RELEASE-TAG=" & set "VH_RESOLVED_TAG="
+set "VH_VER=v18.4.0" & set "VH_VERSION=" & set "VH_RELEASE-TAG=" & set "VH_RESOLVED_TAG="
 set "VH_REPO=jaeseongs95/veridger" & set "VH_JARS=" & set "VH_JAVA=" & set "VH_HOSTS="
 set "VH_FORWARD=" & set "VH_KEY=" & set "VH_CHK=" & set "VH_RC=1"
 call :make_stage || exit /b 1
@@ -170,8 +170,9 @@ exit /b 0
 
 :fetch
 rem Downloads the file %~1 into the stage. A connection gets 15 seconds, as in the Java commands. %2 is the most bytes that the file
-rem may have and %3 the most seconds that it may take: a minute for a list, a signature or a script of a few thousand bytes, and
-rem 20 minutes for a JAR, of which the largest has about 70 MB: that is a line of half a megabit a second.
+rem may have (0: any size) and %3 the most seconds that it may take: a minute for a list, a signature or a script of a few thousand
+rem bytes, and 20 minutes for a JAR of any size, whose digest is in the signed list. The largest has about 70 MB: that is a line of
+rem half a megabit a second.
 "%VH_CURL%" -fsSL --proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 --connect-timeout 15 --max-filesize %2 --max-time %3 "%VH_URL%/%~1" -o "%VH_STAGE%\%~1" || (echo install-hook.cmd: failed to download %~1& exit /b 1)
 exit /b 0
 
@@ -182,7 +183,7 @@ echo install-hook.cmd: downloading Veridger hook JARs from %VH_URL% ...
 call :fetch SHA256SUMS 1048576 60 || exit /b 1
 call :fetch SHA256SUMS.sig 16384 60 || exit /b 1
 call :verify_sig_and_tag "%VH_VER%" || exit /b 1
-for %%F in (ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar) do (call :fetch "%%F" 134217728 1200 || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
+for %%F in (ledger-client-hook.jar ledger-hook-resident.jar ledger-cli.jar) do (call :fetch "%%F" 0 1200 || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
 exit /b 0
 
 :do_local

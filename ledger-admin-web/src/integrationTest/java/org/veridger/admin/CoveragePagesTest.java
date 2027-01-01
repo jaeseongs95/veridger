@@ -24,6 +24,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Page;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.admin.support.Seeds;
+import org.veridger.testplatform.database.TestSql;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -54,6 +55,7 @@ class CoveragePagesTest {
 
     private final MockMvc mvc;
     private final Seeds seeds;
+    private final TestSql jdbc;
     private final ProjectAttributeService attributes;
     private final BatchService batches;
     private final PurposeRepository purposes;
@@ -265,16 +267,21 @@ class CoveragePagesTest {
         // the guidelines are one text for the whole server, so the version read is the one that the page shows now
         Page shown = browser.page("/reviews/guidelines");
         String read = shown.at("/form/version").asString();
-        browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "first", "version", read), shown.csrf()))
-                .andExpect(status().is3xxRedirection());
+        try {
+            browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "first", "version", read), shown.csrf()))
+                    .andExpect(status().is3xxRedirection());
 
-        Page refused = Page.of(browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "second", "version", read), shown.csrf())
-                .header("X-Veridger-Page", "/reviews/guidelines")).andExpect(status().isConflict()));
+            Page refused = Page.of(browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "second", "version", read), shown.csrf())
+                    .header("X-Veridger-Page", "/reviews/guidelines")).andExpect(status().isConflict()));
 
-        assertThat(refused.component()).isEqualTo("review-guidelines");
-        assertThat(refused.flag("/formOutdated")).isTrue();
-        assertThat(refused.text("/form/guidelines")).isEqualTo("second");
-        assertThat(refused.url()).isEqualTo("/reviews/guidelines");
+            assertThat(refused.component()).isEqualTo("review-guidelines");
+            assertThat(refused.flag("/formOutdated")).isTrue();
+            assertThat(refused.text("/form/guidelines")).isEqualTo("second");
+            assertThat(refused.url()).isEqualTo("/reviews/guidelines");
+        } finally {
+            // the versions of this test go, so that the server has the guidelines that it had, or none
+            jdbc.sql("DELETE FROM review_guidelines WHERE version > :read").param("read", Long.parseLong(read)).update();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10456")

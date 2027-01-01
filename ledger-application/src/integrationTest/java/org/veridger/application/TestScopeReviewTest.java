@@ -8,10 +8,12 @@ import static org.veridger.testing.Refusals.refusal;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +27,7 @@ import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.TestReadService;
+import org.veridger.application.read.VerifiedDetailService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -45,6 +48,8 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
@@ -70,7 +75,7 @@ class TestScopeReviewTest {
     }
 
     private static String taskIn(Scenario s) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -91,7 +96,7 @@ class TestScopeReviewTest {
         List<ResultInput> results = new ArrayList<>();
         passing.forEach(title -> results.add(TestRuns.result(s, title, "PASS")));
         failing.forEach(title -> results.add(TestRuns.result(s, title, "FAIL")));
-        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, TestResultsCommand.of(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
     }
 
@@ -158,8 +163,8 @@ class TestScopeReviewTest {
 
         s.ensureMilestone("15.2.0");
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "15.2.0", Scenario.REASON, null, null, taskItem(task), null),
-                new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, null, null, null, taskItem(task))));
+                BatchOpInput.Milestone.of(s.projectId(), "15.2.0", Scenario.REASON, null, null, taskItem(task), null),
+                BatchOpInput.Milestone.of(s.projectId(), MILESTONE, Scenario.REASON, null, null, null, taskItem(task))));
         assertThatThrownBy(() -> scope(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, "15.2.0", null, null,
                 null, null, 1, Scenario.REASON)))
                 .satisfies(refusal("ops[0].milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "15.2.0"));
@@ -300,7 +305,7 @@ class TestScopeReviewTest {
         completedThenReturned(s, task);
 
         String two = TestRuns.caseId(s, "a::two");
-        int excluded = scope(s, exclude(s, task, "a::two")).linkNo();
+        int excluded = Objects.requireNonNull(scope(s, exclude(s, task, "a::two")).linkNo());
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(two);
         scope(s, remove(s, task, excluded));
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
@@ -358,7 +363,7 @@ class TestScopeReviewTest {
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, s.task(task).version(),
                 "COMPLETED", Scenario.REASON, null, "Temporary waiver pending fixture repair");
 
-        int excluded = scope(s, exclude(s, task, "c::two")).linkNo();
+        int excluded = Objects.requireNonNull(scope(s, exclude(s, task, "c::two")).linkNo());
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(TestRuns.caseId(s, "c::two"));
         scope(s, remove(s, task, excluded));
 
@@ -467,7 +472,7 @@ class TestScopeReviewTest {
 
     /** A task in the milestone whose id names no project, so that it can move. */
     private static String movableTask(Scenario s) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task",
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "task",
                 s.code() + ":MOVED", 0L, Fields.of(s.taskFields("moved work")), Scenario.REASON, MILESTONE)).id();
     }
 
@@ -482,7 +487,7 @@ class TestScopeReviewTest {
     private static void move(Scenario s, String task, String target, boolean batched) {
         long version = s.task(task).version();
         if (batched) {
-            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Save("task",
+            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(BatchOpInput.Save.of("task",
                     Fields.of("project_id", target), Scenario.REASON, task, version)));
         } else {
             s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task, version, Map.of("project_id", target)));
@@ -518,7 +523,7 @@ class TestScopeReviewTest {
         enable(s);
         gate(s);
         sync(s, "n::one", "n::two");
-        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null,
+        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "issue", null,
                 0L, Fields.of(s.issueFields("scoped issue")), Scenario.REASON, MILESTONE)).id();
         scope(s, TestRuns.rule(s, "issue", issue, null, "TAG", "n"));
         pass(s, "n::one");
@@ -532,5 +537,92 @@ class TestScopeReviewTest {
         String two = TestRuns.caseId(s, "n::two");
         scope(s, TestRuns.rule(s, "issue", issue, "EXCLUDE", "CASE", two));
         assertThat(TestRuns.dropped(s, "ISSUE", issue)).containsExactly(two);
+    }
+
+    /** A specification or a task of the milestone with two items, each of which a case of its own is linked to. */
+    private static String itemized(Scenario s, String entity, String field, Map<String, String> fields, String pays,
+            String ships) {
+        fields.put(field, "1. Pays\n2. Ships\n");
+        String id = s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), entity, null, 0L,
+                Fields.of(fields), Scenario.REASON, MILESTONE)).id();
+        List<String> cases = List.of(pays, ships);
+        for (int item = 1; item <= cases.size(); item++) {
+            scope(s, new BatchOpInput.TestLink(s.projectId(), entity, id, "add", null, null, null, "CASE", cases.get(item - 1),
+                    item, null, Scenario.REASON));
+        }
+        return id;
+    }
+
+    private static void complete(Scenario s, String entity, String id, long version) {
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                s.move(entity, id, version, "COMPLETED", Scenario.EVIDENCE)));
+    }
+
+    private static void write(Scenario s, String entity, String id, long version, String field, String text) {
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(entity, id, version, Map.of(field, text)));
+    }
+
+    /** Takes the second item out of the completed text, returns the work asking it back, and writes it again. */
+    private static void askBack(Scenario s, String entity, String id, String field, LongSupplier version) {
+        write(s, entity, id, version.getAsLong(), field, "1. Pays\n");
+        complete(s, entity, id, version.getAsLong());
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.toUpperCase(Locale.ROOT), id);
+        String ships = s.bean(TestItemRepository.class).dropsOf(owner).getFirst().key();
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), entity, id,
+                version.getAsLong(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, List.of(ships)));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        write(s, entity, id, version.getAsLong(), field, "1. Pays\n2. Ships\n");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10789")
+    @Test
+    @DisplayName("an item asked back whose linked case was retired is shown as not met, as the completion of the specification "
+            + "decides it")
+    void anItemOfARetiredCaseIsNotShownAsMet(Scenario s) {
+        enable(s);
+        String pays = TestRuns.newCase(s, "i::pays", MILESTONE).id();
+        String ships = TestRuns.newCase(s, "i::ships", MILESTONE).id();
+        String spec = itemized(s, "spec", "acceptance_criteria", s.specFields("pays and ships"), pays, ships);
+        LongSupplier version = () -> s.spec(spec).version();
+        askBack(s, "spec", spec, "acceptance_criteria", version);
+        VerifiedDetailService details = s.bean(VerifiedDetailService.class);
+        assertThat(details.spec(spec).askedItems()).singleElement()
+                .satisfies(item -> assertThat(item.met()).isTrue());
+
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), ships,
+                0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
+                Scenario.REASON));
+
+        assertThat(details.spec(spec).askedItems()).singleElement()
+                .satisfies(item -> assertThat(item.met()).isFalse());
+        Expect.fails(() -> complete(s, "spec", spec, version.getAsLong()), TransitionCode.ITEMS_NOT_RETURNED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10790")
+    @Test
+    @DisplayName("an item asked back from a task that left the milestone of its links is shown as not met, as the completion "
+            + "decides it")
+    void anItemOfAMilestoneThatTheTaskLeftIsNotShownAsMet(Scenario s) {
+        enable(s);
+        // the test gate is off, so that only the item asked back holds the completion
+        TestRuns.attribute(s, "test_gate", "N");
+        String pays = TestRuns.newCase(s, "j::pays", MILESTONE).id();
+        String ships = TestRuns.newCase(s, "j::ships", MILESTONE).id();
+        String task = itemized(s, "task", "success_condition", s.taskFields("pays and ships"), pays, ships);
+        LongSupplier version = () -> s.task(task).version();
+        askBack(s, "task", task, "success_condition", version);
+        pass(s, "j::pays", "j::ships");
+        VerifiedDetailService details = s.bean(VerifiedDetailService.class);
+        assertThat(details.task(task).askedItems()).singleElement()
+                .satisfies(item -> assertThat(item.met()).isTrue());
+
+        s.bean(MilestoneService.class).changeItemLink(s.projectId(),
+                s.bean(MilestoneRepository.class).find(s.projectId(), MILESTONE).orElseThrow().id(), HistoryEntity.TASK, task,
+                false);
+
+        assertThat(details.task(task).askedItems()).singleElement()
+                .satisfies(item -> assertThat(item.met()).isFalse());
+        Expect.fails(() -> complete(s, "task", task, version.getAsLong()), TransitionCode.ITEMS_NOT_RETURNED);
     }
 }

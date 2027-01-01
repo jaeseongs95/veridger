@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { MAX_WIDTH, MIN_WIDTH } from "@/lib/columns";
+import { MIN_WIDTH } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { useColumnResize } from "./column-drag";
 
@@ -31,7 +31,8 @@ export function ColumnHandle({ name, width, preview, commit, restore }: Props) {
         type="range"
         aria-label={t("ui.columns.resize", name)}
         min={MIN_WIDTH}
-        max={MAX_WIDTH}
+        // a range needs an end: it is the window, and past that always one step more than the column has
+        max={Math.max(window.innerWidth, width + STEP)}
         value={width}
         onChange={(event) => commit(Number(event.target.value))}
         onKeyDown={(event) => {

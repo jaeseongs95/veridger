@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +24,6 @@ import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
@@ -51,6 +51,9 @@ class CiUploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
+    @AutoClose
+    private final TransferTestBeans.Containers containers = new TransferTestBeans.Containers();
+
     /** The client with the call whose settings hold the credentials. */
     private record Uploader(CiUploadClient client, CommandCall call) {
 
@@ -59,10 +62,9 @@ class CiUploadClientBoundaryTest {
         }
     }
 
-    private static Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
-        TransferEndpoint endpoint = new TransferEndpoint(mock(InstallDefaults.class));
+    private Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
         return new Uploader(
-                new CiUploadClient(endpoint, chunkUploader, TransferHttp.create(MAPPER, HttpConnections.clientOfThisProcess()), MAPPER),
+                containers.bean(CiUploadClient.class, mock(InstallDefaults.class), chunkUploader, MAPPER),
                 Calls.with(env, new RecordingOutput(), mock(CliMessages.class)));
     }
 

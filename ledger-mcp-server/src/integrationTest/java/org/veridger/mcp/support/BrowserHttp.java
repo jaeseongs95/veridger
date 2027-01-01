@@ -2,17 +2,12 @@
 
 package org.veridger.mcp.support;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpRequest.BodyPublishers;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.List;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.testing.TestHttp;
 
 /**
  * Plain HTTP to the running server with any method and content type, for the cases about what a browser sends: an
@@ -22,8 +17,7 @@ public final class BrowserHttp {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
-    private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(TIMEOUT).build();
+    private final TestHttp client = new TestHttp(TIMEOUT);
     private final String base;
 
     public BrowserHttp(int port) {
@@ -37,36 +31,25 @@ public final class BrowserHttp {
 
     /** A CORS preflight with explicit requested method and headers from the origin. */
     public Reply preflight(String path, String origin, String requestMethod, String requestHeaders) {
-        return send(request(path, List.of(Header.origin(origin),
+        return RawHttp.send(client, request("OPTIONS", path, List.of(Header.origin(origin),
                 new Header("Access-Control-Request-Method", requestMethod),
-                new Header("Access-Control-Request-Headers", requestHeaders)))
-                .method("OPTIONS", BodyPublishers.noBody()).build());
+                new Header("Access-Control-Request-Headers", requestHeaders))));
     }
 
     public Reply get(String path, Header... headers) {
-        return send(request(path, List.of(headers)).GET().build());
+        return RawHttp.send(client, request("GET", path, List.of(headers)));
     }
 
     public Reply post(String path, String contentType, String body, Header... headers) {
-        return send(request(path, List.of(headers)).header("Content-Type", contentType)
-                .header("Accept", "application/json").POST(BodyPublishers.ofString(body)).build());
+        return RawHttp.send(client, request("POST", path, List.of(headers)).header("Content-Type", contentType)
+                .header("Accept", "application/json").body(body));
     }
 
-    private HttpRequest.Builder request(String path, List<Header> headers) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base + path)).timeout(TIMEOUT);
-        headers.forEach(header -> builder.header(header.name(), header.value()));
-        return builder;
-    }
-
-    private Reply send(HttpRequest request) {
-        try {
-            var response = client.send(request, BodyHandlers.ofString());
-            return new Reply(response.statusCode(), response.headers(), response.body());
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while waiting for " + request.uri(), failure);
+    private TestHttp.Request request(String method, String path, List<Header> headers) {
+        TestHttp.Request request = TestHttp.Request.of(method, URI.create(base + path));
+        for (Header header : headers) {
+            request = request.header(header.name(), header.value());
         }
+        return request;
     }
 }

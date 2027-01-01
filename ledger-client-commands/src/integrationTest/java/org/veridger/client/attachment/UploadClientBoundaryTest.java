@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -21,8 +22,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.core.retry.RetryException;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.BackOffExecution;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,13 +35,10 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
-import org.veridger.client.HttpConnections;
 import org.veridger.client.attachment.Staging.StagedFile;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
-import org.veridger.commandline.InstallDefaults;
-import org.veridger.commandline.PackagedSeed;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -44,7 +46,6 @@ import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
 import org.veridger.domain.rule.TransferLimits;
 import org.veridger.domain.value.Sha256;
-import tools.jackson.databind.json.JsonMapper;
 
 /** Boundary, mid-stream failure, acknowledgement, and retry-interrupt tests for {@link UploadClient}. */
 @VeridgerKind("INT")
@@ -56,9 +57,15 @@ class UploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
+    @AutoClose
+    private final TransferTestBeans.Containers containers = new TransferTestBeans.Containers();
+
     private UploadClient uploadClient() {
-        return new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess()));
+        return uploadClient(TransferHttp.busyWaits());
+    }
+
+    private UploadClient uploadClient(BackOff busyWaits) {
+        return containers.bean(UploadClient.class, busyWaits);
     }
 
     private static CommandCall call(RecordingOutput output) {
@@ -222,11 +229,15 @@ class UploadClientBoundaryTest {
         String sha = Sha256.ofBytes(content).hex();
         CountDownLatch waiting = new CountDownLatch(1);
         List<Duration> waits = new CopyOnWriteArrayList<>();
-        // the wait of the client: it says that it waits, then waits until the thread is interrupted
-        TransferHttp.Pause untilInterrupted = wait -> {
-            waits.add(wait);
-            waiting.countDown();
-            new CountDownLatch(1).await();
+        // the wait of the client says that it begins and lasts until the thread is interrupted
+        BackOff product = RecordingBackOff.of(waits, Duration.ofDays(1).toMillis());
+        BackOff untilInterrupted = () -> {
+            BackOffExecution execution = product.start();
+            return () -> {
+                long wait = execution.nextBackOff();
+                waiting.countDown();
+                return wait;
+            };
         };
 
         try (TransferTestServer server = TransferTestServer.start(request -> {
@@ -239,8 +250,7 @@ class UploadClientBoundaryTest {
             Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
             AtomicReference<@Nullable FailureException> caught = new AtomicReference<>();
             AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
-            UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), untilInterrupted));
+            UploadClient client = uploadClient(untilInterrupted);
 
             Thread worker = new Thread(() -> {
                 try {
@@ -261,7 +271,7 @@ class UploadClientBoundaryTest {
             FailureException failure = Objects.requireNonNull(caught.get());
             assertThat(failure.code()).isEqualTo(ClientErrorCode.ATTACHMENTS_TRANSFER_FAILED);
             assertThat(failure.arguments()).contains("interrupted");
-            assertThat(failure.getCause()).isInstanceOf(InterruptedException.class);
+            assertThat(failure.getCause()).isInstanceOf(RetryException.class);
             assertThat(interrupted.get()).isTrue();
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
@@ -291,8 +301,7 @@ class UploadClientBoundaryTest {
             return Reply.json(200, statusJson(attachmentId, ofSecond ? 1 : 0, ofSecond ? "second.bin" : "replaced.bin",
                     content.length, sha, 0, 0));
         })) {
-            UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess(), _ -> { }));
+            UploadClient client = uploadClient(RecordingBackOff.of(new ArrayList<>(), 0));
             assertRefusedAsChanged(() -> client.send(call(new RecordingOutput()), file, firstUpload, TICKET, server.url()));
 
             // the first file of a bundle is measured, and is replaced while the server is asked for the second one

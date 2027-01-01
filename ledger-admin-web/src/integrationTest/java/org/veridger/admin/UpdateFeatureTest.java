@@ -26,10 +26,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,6 +39,7 @@ import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.info.BuildProperties;
+import org.springframework.cache.Cache;
 import org.springframework.context.annotation.ContextAnnotationAutowireCandidateResolver;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -48,20 +51,21 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Page;
-import org.veridger.admin.support.TestHttpClient;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
+import org.veridger.admin.update.ReleaseCacheConfiguration;
 import org.veridger.admin.update.ReleaseClient;
-import org.veridger.admin.update.SchemaVersionSource;
 import org.veridger.admin.update.TestChecksums;
 import org.veridger.admin.update.UpdateQueue;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
+import org.veridger.admin.update.UpdateTestBeans;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.SemVer;
 import org.veridger.release.TestSshSignatures;
 import org.veridger.release.UpdateState;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.Waits;
 
 /**
  * Verifies the Admin Web self-update feature: SemVer comparison, SHA256SUMS verification, SSRF host-allowlist blocking,
@@ -76,9 +80,19 @@ class UpdateFeatureTest {
     private final MockMvc mvc;
     private final WebApplicationContext webApplicationContext;
 
-    private final tools.jackson.databind.json.JsonMapper mapper;
-
     private @Nullable HttpServer server;
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
+
+    /**
+     * The update service of an installation with these settings over the network, with the queue on its update folder.
+     *
+     * @param verifier a stand-in for the signature check, or null for the one of the product with its pinned key
+     */
+    private UpdateService updates(LedgerAdminProperties properties, int schemaVersion,
+            @Nullable ChecksumVerifier verifier, Clock clock, Executor executor) {
+        return UpdateTestBeans.overTheNetwork(beans, properties, schemaVersion, verifier, clock, executor);
+    }
 
     @AfterEach
     void stopServer() {
@@ -108,10 +122,6 @@ class UpdateFeatureTest {
 
     private static byte[] signature(String sums) {
         return TestSshSignatures.sign(TEST_RELEASE_KEY, sums.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static SchemaVersionSource schema(int version) {
-        return () -> version;
     }
 
     private static LedgerAdminProperties props(String apiBaseUrl, Path updateDir, String currentVersion) {
@@ -216,8 +226,8 @@ class UpdateFeatureTest {
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
-        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), fixed, build(p), Runnable::run);
+        UpdateService service = updates(p, 11, signedByTestKey(),
+                fixed, Runnable::run);
 
         UpdateService.UpdateView before = service.inspect();
         assertThat(before.availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -293,8 +303,8 @@ class UpdateFeatureTest {
 
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
-        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run);
+        UpdateService service = updates(p, 11, signedByTestKey(),
+                Clock.systemUTC(), Runnable::run);
 
         UpdateService.ApplyResult result = service.applyLatest(TestOwners.OWNER);
         assertThat(result.accepted()).isFalse();
@@ -307,7 +317,7 @@ class UpdateFeatureTest {
      * {@code listSignature} is set, and the server holds it only when {@code signatureBytes} is not null.
      */
     private UpdateService.ApplyResult applyWithSignature(Path updateDir, String sums, boolean listSignature,
-            byte @Nullable [] signatureBytes, ChecksumVerifier verifier) throws Exception {
+            byte @Nullable [] signatureBytes, @Nullable ChecksumVerifier verifier) throws Exception {
         Map<String, byte[]> files = new java.util.HashMap<>();
         files.put("ledger-cli.jar", "cli".getBytes(StandardCharsets.UTF_8));
         files.put("ledger-mcp-server.jar", "mcp".getBytes(StandardCharsets.UTF_8));
@@ -326,14 +336,16 @@ class UpdateFeatureTest {
         json.set("{\"tag_name\":\"v4.1.1\",\"html_url\":\"https://github.com/jaeseongs95/veridger/releases/tag/v4.1.1\","
                 + "\"body\":\"Schema-Version: V11\",\"draft\":false,\"prerelease\":false,\"assets\":["
                 + "{\"name\":\"ledger-cli.jar\",\"browser_download_url\":\"" + base + "/download/ledger-cli.jar\",\"size\":3},"
-                + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base + "/download/ledger-mcp-server.jar\",\"size\":3},"
+                + "{\"name\":\"ledger-mcp-server.jar\",\"browser_download_url\":\"" + base
+                        + "/download/ledger-mcp-server.jar\",\"size\":3},"
                 + "{\"name\":\"ledger-admin-web.jar\",\"browser_download_url\":\"" + base + "/download/ledger-admin-web.jar\",\"size\":5},"
-                + "{\"name\":\"ledger-server-tool.jar\",\"browser_download_url\":\"" + base + "/download/ledger-server-tool.jar\",\"size\":4},"
+                + "{\"name\":\"ledger-server-tool.jar\",\"browser_download_url\":\"" + base
+                        + "/download/ledger-server-tool.jar\",\"size\":4},"
                 + "{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"" + base + "/download/SHA256SUMS\",\"size\":260}"
                 + signatureAsset + "]}");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
-        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, TestHttpClient.shared(), mapper),
-                verifier, new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run);
+        UpdateService service = updates(p, 11, verifier,
+                Clock.systemUTC(), Runnable::run);
         return service.applyLatest(TestOwners.OWNER);
     }
 
@@ -342,7 +354,8 @@ class UpdateFeatureTest {
     @DisplayName("UPD-SIG-01: a release without the signature, with a signature that is missing, forged, of another key, "
             + "of other contents or of the test key under the pinned release key stages nothing, and no jar is downloaded")
     void upd07_unsignedOrForgedReleaseStagesNothing(@TempDir Path tempDir) throws Exception {
-        String sums = "# veridger-release v4.1.1\n# veridger-required-schema V11\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8)) + "  ledger-cli.jar\n"
+        String sums = "# veridger-release v4.1.1\n# veridger-required-schema V11\n" + sha256Hex("cli".getBytes(StandardCharsets.UTF_8))
+                + "  ledger-cli.jar\n"
                 + sha256Hex("mcp".getBytes(StandardCharsets.UTF_8)) + "  ledger-mcp-server.jar\n"
                 + sha256Hex("admin".getBytes(StandardCharsets.UTF_8)) + "  ledger-admin-web.jar\n"
                 + sha256Hex("tool".getBytes(StandardCharsets.UTF_8)) + "  ledger-server-tool.jar\n";
@@ -354,7 +367,8 @@ class UpdateFeatureTest {
         byte[] otherNamespace = TestSshSignatures.sign(TEST_RELEASE_KEY, "other", "sha512", sums.getBytes(StandardCharsets.UTF_8));
         String olderRelease = sums.replace("v4.1.1", "v4.1.0");
         String noReleaseLine = sums.substring(sums.indexOf('\n') + 1);
-        record Case(String name, boolean listed, byte @Nullable [] served, ChecksumVerifier verifier, String expectedKey) {
+        record Case(String name, boolean listed, byte @Nullable [] served, @Nullable ChecksumVerifier verifier,
+                String expectedKey) {
         }
         String signatureFailed = "updates.error.signatureFailed";
         List<Case> cases = List.of(
@@ -367,7 +381,7 @@ class UpdateFeatureTest {
                 new Case("other key", true, otherKey, signedByTestKey(), signatureFailed),
                 new Case("other contents", true, otherContents, signedByTestKey(), signatureFailed),
                 new Case("other namespace", true, otherNamespace, signedByTestKey(), signatureFailed),
-                new Case("pinned release key", true, genuine, new ChecksumVerifier(), signatureFailed));
+                new Case("pinned release key", true, genuine, null, signatureFailed));
         for (Case each : cases) {
             Path updateDir = tempDir.resolve(each.name().replace(' ', '-'));
             UpdateService.ApplyResult result = applyWithSignature(updateDir, sums, each.listed(), each.served(), each.verifier());
@@ -394,7 +408,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7911")
     @Test
-    @DisplayName("UPD-03: a major upgrade is refused at once; a release whose signed SHA256SUMS needs a newer schema is refused after the signature is verified, whatever the text of the release says")
+    @DisplayName("UPD-03: a major upgrade is refused at once; a release whose signed SHA256SUMS needs a newer schema is refused after the "
+            + "signature is verified, whatever the text of the release says")
     void upd03_schemaMigrationBlocksOneClickUpdate(@TempDir Path tempDir) throws Exception {
         AtomicReference<String> json = new AtomicReference<>("""
                 {
@@ -409,8 +424,8 @@ class UpdateFeatureTest {
         HttpServer http = startReleaseServer(json, Map.of());
         String majorBase = "http://127.0.0.1:" + http.getAddress().getPort();
         LedgerAdminProperties majorProps = props(majorBase, tempDir.resolve("major"), "4.1.0");
-        UpdateService major = new UpdateService(majorProps, schema(11), new GitHubReleaseClient(majorProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(majorProps), Clock.systemUTC(), build(majorProps), Runnable::run);
+        UpdateService major = updates(majorProps, 11, signedByTestKey(),
+                Clock.systemUTC(), Runnable::run);
         assertThat(major.inspect().availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
         assertThat(major.inspect().canApply()).isFalse();
         assertThat(major.applyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.schemaRequired");
@@ -420,8 +435,8 @@ class UpdateFeatureTest {
         String base = serveSignedRelease("# veridger-required-schema V12", "Schema-Version: V11");
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
-        UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), Clock.systemUTC(), build(p), Runnable::run);
+        UpdateService service = updates(p, 11, signedByTestKey(),
+                Clock.systemUTC(), Runnable::run);
 
         // the page knows the release by its version; the schema it needs is read from the signed file when it is applied
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -460,8 +475,8 @@ class UpdateFeatureTest {
         HttpServer http = startReleaseServer(json, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         var properties = props(base, tempDir, "4.1.0");
-        var service = new UpdateService(properties, schema(11), new GitHubReleaseClient(properties, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(properties), Clock.systemUTC(), build(properties), Runnable::run);
+        var service = updates(properties, 11, signedByTestKey(),
+                Clock.systemUTC(), Runnable::run);
 
         Files.createFile(Objects.requireNonNull(properties.update().schemaMigrationMarker()));
         assertThat(service.inspect().canApply()).isTrue();
@@ -474,10 +489,11 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7913")
     @Test
-    @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, and malformed asset URLs; the text of the release is not read")
+    @DisplayName("UPD-04: SSRF protection rejects external hosts, HTTPS-to-HTTP downgrade, and malformed asset URLs; the text of the "
+            + "release is not read")
     void upd04_ssrfDownloadHostRejected(@TempDir Path tempDir) throws Exception {
         LedgerAdminProperties p = props("https://api.github.com", tempDir.resolve("update"), "4.1.0");
-        GitHubReleaseClient client = new GitHubReleaseClient(p, TestHttpClient.shared(), mapper);
+        GitHubReleaseClient client = UpdateTestBeans.releaseClient(beans, p);
         assertThatThrownBy(
                 () -> client.downloadBytes(URI.create("https://169.254.169.254/latest/meta-data/"), 1024))
                 .isInstanceOf(IOException.class)
@@ -504,8 +520,8 @@ class UpdateFeatureTest {
         HttpServer http = startReleaseServer(overflowJson, Map.of());
         String base = "http://127.0.0.1:" + http.getAddress().getPort();
         LedgerAdminProperties localProps = props(base, tempDir.resolve("overflow"), "4.1.0");
-        UpdateService service = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run);
+        UpdateService service = updates(localProps, 11, signedByTestKey(),
+                Clock.systemUTC(), Runnable::run);
         assertThat(service.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
 
         // Malformed asset URL degrades gracefully to CHECK_FAILED instead of uncaught exception (fresh instance bypasses 5-min cache)
@@ -519,8 +535,8 @@ class UpdateFeatureTest {
                   "assets": [{"name":"ledger-cli.jar","browser_download_url":"https://[::1","size":10}]
                 }
                 """);
-        UpdateService freshService = new UpdateService(localProps, schema(11), new GitHubReleaseClient(localProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(localProps), Clock.systemUTC(), build(localProps), Runnable::run);
+        UpdateService freshService = updates(localProps, 11, signedByTestKey(),
+                Clock.systemUTC(), Runnable::run);
         assertThat(freshService.inspect().availability()).isEqualTo(UpdateService.Availability.CHECK_FAILED);
     }
 
@@ -570,8 +586,8 @@ class UpdateFeatureTest {
                     return now.get();
                 }
             };
-            UpdateService service = new UpdateService(p, schema(12), new GitHubReleaseClient(p, TestHttpClient.shared(), mapper),
-                    signedByTestKey(), new FileUpdateQueue(p), mutableClock, build(p), Runnable::run);
+            UpdateService service = updates(p, 12, signedByTestKey(),
+                mutableClock, Runnable::run);
 
             // First inspect fetches once; second inspect within 5 minutes hits cache
             assertThat(service.inspect().latestVersion()).isEqualTo("4.2.1");
@@ -632,6 +648,9 @@ class UpdateFeatureTest {
         beans.registerBeanDefinition("releasesOfTheTest", preferred(ReleaseClient.class, releases));
         beans.registerBeanDefinition("queueOfTheTest", preferred(UpdateQueue.class, queue));
         beans.registerBeanDefinition("buildOfTheTest", preferred(BuildProperties.class, build));
+        // the cache of the application keeps the release that the page of another test looked up
+        beans.registerBeanDefinition("cacheOfTheTest", preferred(Cache.class,
+                ReleaseCacheConfiguration.latestRelease(webApplicationContext.getBean(Clock.class))));
         return beans.createBean(UpdateService.class);
     }
 
@@ -641,7 +660,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7917")
     @Test
-    @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and /updates/status tells the snapshot")
+    @DisplayName("UPD-08: startApplyLatest returns immediately, exposes STAGING/PENDING/FAILED snapshots, blocks duplicates, and "
+            + "/updates/status tells the snapshot")
     void upd08_asyncStagingImmediateFeedbackAndStatusEndpoint(@TempDir Path tempDir) throws Exception {
         String base = serveRelease411();
 
@@ -649,9 +669,8 @@ class UpdateFeatureTest {
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         Clock fixed = Clock.fixed(Instant.parse("2026-11-26T12:00:00Z"), ZoneOffset.UTC);
         AtomicReference<@Nullable Runnable> queuedTask = new AtomicReference<>();
-        UpdateService service = new UpdateService(p, schema(11),
-                new GitHubReleaseClient(p, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(p), fixed, build(p), queuedTask::set);
+        UpdateService service = updates(p, 11, signedByTestKey(),
+                fixed, queuedTask::set);
 
         assertThat(service.inspect().latestVersion()).isEqualTo("4.1.1");
 
@@ -683,10 +702,8 @@ class UpdateFeatureTest {
         Path failDir = tempDir.resolve("update-fail");
         LedgerAdminProperties failProps = props(base, failDir, "4.1.0");
         AtomicReference<@Nullable Runnable> failTask = new AtomicReference<>();
-        UpdateService failing = new UpdateService(failProps, schema(11),
-                new GitHubReleaseClient(failProps, TestHttpClient.shared(), mapper),
-                TestChecksums.trusting(TestSshSignatures.newKey()),
-                new FileUpdateQueue(failProps), fixed, build(failProps), failTask::set);
+        UpdateService failing = updates(failProps, 11, TestChecksums.trusting(TestSshSignatures.newKey()),
+                fixed, failTask::set);
         assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         Objects.requireNonNull(failTask.get()).run();
         UpdateService.UpdateView afterFail = failing.inspect();
@@ -740,9 +757,9 @@ class UpdateFeatureTest {
                 new LedgerAdminProperties.Update(false, "jaeseongs95/veridger", base,
                         List.of("127.0.0.1", "localhost"), failDir, Duration.ofSeconds(5),
                         "4.1.0", failDir.resolve(".schema-updates")));
-        UpdateService disabledService = new UpdateService(disabledProps, schema(11),
-                new GitHubReleaseClient(disabledProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(disabledProps), fixed, build(disabledProps), Runnable::run);
+        ChecksumVerifier disabledVerifier = signedByTestKey();
+        UpdateService disabledService = updates(disabledProps, 11, disabledVerifier,
+                fixed, Runnable::run);
         assertThat(disabledService.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.disabled");
 
         assertThat(service.startApplyLatest(TestOwners.OWNER).flashKey()).isEqualTo("updates.error.alreadyPending");
@@ -753,9 +770,8 @@ class UpdateFeatureTest {
                 "state=RECOVERY_REQUIRED\ntargetVersion=4.1.1\nupdatedAt=2026-11-26T12:00:00Z\ndetail=recover\n",
                 StandardCharsets.UTF_8);
         LedgerAdminProperties recoveryProps = props(base, recoveryDir, "4.1.0");
-        UpdateService recoveryService = new UpdateService(recoveryProps, schema(11),
-                new GitHubReleaseClient(recoveryProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(recoveryProps), fixed, build(recoveryProps), Runnable::run);
+        UpdateService recoveryService = updates(recoveryProps, 11, signedByTestKey(),
+                fixed, Runnable::run);
         assertThat(recoveryService.startApplyLatest(TestOwners.OWNER).flashKey())
                 .isEqualTo("updates.queue.RECOVERY_REQUIRED");
 
@@ -788,9 +804,9 @@ class UpdateFeatureTest {
             }
         };
         UpdateService wired = serviceOfTheApplicationWith(
-                new GitHubReleaseClient(failProps, TestHttpClient.shared(), mapper), recording, build(failProps));
+                UpdateTestBeans.releaseClient(beans, failProps), recording, build(failProps));
         assertThat(wired.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
-        assertThat(ranInBackground.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(ranInBackground.await(Waits.STUCK.toSeconds(), java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         Thread staging = Objects.requireNonNull(stager.get());
         assertThat(staging).as("staged in the background, not on the calling thread").isNotSameAs(Thread.currentThread());
 
@@ -816,7 +832,8 @@ class UpdateFeatureTest {
                     }
                 };
         MockMvc disabledControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
-                .standaloneSetup(new org.veridger.admin.update.UpdateController(disabledService))
+                .standaloneSetup(UpdateTestBeans.consoleOverTheNetwork(beans, disabledProps, 11, disabledVerifier, fixed,
+                        Runnable::run))
                 .setCustomArgumentResolvers(ownerResolver)
                 .build();
         disabledControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
@@ -825,13 +842,10 @@ class UpdateFeatureTest {
                 .andExpect(flash().attribute("updateErrorKey", "updates.error.disabled"));
 
         AtomicReference<@Nullable Runnable> webApplyTask = new AtomicReference<>();
-        UpdateService webApplyService = new UpdateService(props(base, tempDir.resolve("web-apply"), "4.1.0"),
-                schema(11), new GitHubReleaseClient(props(base, tempDir.resolve("web-apply"), "4.1.0"),
-                        TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(props(base, tempDir.resolve("web-apply"), "4.1.0")),
-                fixed, build(props(base, tempDir.resolve("web-apply"), "4.1.0")), webApplyTask::set);
+        LedgerAdminProperties webApplyProps = props(base, tempDir.resolve("web-apply"), "4.1.0");
         MockMvc activeControllerMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
-                .standaloneSetup(new org.veridger.admin.update.UpdateController(webApplyService))
+                .standaloneSetup(UpdateTestBeans.consoleOverTheNetwork(beans, webApplyProps, 11, signedByTestKey(), fixed,
+                        webApplyTask::set))
                 .setCustomArgumentResolvers(ownerResolver)
                 .build();
         activeControllerMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/updates/apply"))
@@ -843,7 +857,8 @@ class UpdateFeatureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7918")
     @Test
-    @DisplayName("startApplyLatest rejects up-to-date, schema-migration-required, and check-failed preconditions synchronously without polluting host status to FAILED")
+    @DisplayName("startApplyLatest rejects up-to-date, schema-migration-required, and check-failed preconditions synchronously without "
+            + "polluting host status to FAILED")
     void startApplyLatestRejectsPreconditionsSynchronouslyWithoutFailedPollution(@TempDir Path tempDir) throws Exception {
         AtomicReference<String> releaseJson = new AtomicReference<>("""
                 {
@@ -863,9 +878,8 @@ class UpdateFeatureTest {
         // 1. Up-to-date: rejected synchronously, no background task spawned, status stays IDLE (not FAILED)
         Path upToDateDir = tempDir.resolve("up-to-date");
         LedgerAdminProperties upToDateProps = props(base, upToDateDir, "4.1.1");
-        UpdateService upToDate = new UpdateService(upToDateProps, schema(12),
-                new GitHubReleaseClient(upToDateProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(upToDateProps), fixed, build(upToDateProps), _ -> spawned.incrementAndGet());
+        UpdateService upToDate = updates(upToDateProps, 12, signedByTestKey(),
+                fixed, _ -> spawned.incrementAndGet());
         UpdateService.ApplyResult upToDateRes = upToDate.startApplyLatest(TestOwners.OWNER);
         assertThat(upToDateRes.accepted()).isFalse();
         assertThat(upToDateRes.flashKey()).isEqualTo("updates.error.upToDate");
@@ -877,9 +891,8 @@ class UpdateFeatureTest {
         releaseJson.set(releaseJson.get().replace("v4.1.1", "v5.0.0"));
         Path schemaDir = tempDir.resolve("schema-req");
         LedgerAdminProperties schemaProps = props(base, schemaDir, "4.1.0");
-        UpdateService schemaReq = new UpdateService(schemaProps, schema(11),
-                new GitHubReleaseClient(schemaProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(schemaProps), fixed, build(schemaProps), _ -> spawned.incrementAndGet());
+        UpdateService schemaReq = updates(schemaProps, 11, signedByTestKey(),
+                fixed, _ -> spawned.incrementAndGet());
         UpdateService.ApplyResult schemaRes = schemaReq.startApplyLatest(TestOwners.OWNER);
         assertThat(schemaRes.accepted()).isFalse();
         assertThat(schemaRes.flashKey()).isEqualTo("updates.error.schemaRequired");
@@ -892,9 +905,8 @@ class UpdateFeatureTest {
         this.server = null;
         Path offlineDir = tempDir.resolve("offline");
         LedgerAdminProperties offlineProps = props(base, offlineDir, "4.1.0");
-        UpdateService offline = new UpdateService(offlineProps, schema(12),
-                new GitHubReleaseClient(offlineProps, TestHttpClient.shared(), mapper),
-                signedByTestKey(), new FileUpdateQueue(offlineProps), fixed, build(offlineProps), _ -> spawned.incrementAndGet());
+        UpdateService offline = updates(offlineProps, 12, signedByTestKey(),
+                fixed, _ -> spawned.incrementAndGet());
         UpdateService.ApplyResult offlineRes = offline.startApplyLatest(TestOwners.OWNER);
         assertThat(offlineRes.accepted()).isFalse();
         assertThat(offlineRes.flashKey()).isEqualTo("updates.error.checkFailed");

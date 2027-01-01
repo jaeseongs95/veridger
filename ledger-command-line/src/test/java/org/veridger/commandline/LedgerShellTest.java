@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.commandline;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.springframework.shell.core.command.CommandContext;
+import org.springframework.shell.core.command.DefaultCommandParser;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.commandline.testing.Calls;
+import org.veridger.domain.rule.Deprecations;
+import org.veridger.testing.Logs;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+
+/** A command line that Spring Shell parses and runs: what reaches the command, what comes back and what is logged. */
+@VeridgerKind("UNIT")
+@Isolated("raises the levels of the loggers of the JVM")
+class LedgerShellTest {
+
+    private enum Name implements CommandName {
+        KEEP;
+
+        @Override
+        public String cliName() {
+            return "keep";
+        }
+
+        @Override
+        public String usageKey() {
+            return "keep";
+        }
+    }
+
+    private static final class Keeping implements LedgerCommand {
+
+        private final List<String> operands = new ArrayList<>();
+        private final List<String> notes = new ArrayList<>();
+        private RuntimeException refusal;
+
+        @Override
+        public CommandName name() {
+            return Name.KEEP;
+        }
+
+        @Override
+        public Set<String> options() {
+            return Set.of("note");
+        }
+
+        @Override
+        public void run(CommandContext context, CommandCall call) {
+            if (refusal != null) {
+                throw refusal;
+            }
+            operands.addAll(CliOptions.operands(context));
+            notes.addAll(CliOptions.values(context, "note"));
+        }
+    }
+
+    /** What a shell that joins or splits a line, or unquotes a value, would change. */
+    private static final List<String> HARD_WORDS = List.of("two  blanks", " around ", "C:\\new folder\\", "\\\\host\\share",
+            "\"quoted\"", "'quoted'", "\\\"", "it's", "say \"hi\"", "a=b=--c", "", "-h", "-x", "@file", "line\nbreak\ttab", "\0");
+
+    private static void run(Keeping command, String... words) {
+        new CliRunner(List.of(command), Deprecations.PRODUCT).run(words, Calls.silent());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8810")
+    @Test
+    @DisplayName("an operand and an option value reach the command exactly as the program got them")
+    void everyWordReachesTheCommandAsItWasGiven() {
+        for (String word : HARD_WORDS) {
+            Keeping command = new Keeping();
+
+            run(command, "keep", word, "--note=" + word);
+
+            assertThat(command.operands).containsExactly(word);
+            assertThat(command.notes).containsExactly(word);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8813")
+    @Test
+    @DisplayName("a word with a null character, which a caller of the resident program can send, reaches the command as it was given")
+    void aWordWithANullCharacterStaysOne() {
+        Keeping command = new Keeping();
+        String word = "before\0--note=after";
+
+        run(command, "keep", word, "--note=" + word);
+
+        assertThat(command.operands).containsExactly(word);
+        assertThat(command.notes).containsExactly(word);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8811")
+    @Test
+    @DisplayName("what a command throws comes back as it was thrown, so that it keeps its exit code")
+    void theFailureOfACommandIsNotWrapped() {
+        Keeping command = new Keeping();
+        command.refusal = new IllegalStateException("the command fails");
+
+        assertThatThrownBy(() -> run(command, "keep")).isSameAs(command.refusal);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8812")
+    @Test
+    @DisplayName("no logger writes a value of the command line, also when the user turns every logger up by its name")
+    void noLoggerWritesAValueOfTheLine() {
+        Logger root = Logs.logger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        List<Logger> raised = List.of(root, Logs.logger(DefaultCommandParser.class));
+        List<Level> before = raised.stream().map(Logger::getLevel).toList();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        root.addAppender(log);
+        try {
+            raised.forEach(logger -> logger.setLevel(Level.TRACE));
+
+            run(new Keeping(), "keep", "operand-only-here", "--note=value-only-here");
+
+            assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .noneMatch(message -> message.contains("only-here"));
+        } finally {
+            root.detachAppender(log);
+            for (int index = 0; index < raised.size(); index++) {
+                raised.get(index).setLevel(before.get(index));
+            }
+        }
+    }
+}

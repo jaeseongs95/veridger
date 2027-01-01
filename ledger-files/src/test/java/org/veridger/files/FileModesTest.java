@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
@@ -169,6 +170,32 @@ class FileModesTest {
             }
             assertThat(linkNode.permissionChanges + otherNode.permissionChanges).isZero();
             assertThat(junctionNode.readOnly).isFalse();
+        }
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8888")
+    @DisplayName("a folder that was held while it was open gets its private mode again when it lets nobody in, and a link and a "
+            + "file are not held")
+    void aClosedFolderIsReopened(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.resolve("closed"));
+        boolean modes = FilesFixtures.hostKind() == FileKind.POSIX;
+
+        try (HeldFolder held = HeldFolder.open(folder)) {
+            if (modes) {
+                Files.setPosixFilePermissions(folder, Set.of());
+            }
+            held.makePrivate();
+        }
+
+        if (modes) {
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder))).isEqualTo(FileModes.PRIVATE_DIRECTORY);
+        }
+        Path file = Files.createFile(temp.resolve("file"));
+        Path link = temp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, folder);
+        for (Path refused : new Path[] {file, link}) {
+            assertThatThrownBy(() -> HeldFolder.open(refused).close()).isInstanceOf(FileSystemException.class);
         }
     }
 

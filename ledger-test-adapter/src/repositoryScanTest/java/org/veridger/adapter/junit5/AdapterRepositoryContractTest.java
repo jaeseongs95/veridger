@@ -33,6 +33,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 import org.w3c.dom.Document;
 
 /**
@@ -57,6 +58,7 @@ class AdapterRepositoryContractTest {
                     + "|\\bOperatingSystem\\.current\\b|\\bOs\\.isFamily\\b"
                     // the shells
                     + "|\\buname\\b|\\$\\{?OSTYPE\\b|\\$Is(?:Windows|Linux|MacOS)\\b|\\$env:OS\\b|\\bOSVersion\\b|\\bIsOSPlatform\\b");
+    private static final Pattern RUN_SERVICE = Pattern.compile("(?ms)^abstract class VeridgerRun\\b.*?^}$");
     private static final Pattern ROOT_BUILD_VERSION = Pattern.compile(
             "(?m)^version=([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
@@ -93,6 +95,23 @@ class AdapterRepositoryContractTest {
                 "org.veridger.admin..",
                 "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..")
                 .check(adapterClasses);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8868")
+    @Test
+    @DisplayName("Both Gradle scripts hold and empty the parts folders with the same code")
+    void theGradleScriptsHoldThePartsAlike() throws IOException {
+        Path scripts = repoRoot().resolve("adapters/gradle");
+
+        assertThat(runServiceOf(scripts.resolve("veridger-init.gradle")))
+                .isEqualTo(runServiceOf(scripts.resolve("veridger-tests.gradle")));
+    }
+
+    /** The class of the build service in a script, which a user copies alone and so cannot be shared. */
+    private static String runServiceOf(Path script) throws IOException {
+        Matcher found = RUN_SERVICE.matcher(Files.readString(script, StandardCharsets.UTF_8).replace("\r\n", "\n"));
+        assertThat(found.find()).as("the class VeridgerRun in %s", script).isTrue();
+        return found.group();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6783")
@@ -344,7 +363,7 @@ class AdapterRepositoryContractTest {
                 .isPresent();
         Path manifest = ledgerFile("js-manifest.ndjson");
         Path results = ledgerFile("js-results.ndjson");
-        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test",
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test", "--test-randomize",
                 "--test-reporter=spec", "--test-reporter-destination=stdout",
                 "--test-reporter=./adapters/js/veridger-node-reporter.js", "--test-reporter-destination=stdout",
                 "adapters/js/test_adapters.js")
@@ -485,10 +504,12 @@ class AdapterRepositoryContractTest {
 
     /** Runs the suite to its end: how long it takes is a matter of the machine and says nothing about the adapters. */
     private static ProcessResult runToEnd(ProcessBuilder pb) throws IOException, InterruptedException {
-        Process proc = pb.start();
-        proc.getOutputStream().close();
-        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new ProcessResult(proc.waitFor(), output);
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process proc = children.start(pb);
+            proc.getOutputStream().close();
+            String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new ProcessResult(proc.waitFor(), output);
+        }
     }
 
     private static boolean isOutsideSkippedDirs(Path base, Path file) {

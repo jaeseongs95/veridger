@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.reauth.ReauthService.PasskeyAssertionBody;
 import org.veridger.admin.reauth.ReauthService.PasskeyOptionsBody;
+import org.veridger.domain.value.HeaderAddress;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -34,7 +35,7 @@ public class ReauthController {
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         String target = reauth.verifyToken(token, returnTo, actor, request);
         flash.addFlashAttribute("flashKey", "flash.reauthVerified");
-        return "redirect:" + target;
+        return "redirect:" + HeaderAddress.ascii(target);
     }
 
     @PostMapping(path = "/reauth/passkey/options", produces = MediaType.APPLICATION_JSON_VALUE)

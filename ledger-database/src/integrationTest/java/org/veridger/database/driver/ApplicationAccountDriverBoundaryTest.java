@@ -35,12 +35,14 @@ import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.fake.BaseFakeDriver;
 import org.veridger.database.fake.NoDefaultConstructorDriver;
 import org.veridger.database.schema.ApplicationAccountAccess;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -70,7 +72,8 @@ class ApplicationAccountDriverBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
-    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on failure")
+    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on "
+            + "failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
         Driver driver = mock(Driver.class);
         Connection lowerConn = mock(Connection.class);
@@ -115,6 +118,22 @@ class ApplicationAccountDriverBoundaryTest {
                 .hasSuppressedException(closeFailed);
     }
 
+    /** The check as the container assembles it from the product's configuration, for these settings. */
+    private static ApplicationAccountAccess accountAccess(RegisteredDriver driver, ApplicationAccountSettings account,
+            PathMatchingResourcePatternResolver resolver, SchemaProperties schema) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            // handed over as it is: the try-with-resources of the test closes it
+            context.getBeanFactory().registerSingleton("registeredDriver", driver);
+            context.registerBean(ApplicationAccountSettings.class, () -> account);
+            context.registerBean(PathMatchingResourcePatternResolver.class, () -> resolver);
+            context.registerBean(SchemaProperties.class, () -> schema);
+            context.registerBean(GrantTemplate.class, GrantTemplate::packaged);
+            context.register(ApplicationAccountConfiguration.class);
+            context.refresh();
+            return context.getBean(ApplicationAccountAccess.class);
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0125")
     @Test
     @DisplayName("application account configuration builds unconfigured and configured access beans")
@@ -124,21 +143,20 @@ class ApplicationAccountDriverBoundaryTest {
         when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5432/ledger"), any(Properties.class)))
                 .thenThrow(new SQLException("connection refused"));
 
-        ApplicationAccountConfiguration configuration = new ApplicationAccountConfiguration();
         PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
         SchemaProperties schema = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, "ledger_app_schema");
 
         try (RegisteredDriver registered = new RegisteredDriver(driver, new URLClassLoader(new URL[0]),
                 dir.resolve("unused-copy.jar"))) {
-            ApplicationAccountAccess unconfigured = configuration.applicationAccountAccess(registered,
-                    ApplicationAccountSettings.NOT_CONFIGURED, resolver, schema);
+            ApplicationAccountAccess unconfigured = accountAccess(registered, ApplicationAccountSettings.NOT_CONFIGURED,
+                    resolver, schema);
             assertThat(unconfigured.account()).isEqualTo("(not configured)");
             assertThat(unconfigured.canUseSchema()).isFalse();
 
             LedgerJdbcProperties appProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5432/ledger",
                     "ledger_app", "pw", 2, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
-            ApplicationAccountAccess configured = configuration.applicationAccountAccess(registered,
-                    new ApplicationAccountSettings(appProps), resolver, schema);
+            ApplicationAccountAccess configured = accountAccess(registered, new ApplicationAccountSettings(appProps),
+                    resolver, schema);
             assertThat(configured.account()).isEqualTo("ledger_app");
             assertThat(configured.canUseSchema()).isFalse();
         }

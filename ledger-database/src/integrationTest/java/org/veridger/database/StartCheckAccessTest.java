@@ -7,9 +7,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.BeanCreationException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.GrantTemplate;
@@ -51,9 +53,16 @@ class StartCheckAccessTest {
         return (InfrastructureException) thrown;
     }
 
-    private static SchemaGuard guard(DataSource app, String schema) {
-        return new SchemaGuard(TestSchemaServices.verifier(app, properties(schema)),
-                TestSchemaServices.utcCheck(app, Clock.systemUTC()), properties(schema));
+    /** The start check over the connections of the application account, which runs when the container makes the guard. */
+    private static void startCheck(DataSource app, String schema) {
+        TestSchemaServices.startCheck(app, properties(schema), Clock.systemUTC());
+    }
+
+    /** What stops the start of the container that makes the guard. */
+    private static InfrastructureException refusedStart(DataSource app, String schema) {
+        Throwable stopped = catchThrowable(() -> startCheck(app, schema));
+        assertThat(stopped).isInstanceOf(BeanCreationException.class).cause().isInstanceOf(InfrastructureException.class);
+        return (InfrastructureException) Objects.requireNonNull(Objects.requireNonNull(stopped).getCause());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0314")
@@ -63,7 +72,7 @@ class StartCheckAccessTest {
         try (SchemaCopy schema = migratedAndGranted()) {
             schema.allowUsage(ACCOUNT);
             RecordingDataSource app = new RecordingDataSource(schema.app());
-            guard(app, schema.name()).afterPropertiesSet();
+            startCheck(app, schema.name());
 
             List<String> tables = GrantTemplate.packaged().tables();
             assertThat(tables).allSatisfy(table -> assertThat(app.statements())
@@ -72,14 +81,14 @@ class StartCheckAccessTest {
             for (String table : List.of("schema_history", "project")) {
                 schema.revokeSelect(ACCOUNT, table);
                 try {
-                    InfrastructureException refused = refusal(guard(app, schema.name())::afterPropertiesSet);
+                    InfrastructureException refused = refusedStart(app, schema.name());
                     assertThat(refused.code()).as(table).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
                     assertThat(refused.args()).as(table).containsExactly(table);
                 } finally {
                     schema.grantSelect(ACCOUNT, table);
                 }
             }
-            guard(app, schema.name()).afterPropertiesSet();
+            startCheck(app, schema.name());
         }
     }
 
@@ -91,7 +100,7 @@ class StartCheckAccessTest {
             schema.revokeUsage(ACCOUNT);
             DataSource app = schema.app();
 
-            InfrastructureException guarded = refusal(guard(app, schema.name())::afterPropertiesSet);
+            InfrastructureException guarded = refusedStart(app, schema.name());
             assertThat(guarded.code()).isEqualTo(InfrastructureCode.SCHEMA_NOT_USABLE);
             assertThat(guarded.args()).containsExactly(ACCOUNT, schema.name());
             InfrastructureException verified = refusal(
@@ -100,7 +109,7 @@ class StartCheckAccessTest {
             assertThat(verified.args()).containsExactly(ACCOUNT, schema.name());
 
             schema.allowUsage(ACCOUNT);
-            guard(app, schema.name()).afterPropertiesSet();
+            startCheck(app, schema.name());
             TestSchemaServices.verifier(app, properties(schema.name())).verify();
         }
     }

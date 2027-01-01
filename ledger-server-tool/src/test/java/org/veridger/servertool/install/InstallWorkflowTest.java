@@ -34,10 +34,12 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.RecordingOutput;
-import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.GrantTemplate;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AotStart;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 
 @VeridgerKind("UNIT")
@@ -76,7 +78,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events);
         RecordingSteps steps = new RecordingSteps(events);
-        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         workflow.execute(plan);
 
@@ -84,6 +86,7 @@ class InstallWorkflowTest {
                 "verifyToolsAvailable",
                 "renderDeployCheck",
                 "queryRunningServices",
+                "holdServices",
                 "stopServices",
                 "requireFreePorts",
                 "ensureServiceUser",
@@ -99,7 +102,10 @@ class InstallWorkflowTest {
                 "writeUpdaterMetadata:17.0.2",
                 "writeSchemaUpdatesMarker",
                 "registerAndStartServices",
-                "verifyHealth");
+                "verifyHealth",
+                "endHold",
+                "buildAotCaches",
+                "removeUnusedAotCaches");
         assertThat(output.info()).contains("ADMIN-TOKEN-ONCE")
                 .contains("MCP-TOKEN-ONCE")
                 .contains("install: done.");
@@ -124,7 +130,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of(), events);
         RecordingSteps steps = new RecordingSteps(events);
-        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        InstallWorkflow workflow = new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         workflow.execute(plan);
 
@@ -132,6 +138,7 @@ class InstallWorkflowTest {
                 "verifyToolsAvailable",
                 "renderDeployCheck",
                 "queryRunningServices",
+                "holdServices",
                 "stopServices",
                 "requireFreePorts",
                 "ensureServiceUser",
@@ -144,7 +151,31 @@ class InstallWorkflowTest {
                 "installUpdater",
                 "writeUpdaterMetadata:17.0.2",
                 "registerAndStartServices",
-                "verifyHealth");
+                "verifyHealth",
+                "endHold",
+                "buildAotCaches",
+                "removeUnusedAotCaches");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8785")
+    @Test
+    @DisplayName("what prepare-host warns about is told by the installation")
+    void theWarningsOfPrepareHostAreTold() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                new RecordingSteps(events) {
+                    @Override
+                    public String prepareHost(InstallPlan p) throws IOException {
+                        super.prepareHost(p);
+                        return "a folder was left as it was\n";
+                    }
+                });
+
+        workflow.execute(plan);
+
+        assertThat(output.warnings()).contains("a folder was left as it was");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7518")
@@ -198,14 +229,14 @@ class InstallWorkflowTest {
 
     /** The workflow under test, for release JARs of 17.0.2. */
     private InstallWorkflow workflow(InstallPlatform platform, InstallStepRunner steps) {
-        return new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2");
+        return new InstallWorkflow(platform, steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
     }
 
     /** Steps that replace files of the installation and then fail in the setup of the schema. */
     private static RecordingSteps stepsWhoseSetupFails(List<String> events) {
         return new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan p) throws IOException {
+            public String prepareHost(InstallPlan p) throws IOException {
                 events.add("prepareHost");
                 InstallFiles.writeAtomic(p.installedCliJar(), "new-cli".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.etc().resolve("application.yaml"),
@@ -214,6 +245,7 @@ class InstallWorkflowTest {
                         "17.0.2\n".getBytes(StandardCharsets.UTF_8));
                 InstallFiles.writeAtomic(p.etc().resolve("mcp.yaml"),
                         "new-mcp-yaml".getBytes(StandardCharsets.UTF_8));
+                return "";
             }
 
             @Override
@@ -361,6 +393,54 @@ class InstallWorkflowTest {
                 .contains("install again with the same options").contains("restore the backup");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8804")
+    @Test
+    @DisplayName("the services are kept from starting before each stop, also the one that takes new services back, and get their "
+            + "start type again after the previous ones are restored")
+    void theServicesAreHeldWhileTheFilesChange() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt("start", events), stepsFailingAt("start", events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(events.stream().filter(event -> event.endsWith("Services") || event.startsWith("restoreServices")))
+                .containsExactly("queryRunningServices", "holdServices", "stopServices", "registerAndStartServices",
+                        "holdServices", "stopServices", "restoreServices:[veridger]", "releaseServices");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8805")
+    @Test
+    @DisplayName("a run that is interrupted gives the services their start type again, and a start type that cannot be put back "
+            + "is told")
+    void theStartTypesArePutBackAfterAnInterruptAndAFailureIsTold() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        List<String> events = new ArrayList<>();
+        List<Boolean> interruptedAtRelease = new ArrayList<>();
+        RecordingPlatform platform = new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events) {
+            @Override
+            public void stopServices(InstallPlan p) throws InterruptedException {
+                throw new InterruptedException("stopped by the operator");
+            }
+
+            @Override
+            public void releaseServices(InstallPlan p) throws IOException {
+                interruptedAtRelease.add(Thread.currentThread().isInterrupted());
+                throw new IOException("sc.exe config veridger start= auto failed");
+            }
+        };
+        InstallWorkflow workflow = workflow(platform, new RecordingSteps(events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(Thread.interrupted()).as("the interrupt is kept").isTrue();
+        assertThat(interruptedAtRelease).containsExactly(false);
+        assertThat(output.warnings()).singleElement().asString().contains("may be left disabled")
+                .contains("start= auto failed");
+    }
+
     private static RecordingPlatform platformFailingAt(String stage, List<String> events) {
         return new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events) {
             @Override
@@ -376,12 +456,13 @@ class InstallWorkflowTest {
     private static RecordingSteps stepsFailingAt(String stage, List<String> events) {
         return new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan p) throws IOException {
+            public String prepareHost(InstallPlan p) throws IOException {
                 events.add("prepareHost");
                 InstallFiles.writeAtomic(p.installedCliJar(), "updated-cli".getBytes(StandardCharsets.UTF_8));
                 if ("prepareHost".equals(stage)) {
                     throw new IOException("prepareHost boom");
                 }
+                return "";
             }
 
             @Override
@@ -402,6 +483,86 @@ class InstallWorkflowTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8731")
+    @ParameterizedTest
+    @ValueSource(strings = {"prepareHost", "setup", "start", "health"})
+    @DisplayName("a failure at any step after the accounts were prepared puts the accounts back, then restores the services")
+    void aFailurePutsTheAccountsBackBeforeTheServices(String stage) throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt(stage, events), stepsFailingAt(stage, events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class);
+
+        assertThat(events).containsSubsequence("ensureServiceUser", "restoreAccounts", "restoreServices:[veridger]");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8803")
+    @Test
+    @DisplayName("an installation whose services do not become healthy fails with where their logs are")
+    void anUnhealthyInstallationNamesTheLogs() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(platformFailingAt("health", events), stepsFailingAt("health", events));
+
+        assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(ServerErrorCode.INSTALL_SERVICES_UNHEALTHY);
+            assertThat(failure.arguments()).containsExactly("health boom",
+                    "journalctl -u " + plan.mcpServiceName() + " -u " + plan.adminServiceName());
+        });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8755")
+    @Test
+    @DisplayName("the caches are made after the services run and are healthy, and one that cannot be made is warned of in one line")
+    void aFailedCacheDoesNotFailTheInstallation() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                new RecordingSteps(events) {
+                    @Override
+                    public List<AotStart.Uncached> buildAotCaches(InstallPlan ignored) {
+                        return List.of(new AotStart.Uncached("mcp", null), new AotStart.Uncached("admin", null));
+                    }
+                });
+
+        workflow.execute(plan);
+
+        assertThat(output.warnings()).filteredOn(line -> line.contains("AOT")).singleElement().asString().contains("mcp, admin");
+        assertThat(events).containsSubsequence("registerAndStartServices", "verifyHealth", "removeUnusedAotCaches");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8761")
+    @Test
+    @DisplayName("an interruption while the caches are made leaves the installation done, the services running and the "
+            + "interrupt flag set")
+    void nothingOfTheCachesTakesTheInstallationBack() throws IOException {
+        InstallPlan plan = linuxPlan(null);
+        releaseCli(plan.stagedCliJar(), "new", 1);
+        releaseCli(plan.installedCliJar(), "old", 1);
+        List<String> events = new ArrayList<>();
+        InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
+                new RecordingSteps(events) {
+                    @Override
+                    public List<AotStart.Uncached> buildAotCaches(InstallPlan ignored) throws InterruptedException {
+                        events.add("buildAotCaches");
+                        throw new InterruptedException();
+                    }
+                });
+
+        workflow.execute(plan);
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(events).endsWith("verifyHealth", "endHold", "buildAotCaches");
+        assertThat(output.info()).contains("install: done.");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7521")
     @Test
     @DisplayName("a failure of the stop replaces no file, restores the services that ran, and keeps the failure when the restore fails too")
@@ -419,7 +580,7 @@ class InstallWorkflowTest {
 
         assertThat(stopFailure.getSuppressed()).containsExactly(restoreFailure);
         assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
-                "restoreServices:[veridger]");
+                "holdServices", "restoreServices:[veridger]", "releaseServices");
         assertThat(Files.readString(plan.installedCliJar())).isEqualTo("previous-cli");
     }
 
@@ -447,7 +608,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), new RecordingSteps(events),
-                output, InstallBackup::capture, _ -> "17.0.2");
+                output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, refused ->
                 assertThat(refused.arguments()).containsExactly(
@@ -470,12 +631,13 @@ class InstallWorkflowTest {
         };
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events), steps,
-                output, InstallBackup::capture, _ -> "17.0.2");
+                output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(held);
 
-        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices", "stopServices",
-                "restoreServices:[veridger]");
+        assertThat(events).containsExactly("verifyToolsAvailable", "renderDeployCheck", "queryRunningServices",
+                "holdServices", "stopServices",
+                "restoreServices:[veridger]", "releaseServices");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7524")
@@ -500,7 +662,7 @@ class InstallWorkflowTest {
                 new RecordingPlatform(InstallPlatform.Kind.WINDOWS, Set.of("veridger"), events), new RecordingSteps(events),
                 output, InstallBackup::capture, _ -> {
                     throw unreadable;
-                });
+                }, new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOf(FailureException.class).hasCause(unreadable);
         assertThat(events).contains("restoreServices:[veridger]").doesNotContain("registerAndStartServices")
@@ -567,7 +729,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
-                new RecordingSteps(events), output, InstallBackup::capture, _ -> "17.0.2");
+                new RecordingSteps(events), output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan)
                 .isInstanceOf(FailureException.class)
@@ -601,11 +763,12 @@ class InstallWorkflowTest {
     private static RecordingSteps replacingJars(List<String> events, InstallBackup.Copier copier) {
         return new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan p) throws IOException {
+            public String prepareHost(InstallPlan p) throws IOException {
                 super.prepareHost(p);
                 for (String jar : INSTALLED_JARS) {
                     copier.copy(p.jars().resolve(jar), p.lib().resolve(jar), NewFile.of(NewFileMode.WORLD_READABLE));
                 }
+                return "";
             }
         };
     }
@@ -633,7 +796,7 @@ class InstallWorkflowTest {
             List<String> events = new ArrayList<>();
             InstallWorkflow workflow = new InstallWorkflow(
                     new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
-                    replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
+                    replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2", new AttachmentKeyRelocation());
 
             assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
                 assertThat(failure.code()).isEqualTo(ServerErrorCode.HOST_UPDATE_FAILED);
@@ -644,7 +807,7 @@ class InstallWorkflowTest {
             for (String jar : INSTALLED_JARS) {
                 assertThat(plan.lib().resolve(jar)).hasContent("previous " + jar);
             }
-            assertThat(events).contains("prepareHost").endsWith("restoreServices:[veridger]");
+            assertThat(events).contains("prepareHost").endsWith("restoreServices:[veridger]", "releaseServices");
             assertThat(leftBehind(root)).isEmpty();
         }
     }
@@ -662,7 +825,7 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = new InstallWorkflow(
                 new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
-                replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2");
+                replacingJars(events, copier), output, p -> InstallBackup.capture(p, copier), _ -> "17.0.2", new AttachmentKeyRelocation());
 
         assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, failure -> {
             assertThat(failure.getCause()).hasMessage("simulated full disk");
@@ -672,7 +835,7 @@ class InstallWorkflowTest {
 
         assertThat(plan.installedCliJar()).as("replaced before the disk was full, and not restorable").hasContent("cli");
         assertThat(plan.lib().resolve(DeployLayout.MCP_JAR)).hasContent("previous " + DeployLayout.MCP_JAR);
-        assertThat(events).endsWith("restoreServices:[veridger]");
+        assertThat(events).endsWith("restoreServices:[veridger]", "releaseServices");
         assertThat(leftBehind(root)).isEmpty();
     }
 
@@ -708,7 +871,7 @@ class InstallWorkflowTest {
             for (int version = 1; version <= schemaVersion; version++) {
                 entry(zip, "db/V" + version + "__file.sql", ("SELECT " + version + ";").getBytes(StandardCharsets.UTF_8));
             }
-            entry(zip, GrantApplier.TEMPLATE, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
+            entry(zip, GrantTemplate.LOCATION, "GRANT SELECT;".getBytes(StandardCharsets.UTF_8));
         }
         ByteArrayOutputStream jar = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(jar)) {
@@ -755,14 +918,14 @@ class InstallWorkflowTest {
         List<String> events = new ArrayList<>();
         RecordingSteps steps = new RecordingSteps(events) {
             @Override
-            public void prepareHost(InstallPlan ignored) throws IOException {
+            public String prepareHost(InstallPlan ignored) throws IOException {
                 assertThat(moved).hasContent("key-bytes");
-                super.prepareHost(ignored);
+                return super.prepareHost(ignored);
             }
         };
 
         new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), steps, output,
-                InstallBackup::capture, _ -> "17.0.2").execute(plan);
+                InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation()).execute(plan);
 
         assertThat(events).containsSubsequence("stopServices", "prepareHost");
         assertThat(moved).hasContent("key-bytes");
@@ -774,6 +937,14 @@ class InstallWorkflowTest {
     @DisplayName("an upgrade that fails after the move puts the attachment keys back into the settings folder")
     void aFailedUpgradeMovesTheAttachmentKeysBack() throws IOException {
         InstallPlan plan = planOverFormerKeys();
+
+        assertThatInstallFails(workflowWhoseDriverIsRefused(), plan).hasRootCauseMessage("driver refused");
+
+        assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
+        assertThat(Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys")).doesNotExist();
+    }
+
+    private InstallWorkflow workflowWhoseDriverIsRefused() {
         List<String> events = new ArrayList<>();
         RecordingSteps steps = new RecordingSteps(events) {
             @Override
@@ -781,13 +952,8 @@ class InstallWorkflowTest {
                 throw new IOException("driver refused");
             }
         };
-        InstallWorkflow workflow = new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
-                steps, output, InstallBackup::capture, _ -> "17.0.2");
-
-        assertThatInstallFails(workflow, plan).hasRootCauseMessage("driver refused");
-
-        assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
-        assertThat(Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys")).doesNotExist();
+        return new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                steps, output, InstallBackup::capture, _ -> "17.0.2", new AttachmentKeyRelocation());
     }
 
     @RequiredArgsConstructor
@@ -809,13 +975,29 @@ class InstallWorkflowTest {
         }
 
         @Override
-        public void stopServices(InstallPlan plan) throws IOException {
+        public void holdServices(InstallPlan plan) {
+            events.add("holdServices");
+        }
+
+        @Override
+        public void releaseServices(InstallPlan plan) throws IOException {
+            events.add("releaseServices");
+        }
+
+        @Override
+        public void endHold(InstallPlan plan) {
+            events.add("endHold");
+        }
+
+        @Override
+        public void stopServices(InstallPlan plan) throws IOException, InterruptedException {
             events.add("stopServices");
         }
 
         @Override
-        public void ensureServiceUser(InstallPlan plan) {
+        public AttachmentKeyRelocation.Reversal ensureServiceUser(InstallPlan plan) {
             events.add("ensureServiceUser");
+            return () -> events.add("restoreAccounts");
         }
 
         @Override
@@ -865,13 +1047,25 @@ class InstallWorkflowTest {
         private final List<String> events;
 
         @Override
+        public List<AotStart.Uncached> buildAotCaches(InstallPlan plan) throws InterruptedException {
+            events.add("buildAotCaches");
+            return List.of();
+        }
+
+        @Override
+        public void removeUnusedAotCaches(InstallPlan plan) {
+            events.add("removeUnusedAotCaches");
+        }
+
+        @Override
         public void renderDeployCheck(InstallPlan plan) {
             events.add("renderDeployCheck");
         }
 
         @Override
-        public void prepareHost(InstallPlan plan) throws IOException {
+        public String prepareHost(InstallPlan plan) throws IOException {
             events.add("prepareHost");
+            return "";
         }
 
         @Override

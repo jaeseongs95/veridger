@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.attachment;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -27,7 +28,7 @@ public class ArtifactFinishTool implements ToolAdapter {
     @McpTool(name = "artifact_finish", description = "tool.artifact_finish", generateOutputSchema = true)
     public AttachmentOutputs.Finished finish(
             @McpToolParam(description = "param.artifact_attachment_id") String attachmentId,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return AttachmentOutputs.of(flow.finish(_hostAttestation, attachmentId));
     }
 }

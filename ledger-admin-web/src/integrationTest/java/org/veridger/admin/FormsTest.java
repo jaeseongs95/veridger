@@ -95,14 +95,17 @@ class FormsTest {
     @DisplayName("ADM-019/043: a valid project is created (redirect) and stamped user:owner; a duplicate is 409 DUPLICATE_KEY")
     void adm019_validAndDuplicateProject() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        MultiValueMap<String, String> fields = Form.of("id", "formsp1", "code", "FORMSP1", "title", "A project");
+        // a project of its own beside the one of the seeds, which makes the name unique
+        Seeded seed = seeds.project();
+        String id = seed.project() + "-form";
+        String code = seed.code() + "_FORM";
+        MultiValueMap<String, String> fields = Form.of("id", id, "code", code, "title", "A project");
 
         browser.perform(browser.form("/projects", fields, browser.csrfOf("/projects"))).andExpect(status().is3xxRedirection());
 
-        assertThat(Objects.requireNonNull(projects.findById(ProjectId.of("formsp1")).orElseThrow().createdBy(),
+        assertThat(Objects.requireNonNull(projects.findById(ProjectId.of(id)).orElseThrow().createdBy(),
                 "createdBy").value()).isEqualTo("user:owner");
-        assertThat(browser.page("/projects").entry("/projects", "/id", "formsp1").path("code").asString())
-                .isEqualTo("FORMSP1");
+        assertThat(browser.page("/projects").entry("/projects", "/id", id).path("code").asString()).isEqualTo(code);
         post(browser, "/projects", "/projects", fields).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_KEY"));
     }
@@ -112,7 +115,7 @@ class FormsTest {
     @DisplayName("ADM-020/021/043: grants are issued per scope, listed, revoked by scope and then completely")
     void adm020_adm021_grantsLifecycle() throws Exception {
         Seeded project = seeds.project();
-        String author = "gemini:admin-ui-test";
+        String author = "gemini:admin-ui-test-" + project.project();
         Browser browser = Browser.signedIn(mvc);
 
         browser.perform(browser.form("/grants/author", Form.of("alias", "Test session", "shownAlias", Form.UNNAMED, "author", author, "project", project.project(), "scopes", "issue_create",
@@ -251,18 +254,21 @@ class FormsTest {
     @DisplayName("ADM-024: a code is created, then set INACTIVE; the row stays listed as inactive; the revision moves")
     void adm024_createAndRetireCode() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        long before = codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
+        String unique = seeds.project().code();
+        String other = "TMPCAT_" + unique;
+        String name = "UI_UX_" + unique;
+        long before = codes.set(CommonCodeService.CodeCommand.of("ISSUE_CATEGORY", other, "임시", "Temp", null, null,
                 null, "ACTIVE"), TestOwners.OWNER).revision();
 
-        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "UI_UX", "nameKo", "화면",
+        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "화면",
                 "nameEn", "UI", "state", "ACTIVE"), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
-        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "UI_UX", "nameKo", "화면",
-                "nameEn", "UI", "state", "INACTIVE", "version", version(CodeGroup.ISSUE_CATEGORY, "UI_UX")), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
+        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "화면",
+                "nameEn", "UI", "state", "INACTIVE", "version", version(CodeGroup.ISSUE_CATEGORY, name)), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
 
         List<CommonCode> listed = codes.list(CodeGroup.ISSUE_CATEGORY);
-        assertThat(listed).anyMatch(code -> "UI_UX".equals(code.code().value()) && code.state() == CodeState.INACTIVE);
-        assertThat(browser.page("/codes").entry("/codes", "/code", "UI_UX").path("state").asString()).isEqualTo("INACTIVE");
-        assertThat(codes.set(new CommonCodeService.CodeCommand("ISSUE_CATEGORY", "TMPCAT", "임시", "Temp", null, null,
+        assertThat(listed).anyMatch(code -> name.equals(code.code().value()) && code.state() == CodeState.INACTIVE);
+        assertThat(browser.page("/codes").entry("/codes", "/code", name).path("state").asString()).isEqualTo("INACTIVE");
+        assertThat(codes.set(CommonCodeService.CodeCommand.of("ISSUE_CATEGORY", other, "임시", "Temp", null, null,
                 null, "ACTIVE"), TestOwners.OWNER).revision()).as("the revision is bumped by the two changes").isGreaterThan(before);
     }
 
@@ -271,23 +277,24 @@ class FormsTest {
     @DisplayName("ADM-DIR-01: the direction of a relation kind is set in the code form and shown in the list; empty keeps it; a value that is no direction, or a direction on another group, is 400 VALIDATION_FAILED")
     void admDir01_theDirectionOfARelationKind() throws Exception {
         Browser browser = Browser.signedIn(mvc);
+        String name = "dir_form_" + seeds.project().project();
 
-        browser.perform(browser.form("/codes", Form.of("group", "RELATION_KIND", "code", "dir_form", "nameKo", "방향",
+        browser.perform(browser.form("/codes", Form.of("group", "RELATION_KIND", "code", name, "nameKo", "방향",
                 "nameEn", "Directed", "direction", "GIVEN"), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> "dir_form".equals(code.code().value())
+        assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> name.equals(code.code().value())
                 && code.direction() == CodeDirection.GIVEN);
-        browser.perform(browser.form("/codes", Form.of("group", "RELATION_KIND", "code", "dir_form", "nameKo", "방향 2",
-                "nameEn", "Directed", "direction", "", "version", version(CodeGroup.RELATION_KIND, "dir_form")), browser.csrfOf("/codes")))
+        browser.perform(browser.form("/codes", Form.of("group", "RELATION_KIND", "code", name, "nameKo", "방향 2",
+                "nameEn", "Directed", "direction", "", "version", version(CodeGroup.RELATION_KIND, name)), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
-        assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> "dir_form".equals(code.code().value())
+        assertThat(codes.list(CodeGroup.RELATION_KIND)).anyMatch(code -> name.equals(code.code().value())
                 && code.direction() == CodeDirection.GIVEN && "방향 2".equals(code.nameKo()));
         Page listed = browser.page("/codes");
         assertThat(listed.texts("/codes", "/code")).contains("caused_by");
-        assertThat(listed.entry("/codes", "/code", "dir_form").path("direction").asString()).isEqualTo("GIVEN");
+        assertThat(listed.entry("/codes", "/code", name).path("direction").asString()).isEqualTo("GIVEN");
         assertThat(listed.texts("/codes", "/direction")).contains("CANONICAL");
 
-        post(browser, "/codes", "/codes", Form.of("group", "RELATION_KIND", "code", "dir_form", "nameKo", "방향",
+        post(browser, "/codes", "/codes", Form.of("group", "RELATION_KIND", "code", name, "nameKo", "방향",
                 "direction", "SIDEWAYS")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].path").value("direction"))
@@ -302,19 +309,20 @@ class FormsTest {
     @DisplayName("ADM-005: a retired code becomes active again only with the explicit confirmation")
     void adm005_reactivationNeedsConfirmation() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        MultiValueMap<String, String> retire = Form.of("group", "ISSUE_CATEGORY", "code", "REACT", "nameKo", "r", "state",
+        String name = "REACT_" + seeds.project().code();
+        MultiValueMap<String, String> retire = Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "r", "state",
                 "INACTIVE");
         browser.perform(browser.form("/codes", retire, browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
 
-        post(browser, "/codes", "/codes", Form.of("group", "ISSUE_CATEGORY", "code", "REACT", "nameKo", "r", "state",
-                "ACTIVE", "version", version(CodeGroup.ISSUE_CATEGORY, "REACT"))).andExpect(status().isBadRequest())
+        post(browser, "/codes", "/codes", Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "r", "state",
+                "ACTIVE", "version", version(CodeGroup.ISSUE_CATEGORY, name))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].path").value("confirm_reactivation"));
-        assertThat(codes.list(CodeGroup.ISSUE_CATEGORY)).anyMatch(code -> "REACT".equals(code.code().value())
+        assertThat(codes.list(CodeGroup.ISSUE_CATEGORY)).anyMatch(code -> name.equals(code.code().value())
                 && code.state() == CodeState.INACTIVE);
 
-        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "REACT", "nameKo", "r", "state",
-                "ACTIVE", "confirmReactivation", "yes", "version", version(CodeGroup.ISSUE_CATEGORY, "REACT")), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
-        assertThat(codes.list(CodeGroup.ISSUE_CATEGORY)).anyMatch(code -> "REACT".equals(code.code().value())
+        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", name, "nameKo", "r", "state",
+                "ACTIVE", "confirmReactivation", "yes", "version", version(CodeGroup.ISSUE_CATEGORY, name)), browser.csrfOf("/codes"))).andExpect(status().is3xxRedirection());
+        assertThat(codes.list(CodeGroup.ISSUE_CATEGORY)).anyMatch(code -> name.equals(code.code().value())
                 && code.state() == CodeState.ACTIVE);
     }
 

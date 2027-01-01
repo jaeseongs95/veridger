@@ -18,13 +18,11 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -35,6 +33,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -55,19 +54,21 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.mcp.catalog.WorkRuleMcpFeatures;
 import org.veridger.mcp.error.ApiResult;
-import org.veridger.mcp.oauth.OAuthDiscoveryController.AuthorizationServerMetadata;
-import org.veridger.mcp.oauth.OAuthDiscoveryController.JwksDocument;
-import org.veridger.mcp.oauth.OAuthDiscoveryController.ProtectedResourceMetadata;
 import org.veridger.mcp.oauth.OAuthErrorBody;
-import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
-import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
+import org.veridger.mcp.oauth.RegistrationResponseBody;
+import org.veridger.mcp.oauth.TokenResponseBody;
 import org.veridger.mcp.support.Args;
+import org.veridger.mcp.support.AuthorizationServerMetadata;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.HttpAnswer;
+import org.veridger.mcp.support.JwksDocument;
 import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.OAuthRows;
+import org.veridger.mcp.support.ProtectedResourceMetadata;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
@@ -77,6 +78,8 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.upload.TransferHeaders;
+import org.veridger.testing.TestHttp;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -94,26 +97,31 @@ class OAuthServerFlowTest {
     private final JsonMapper json;
     private final OAuthConsentService consent;
     private final KeyRing keys;
+    private final TestSql jdbc;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
+    private final List<String> registeredClients = new ArrayList<>();
 
-    private HttpResponse<String> postForm(String path, Map<String, String> form, @Nullable String authHeader)
+    @AfterEach
+    void forgetTheClients() {
+        registeredClients.forEach(clientId -> OAuthRows.forget(jdbc, clientId));
+    }
+
+    private final TestHttp httpClient = new TestHttp(Duration.ofSeconds(30));
+
+    private HttpAnswer<String> postForm(String path, Map<String, String> form, @Nullable String authHeader)
             throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
                         + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
                 .collect(Collectors.joining("&"));
-        HttpRequest.Builder req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+        TestHttp.Request req = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
+                .body(body);
         if (authHeader != null) {
-            req.header("Authorization", authHeader);
+            req = req.header("Authorization", authHeader);
         }
-        return httpClient.send(req.build(), HttpResponse.BodyHandlers.ofString());
+        return HttpAnswer.text(httpClient.send(req));
     }
 
     private static String pkceChallenge(String verifier) throws Exception {
@@ -127,15 +135,16 @@ class OAuthServerFlowTest {
 
     /** Registers a public client with the redirect URI and returns its id. */
     private String registerClient(String name, String redirectUri) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/register"))
+        TestHttp.Request request = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + "/oauth/register"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"client_name\":\"" + name + "\","
+                .body("{\"client_name\":\"" + name + "\","
                         + "\"redirect_uris\":[\"" + redirectUri + "\"],"
-                        + "\"token_endpoint_auth_method\":\"none\"}"))
-                .build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                        + "\"token_endpoint_auth_method\":\"none\"}");
+        HttpAnswer<String> response = HttpAnswer.text(httpClient.send(request));
         assertThat(response.statusCode()).isEqualTo(201);
-        return json.readValue(response.body(), RegistrationResponseBody.class).clientId();
+        String clientId = json.readValue(response.body(), RegistrationResponseBody.class).clientId();
+        registeredClients.add(clientId);
+        return clientId;
     }
 
     /** The code that the client gets once the owner approved its request for the author with the grants. */
@@ -152,7 +161,7 @@ class OAuthServerFlowTest {
     private TokenResponseBody authorize(String clientId, String redirectUri, String scope, String author,
             List<ProjectGrantSelection> grants) throws Exception {
         String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-" + UUID.randomUUID();
-        HttpResponse<String> response = postForm("/oauth/token", Map.of(
+        HttpAnswer<String> response = postForm("/oauth/token", Map.of(
                 "grant_type", "authorization_code",
                 "client_id", clientId,
                 "code", approvedCode(clientId, redirectUri, verifier, scope, author, grants),
@@ -234,6 +243,7 @@ class OAuthServerFlowTest {
         assertThat(dcrReply.status()).isEqualTo(201);
         RegistrationResponseBody registered = json.readValue(dcrReply.body(), RegistrationResponseBody.class);
         String clientId = registered.clientId();
+        registeredClients.add(clientId);
         assertThat(clientId).startsWith("oc_");
 
         // 5. Consent + handoff + token exchange for OAuth author 1 & OAuth author 2
@@ -252,141 +262,148 @@ class OAuthServerFlowTest {
 
         String oauthSession1 = rawHttp.openSession(bearer1);
         String oauthSession2 = rawHttp.openSession(bearer2);
+        try {
+            // Cross-session access from OAuth 2 or static agent token to oauthSession1 is immediately rejected 404!
+            assertThat(rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), bearer2).status()).isEqualTo(404);
+            assertThat(rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), staticBearer).status()).isEqualTo(404);
+            assertThat(rawHttp.delete("/mcp", bearer2, Header.session(oauthSession1)).status()).isEqualTo(404);
 
-        // Cross-session access from OAuth 2 or static agent token to oauthSession1 is immediately rejected 404!
-        assertThat(rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), bearer2).status()).isEqualTo(404);
-        assertThat(rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), staticBearer).status()).isEqualTo(404);
-        assertThat(rawHttp.delete("/mcp", bearer2, Header.session(oauthSession1)).status()).isEqualTo(404);
+            // 7. OAuth author 1 executes ledger_whoami, ledger_issue_save, and chunked attachment upload
+            // WITHOUT _hostAttestation!
+            Reply whoReply = rawHttp.callTool(oauthSession1, "ledger_whoami", Map.of(), bearer1);
+            assertThat(whoReply.status()).isEqualTo(200);
+            ApiResult<WriteOutputs.Whoami> whoResult = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(whoReply).structuredContent()),
+                    new TypeReference<>() {
+                    });
+            assertThat(whoResult.ok()).isTrue();
+            assertThat(Objects.requireNonNull(whoResult.data()).author()).isEqualTo(oauthAuthor1);
 
-        // 7. OAuth author 1 executes ledger_whoami, ledger_issue_save, and chunked attachment upload WITHOUT _hostAttestation!
-        Reply whoReply = rawHttp.callTool(oauthSession1, "ledger_whoami", Map.of(), bearer1);
-        assertThat(whoReply.status()).isEqualTo(200);
-        ApiResult<WriteOutputs.Whoami> whoResult = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(whoReply).structuredContent()),
-                new TypeReference<>() {
-                });
-        assertThat(whoResult.ok()).isTrue();
-        assertThat(Objects.requireNonNull(whoResult.data()).author()).isEqualTo(oauthAuthor1);
+            byte[] attachmentBytes = "remote-oauth-evidence-payload".getBytes(StandardCharsets.UTF_8);
+            String attachmentSha = sha256Hex(attachmentBytes);
+            Reply beginReply = rawHttp.callTool(oauthSession1, "artifact_begin", Map.of(
+                    "operationKey", Calls.freshKey(),
+                    "files", List.of(Map.of(
+                            "fileName", "evidence.txt",
+                            "mediaType", "text/plain",
+                            "size", attachmentBytes.length,
+                            "sha256", attachmentSha))), bearer1);
+            ApiResult<AttachmentOutputs.Begun> begun = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(beginReply).structuredContent()),
+                    new TypeReference<>() {
+                    });
+            assertThat(begun.ok()).isTrue();
+            AttachmentOutputs.Begun begunData = Objects.requireNonNull(begun.data());
+            String uploadId = begunData.files().getFirst().uploadId();
 
-        byte[] attachmentBytes = "remote-oauth-evidence-payload".getBytes(StandardCharsets.UTF_8);
-        String attachmentSha = sha256Hex(attachmentBytes);
-        Reply beginReply = rawHttp.callTool(oauthSession1, "artifact_begin", Map.of(
-                "operationKey", Calls.freshKey(),
-                "files", List.of(Map.of(
-                        "fileName", "evidence.txt",
-                        "mediaType", "text/plain",
-                        "size", attachmentBytes.length,
-                        "sha256", attachmentSha))), bearer1);
-        ApiResult<AttachmentOutputs.Begun> begun = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(beginReply).structuredContent()),
-                new TypeReference<>() {
-                });
-        assertThat(begun.ok()).isTrue();
-        AttachmentOutputs.Begun begunData = Objects.requireNonNull(begun.data());
-        String uploadId = begunData.files().getFirst().uploadId();
+            Reply chunkReply = rawHttp.callTool(oauthSession1, "artifact_chunk", Map.of(
+                    "uploadId", uploadId,
+                    "sequence", 0,
+                    "data", Base64.getEncoder().encodeToString(attachmentBytes),
+                    "chunkSha256", attachmentSha), bearer1);
+            assertThat(rawHttp.toolResult(chunkReply).isError()).isNotEqualTo(Boolean.TRUE);
 
-        Reply chunkReply = rawHttp.callTool(oauthSession1, "artifact_chunk", Map.of(
-                "uploadId", uploadId,
-                "sequence", 0,
-                "data", Base64.getEncoder().encodeToString(attachmentBytes),
-                "chunkSha256", attachmentSha), bearer1);
-        assertThat(rawHttp.toolResult(chunkReply).isError()).isNotEqualTo(Boolean.TRUE);
+            Reply finishReply = rawHttp.callTool(oauthSession1, "artifact_finish",
+                    Map.of("attachmentId", begunData.attachmentId()), bearer1);
+            assertThat(rawHttp.toolResult(finishReply).isError()).isNotEqualTo(Boolean.TRUE);
 
-        Reply finishReply = rawHttp.callTool(oauthSession1, "artifact_finish",
-                Map.of("attachmentId", begunData.attachmentId()), bearer1);
-        assertThat(rawHttp.toolResult(finishReply).isError()).isNotEqualTo(Boolean.TRUE);
+            Reply saveReply = rawHttp.callTool(oauthSession1, "ledger_issue_save", Map.of(
+                    "operationKey", Calls.freshKey(),
+                    "project_id", scenario.projectId(),
+                    "title", "OAuth remote issue",
+                    "category", "ARC",
+                    "severity", "P2",
+                    "symptom", "Symptom recorded over OAuth 2.1",
+                    "root_cause", "Cause recorded over OAuth 2.1",
+                    "reason", "Created via OAuth 2.1 without _hostAttestation"), bearer1);
+            ApiResult<WriteOutputs.Saved> saved = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(saveReply).structuredContent()),
+                    new TypeReference<>() {
+                    });
+            assertThat(saved.ok()).as(() -> String.valueOf(saved.error())).isTrue();
+            WriteOutputs.Saved savedData = Objects.requireNonNull(saved.data());
+            assertThat(savedData.author()).isEqualTo(oauthAuthor1);
 
-        Reply saveReply = rawHttp.callTool(oauthSession1, "ledger_issue_save", Map.of(
-                "operationKey", Calls.freshKey(),
-                "project_id", scenario.projectId(),
-                "title", "OAuth remote issue",
-                "category", "ARC",
-                "severity", "P2",
-                "symptom", "Symptom recorded over OAuth 2.1",
-                "root_cause", "Cause recorded over OAuth 2.1",
-                "reason", "Created via OAuth 2.1 without _hostAttestation"), bearer1);
-        ApiResult<WriteOutputs.Saved> saved = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(saveReply).structuredContent()),
-                new TypeReference<>() {
-                });
-        assertThat(saved.ok()).as(() -> String.valueOf(saved.error())).isTrue();
-        WriteOutputs.Saved savedData = Objects.requireNonNull(saved.data());
-        assertThat(savedData.author()).isEqualTo(oauthAuthor1);
+            Reply delivReply = rawHttp.callTool(oauthSession1, "ledger_record_deliverable", Map.of(
+                    "operationKey", Calls.freshKey(),
+                    "target_entity", "issue",
+                    "target_id", savedData.id(),
+                    "kind", "document",
+                    "deliverable_ref", "commit-oauth-1",
+                    "summary", "Fixed via OAuth session",
+                    "attachment_id", begunData.attachmentId(),
+                    "mark_done", true,
+                    "expected_version", 1,
+                    "reason", "Deliverable with chunk-uploaded evidence"), bearer1);
+            assertThat(rawHttp.toolResult(delivReply).isError()).isNotEqualTo(Boolean.TRUE);
 
-        Reply delivReply = rawHttp.callTool(oauthSession1, "ledger_record_deliverable", Map.of(
-                "operationKey", Calls.freshKey(),
-                "target_entity", "issue",
-                "target_id", savedData.id(),
-                "kind", "document",
-                "deliverable_ref", "commit-oauth-1",
-                "summary", "Fixed via OAuth session",
-                "attachment_id", begunData.attachmentId(),
-                "mark_done", true,
-                "expected_version", 1,
-                "reason", "Deliverable with chunk-uploaded evidence"), bearer1);
-        assertThat(rawHttp.toolResult(delivReply).isError()).isNotEqualTo(Boolean.TRUE);
+            // OAuth reviewer 2 independently verifies the issue (and static hookSession continues working side-by-side!)
+            byte[] revBytes = "reviewer-evidence".getBytes(StandardCharsets.UTF_8);
+            String revSha = sha256Hex(revBytes);
+            ApiResult<AttachmentOutputs.Begun> revBegun = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(rawHttp.callTool(oauthSession2, "artifact_begin", Map.of(
+                            "operationKey", Calls.freshKey(),
+                            "files", List.of(Map.of("fileName", "rev.txt", "mediaType", "text/plain",
+                                    "size", revBytes.length, "sha256", revSha))), bearer2)).structuredContent()),
+                    new TypeReference<>() {
+                    });
+            AttachmentOutputs.Begun revBegunData = Objects.requireNonNull(revBegun.data());
+            // a web agent without ledger-cli sends the file with one plain request and the ticket of artifact_begin,
+            // which seals it
+            HttpAnswer<String> put = HttpAnswer.text(httpClient.send(TestHttp.Request
+                    .of("PUT", URI.create("http://127.0.0.1:" + port + "/attachments/upload-chunk"))
+                    .header(TransferHeaders.UPLOAD, revBegunData.files().getFirst().uploadTicket())
+                    .body(revBytes)));
+            assertThat(put.statusCode()).isEqualTo(200);
+            assertThat(put.body()).contains("\"sealed\":true", revBegunData.attachmentId());
 
-        // OAuth reviewer 2 independently verifies the issue (and static hookSession continues working side-by-side!)
-        byte[] revBytes = "reviewer-evidence".getBytes(StandardCharsets.UTF_8);
-        String revSha = sha256Hex(revBytes);
-        ApiResult<AttachmentOutputs.Begun> revBegun = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(rawHttp.callTool(oauthSession2, "artifact_begin", Map.of(
-                        "operationKey", Calls.freshKey(),
-                        "files", List.of(Map.of("fileName", "rev.txt", "mediaType", "text/plain",
-                                "size", revBytes.length, "sha256", revSha))), bearer2)).structuredContent()),
-                new TypeReference<>() {
-                });
-        AttachmentOutputs.Begun revBegunData = Objects.requireNonNull(revBegun.data());
-        // a web agent without ledger-cli sends the file with one plain request and the ticket of artifact_begin, which seals it
-        HttpResponse<String> put = httpClient.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
-                        + "/attachments/upload-chunk")).header(TransferHeaders.UPLOAD, revBegunData.files().getFirst().uploadTicket())
-                .PUT(HttpRequest.BodyPublishers.ofByteArray(revBytes)).build(), HttpResponse.BodyHandlers.ofString());
-        assertThat(put.statusCode()).isEqualTo(200);
-        assertThat(put.body()).contains("\"sealed\":true", revBegunData.attachmentId());
+            Reply reviewReply = rawHttp.callTool(oauthSession2, "ledger_review", Map.of(
+                    "operationKey", Calls.freshKey(),
+                    "entity", "issue",
+                    "id", savedData.id(),
+                    "expected_version", 2,
+                    "to", "VERIFIED",
+                    "evidence_uri", "https://ci.example.test/1",
+                    "attachment_id", revBegunData.attachmentId(),
+                    "reason", "Independently verified by second OAuth session"), bearer2);
+            ApiResult<WriteOutputs.Transitioned> verified = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(reviewReply).structuredContent()),
+                    new TypeReference<>() {
+                    });
+            assertThat(verified.ok()).as(() -> String.valueOf(verified.error())).isTrue();
+            assertThat(Objects.requireNonNull(verified.data()).to()).isEqualTo("VERIFIED");
 
-        Reply reviewReply = rawHttp.callTool(oauthSession2, "ledger_review", Map.of(
-                "operationKey", Calls.freshKey(),
-                "entity", "issue",
-                "id", savedData.id(),
-                "expected_version", 2,
-                "to", "VERIFIED",
-                "evidence_uri", "https://ci.example.test/1",
-                "attachment_id", revBegunData.attachmentId(),
-                "reason", "Independently verified by second OAuth session"), bearer2);
-        ApiResult<WriteOutputs.Transitioned> verified = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(reviewReply).structuredContent()),
-                new TypeReference<>() {
-                });
-        assertThat(verified.ok()).as(() -> String.valueOf(verified.error())).isTrue();
-        assertThat(Objects.requireNonNull(verified.data()).to()).isEqualTo("VERIFIED");
+            // Coexistence check: existing local hookSession works simultaneously!
+            assertThat(hookSession.ok("ledger_projects", new Calls.Nothing(), Object.class)).isNotNull();
 
-        // Coexistence check: existing local hookSession works simultaneously!
-        assertThat(hookSession.ok("ledger_projects", new Calls.Nothing(), Object.class)).isNotNull();
+            // 8. Protocol error mapping (duplicate parameter -> 400 invalid_request; invalid Basic ->
+            // 401 + WWW-Authenticate Basic)
+            TestHttp.Request dupFormReq = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + "/oauth/token"))
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .body("grant_type=refresh_token&grant_type=authorization_code");
+            HttpAnswer<String> dupFormResp = HttpAnswer.text(httpClient.send(dupFormReq));
+            assertThat(dupFormResp.statusCode()).isEqualTo(400);
+            assertThat(json.readValue(dupFormResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 
-        // 8. Protocol error mapping (duplicate parameter -> 400 invalid_request; invalid Basic -> 401 + WWW-Authenticate Basic)
-        HttpRequest dupFormReq = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/oauth/token"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&grant_type=authorization_code"))
-                .build();
-        HttpResponse<String> dupFormResp = httpClient.send(dupFormReq, HttpResponse.BodyHandlers.ofString());
-        assertThat(dupFormResp.statusCode()).isEqualTo(400);
-        assertThat(json.readValue(dupFormResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
+            HttpAnswer<String> badBasic = postForm("/oauth/token", Map.of("grant_type", "refresh_token",
+                    "refresh_token", Objects.requireNonNull(tokens1.refreshToken())), "Basic dW5rbm93bjpzZWNyZXQ=");
+            assertThat(badBasic.statusCode()).isEqualTo(401);
+            assertThat(badBasic.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(
+                    v -> assertThat(v).contains("Basic"));
 
-        HttpResponse<String> badBasic = postForm("/oauth/token", Map.of("grant_type", "refresh_token",
-                "refresh_token", Objects.requireNonNull(tokens1.refreshToken())), "Basic dW5rbm93bjpzZWNyZXQ=");
-        assertThat(badBasic.statusCode()).isEqualTo(401);
-        assertThat(badBasic.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(
-                v -> assertThat(v).contains("Basic"));
+            // 9. RFC 7009 revocation immediately cuts off even read tools (401 on ledger_projects)!
+            HttpAnswer<String> revokeResp = postForm("/oauth/revoke", Map.of(
+                    "client_id", clientId,
+                    "token", Objects.requireNonNull(tokens1.refreshToken()),
+                    "token_type_hint", "refresh_token"), null);
+            assertThat(revokeResp.statusCode()).isEqualTo(200);
 
-        // 9. RFC 7009 revocation immediately cuts off even read tools (401 on ledger_projects)!
-        HttpResponse<String> revokeResp = postForm("/oauth/revoke", Map.of(
-                "client_id", clientId,
-                "token", Objects.requireNonNull(tokens1.refreshToken()),
-                "token_type_hint", "refresh_token"), null);
-        assertThat(revokeResp.statusCode()).isEqualTo(200);
-
-        Reply readAfterRevoke = rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), bearer1);
-        assertThat(readAfterRevoke.status()).isEqualTo(401);
+            Reply readAfterRevoke = rawHttp.callTool(oauthSession1, "ledger_projects", Map.of(), bearer1);
+            assertThat(readAfterRevoke.status()).isEqualTo(401);
+        } finally {
+            rawHttp.delete("/mcp", bearer1, Header.session(oauthSession1));
+            rawHttp.delete("/mcp", bearer2, Header.session(oauthSession2));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0660")
@@ -404,12 +421,10 @@ class OAuthServerFlowTest {
         String tokenQuery = "grant_type=authorization_code&client_id=" + clientId + "&code=" + code
                 + "&redirect_uri=" + URLEncoder.encode(redirectUri, StandardCharsets.UTF_8)
                 + "&code_verifier=" + verifier + "&resource=" + URLEncoder.encode(EXPECTED_RESOURCE, StandardCharsets.UTF_8);
-        HttpRequest queryTokenReq = HttpRequest.newBuilder(
+        TestHttp.Request queryTokenReq = TestHttp.Request.of("POST",
                 URI.create("http://127.0.0.1:" + port + "/oauth/token?" + tokenQuery))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .build();
-        HttpResponse<String> queryTokenResp = httpClient.send(queryTokenReq, HttpResponse.BodyHandlers.ofString());
+                .header("Content-Type", "application/x-www-form-urlencoded");
+        HttpAnswer<String> queryTokenResp = HttpAnswer.text(httpClient.send(queryTokenReq));
         assertThat(queryTokenResp.statusCode()).isEqualTo(400);
         assertThat(json.readValue(queryTokenResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 
@@ -424,12 +439,10 @@ class OAuthServerFlowTest {
         // 3. URL query string on POST /oauth/revoke is refused with 400 invalid_request
         String revokeQuery = "client_id=" + clientId + "&token=" + issued.refreshToken()
                 + "&token_type_hint=refresh_token";
-        HttpRequest queryRevokeReq = HttpRequest.newBuilder(
+        TestHttp.Request queryRevokeReq = TestHttp.Request.of("POST",
                 URI.create("http://127.0.0.1:" + port + "/oauth/revoke?" + revokeQuery))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .build();
-        HttpResponse<String> queryRevokeResp = httpClient.send(queryRevokeReq, HttpResponse.BodyHandlers.ofString());
+                .header("Content-Type", "application/x-www-form-urlencoded");
+        HttpAnswer<String> queryRevokeResp = HttpAnswer.text(httpClient.send(queryRevokeReq));
         assertThat(queryRevokeResp.statusCode()).isEqualTo(400);
         assertThat(json.readValue(queryRevokeResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 
@@ -456,46 +469,49 @@ class OAuthServerFlowTest {
                 "oauth:readonly-" + UUID.randomUUID().toString().substring(0, 8), List.of());
         Header bearer = Header.bearer(tokens.accessToken());
         String oauthSession = rawHttp.openSession(bearer);
+        try {
+            // Forge a call carrying a genuinely valid host-signed _hostAttestation for Scenario.AUTHOR (who HAS full grants)
+            String opKey = Calls.freshKey();
+            Map<String, Object> writeArgs = new LinkedHashMap<>();
+            writeArgs.put("project_id", scenario.projectId());
+            writeArgs.put("title", "must not be written as victim author");
+            writeArgs.put("category", "bug");
+            writeArgs.put("severity", "P2");
+            writeArgs.put("symptom", "none");
+            writeArgs.put("root_cause", "none");
+            writeArgs.put("reason", Scenario.REASON);
+            writeArgs.put("operationKey", opKey);
+            String validWriteToken = keys.token(Scenario.AUTHOR, "ledger_issue_save", opKey, ArgumentsDigest.of(writeArgs));
+            writeArgs.put("_hostAttestation", validWriteToken);
 
-        // Forge a call carrying a genuinely valid host-signed _hostAttestation for Scenario.AUTHOR (who HAS full grants)
-        String opKey = Calls.freshKey();
-        Map<String, Object> writeArgs = new LinkedHashMap<>();
-        writeArgs.put("project_id", scenario.projectId());
-        writeArgs.put("title", "must not be written as victim author");
-        writeArgs.put("category", "bug");
-        writeArgs.put("severity", "P2");
-        writeArgs.put("symptom", "none");
-        writeArgs.put("root_cause", "none");
-        writeArgs.put("reason", Scenario.REASON);
-        writeArgs.put("operationKey", opKey);
-        String validWriteToken = keys.token(Scenario.AUTHOR, "ledger_issue_save", opKey, ArgumentsDigest.of(writeArgs));
-        writeArgs.put("_hostAttestation", validWriteToken);
+            Reply writeReply = rawHttp.callTool(oauthSession, "ledger_issue_save", writeArgs, bearer);
+            ApiResult<?> writeResult = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(writeReply).structuredContent()), ApiResult.class);
+            assertThat(writeResult.ok()).isFalse();
+            assertThat(Objects.requireNonNull(writeResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+            assertThat(Ledger.history(hookSession, scenario.projectId())).isEmpty();
 
-        Reply writeReply = rawHttp.callTool(oauthSession, "ledger_issue_save", writeArgs, bearer);
-        ApiResult<?> writeResult = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(writeReply).structuredContent()), ApiResult.class);
-        assertThat(writeResult.ok()).isFalse();
-        assertThat(Objects.requireNonNull(writeResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
-        assertThat(Ledger.history(hookSession, scenario.projectId())).isEmpty();
+            Map<String, Object> whoamiArgs = new LinkedHashMap<>();
+            String validWhoamiToken = keys.token(Scenario.AUTHOR, "ledger_whoami", "", ArgumentsDigest.of(whoamiArgs));
+            whoamiArgs.put("_hostAttestation", validWhoamiToken);
+            Reply whoamiReply = rawHttp.callTool(oauthSession, "ledger_whoami", whoamiArgs, bearer);
+            ApiResult<?> whoamiResult = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(whoamiReply).structuredContent()), ApiResult.class);
+            assertThat(whoamiResult.ok()).isFalse();
+            assertThat(Objects.requireNonNull(whoamiResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
 
-        Map<String, Object> whoamiArgs = new LinkedHashMap<>();
-        String validWhoamiToken = keys.token(Scenario.AUTHOR, "ledger_whoami", "", ArgumentsDigest.of(whoamiArgs));
-        whoamiArgs.put("_hostAttestation", validWhoamiToken);
-        Reply whoamiReply = rawHttp.callTool(oauthSession, "ledger_whoami", whoamiArgs, bearer);
-        ApiResult<?> whoamiResult = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(whoamiReply).structuredContent()), ApiResult.class);
-        assertThat(whoamiResult.ok()).isFalse();
-        assertThat(Objects.requireNonNull(whoamiResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
-
-        // Also refused on read tools when an OAuth caller attaches _hostAttestation
-        Map<String, Object> readArgs = new LinkedHashMap<>();
-        readArgs.put("project", scenario.projectId());
-        readArgs.put("_hostAttestation", keys.token(Scenario.AUTHOR, "ledger_issues", "", ArgumentsDigest.of(readArgs)));
-        Reply readSpoofReply = rawHttp.callTool(oauthSession, "ledger_issues", readArgs, bearer);
-        ApiResult<?> readSpoofResult = json.readValue(
-                json.writeValueAsString(rawHttp.toolResult(readSpoofReply).structuredContent()), ApiResult.class);
-        assertThat(readSpoofResult.ok()).isFalse();
-        assertThat(Objects.requireNonNull(readSpoofResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+            // Also refused on read tools when an OAuth caller attaches _hostAttestation
+            Map<String, Object> readArgs = new LinkedHashMap<>();
+            readArgs.put("project", scenario.projectId());
+            readArgs.put("_hostAttestation", keys.token(Scenario.AUTHOR, "ledger_issues", "", ArgumentsDigest.of(readArgs)));
+            Reply readSpoofReply = rawHttp.callTool(oauthSession, "ledger_issues", readArgs, bearer);
+            ApiResult<?> readSpoofResult = json.readValue(
+                    json.writeValueAsString(rawHttp.toolResult(readSpoofReply).structuredContent()), ApiResult.class);
+            assertThat(readSpoofResult.ok()).isFalse();
+            assertThat(Objects.requireNonNull(readSpoofResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+        } finally {
+            rawHttp.delete("/mcp", bearer, Header.session(oauthSession));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0663")

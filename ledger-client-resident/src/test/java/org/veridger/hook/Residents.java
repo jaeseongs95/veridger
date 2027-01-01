@@ -99,7 +99,7 @@ final class Residents {
             try {
                 if (!awaitGone(address, ENDS_BY_ITSELF)) {
                     PROCESSES.destroy(address);
-                    awaitGone(address, 5_000);
+                    awaitGone(address, Waits.STUCK.toMillis());
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

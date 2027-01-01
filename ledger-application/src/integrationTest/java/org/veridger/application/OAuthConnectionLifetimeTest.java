@@ -11,6 +11,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -20,6 +22,7 @@ import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * MSC-04: a connection lives only as long as it can still authenticate. Without a refresh token (no
@@ -30,6 +33,7 @@ import org.veridger.database.repository.OAuthTokenRepository;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthConnectionLifetimeTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";

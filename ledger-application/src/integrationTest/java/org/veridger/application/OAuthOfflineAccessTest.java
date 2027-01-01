@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
@@ -15,6 +17,7 @@ import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-04: a refresh token is issued only when the granted scopes hold {@code offline_access}: at the code exchange, and
@@ -23,6 +26,7 @@ import org.veridger.application.support.LedgerServiceTest;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthOfflineAccessTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";

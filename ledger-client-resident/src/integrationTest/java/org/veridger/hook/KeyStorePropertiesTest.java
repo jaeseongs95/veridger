@@ -116,7 +116,7 @@ class KeyStorePropertiesTest {
         runner(Map.of(KeyFolder.ENVIRONMENT_VARIABLE, "keys")).run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(KeyStoreProperties.class).folder()).isInstanceOf(KeyFolder.Rejected.class);
-            HostKeyStore store = new HostKeyStore(context.getBean(KeyStoreProperties.class).folder(), TestStores.USER);
+            HostKeyStore store = TestStores.of(context.getBean(KeyStoreProperties.class).folder(), TestStores.USER);
             assertThatThrownBy(() -> store.load("ledger")).isInstanceOfSatisfying(HostKeyException.class,
                     refusal -> assertThat(refusal.reason()).isEqualTo(HostKeyException.Reason.FOLDER_UNAVAILABLE));
         });

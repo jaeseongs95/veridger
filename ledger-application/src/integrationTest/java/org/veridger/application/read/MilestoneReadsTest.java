@@ -34,6 +34,8 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
+import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -61,11 +63,11 @@ class MilestoneReadsTest {
     /** Each read narrowed to the milestone named by {@code milestoneId} and {@code name}. */
     private static List<Consumer<Scenario>> reads(@Nullable String milestoneId, @Nullable String name) {
         return List.of(
-                s -> s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null,
+                s -> s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null,
                         null, null, null, null, null, null, name, milestoneId)),
-                s -> s.bean(ListService.class).specs(new SpecsQuery(s.projectId(), null, null, null, null, null, null,
+                s -> s.bean(ListService.class).specs(SpecsQuery.of(s.projectId(), null, null, null, null, null, null,
                         null, name, milestoneId)),
-                s -> s.bean(ListService.class).tasks(new TasksQuery(s.projectId(), null, null, null, null, null, name,
+                s -> s.bean(ListService.class).tasks(TasksQuery.of(s.projectId(), null, null, null, null, null, name,
                         milestoneId)),
                 s -> s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, null, null, null, null,
                         null, null, null, name, milestoneId)),
@@ -78,7 +80,9 @@ class MilestoneReadsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8871")
     @Test
-    @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and REQUIRED_WHEN_SET without a project")
+    @DisplayName("MSO-17: each of the eight reads narrowed to a milestone finds it by its id after a rename, is NOT_FOUND for an unknown "
+            + "name and an unknown id, VALIDATION_FAILED (MUST_MATCH, the current name) for an id with another name, and "
+            + "REQUIRED_WHEN_SET without a project")
     void theReadsNarrowedToAMilestoneTakeItsIdAndRefuseAnUnknownOne(Scenario s) {
         s.ensureMilestone("r-1.0");
         String milestoneId = id(s, "r-1.0");
@@ -86,10 +90,10 @@ class MilestoneReadsTest {
         s.ctx().txVoid(() -> s.bean(MilestoneRepository.class).linkItem(s.projectId(), HistoryEntity.ISSUE, issue, milestoneId));
         s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(milestoneId), "r-1.0-renamed", null);
 
-        var byId = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null, null,
+        var byId = s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null, null,
                 null, null, null, null, null, null, milestoneId));
         assertThat(byId.items()).extracting(ListService.IssueItem::id).containsExactly(issue);
-        var both = s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null, null,
+        var both = s.bean(ListService.class).issues(IssuesQuery.of(s.projectId(), null, null, null, null, null, null,
                 null, null, null, null, null, "r-1.0-renamed", milestoneId));
         assertThat(both.items()).extracting(ListService.IssueItem::id).containsExactly(issue);
         for (Consumer<Scenario> read : reads(milestoneId, null)) {
@@ -131,7 +135,7 @@ class MilestoneReadsTest {
         assertThat(statsNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(statsNoProject.reasonArgs()).containsExactly("milestone_id");
         ValidationIssue attentionNoProject = Expect.firstIssue(Expect.failure(() -> s.bean(AttentionService.class)
-                .attention(new AttentionQuery(null, null, "r-1.0", null, null)), ValidationCode.VALIDATION_FAILED));
+                .attention(AttentionQuery.of(null, null, "r-1.0", null, null)), ValidationCode.VALIDATION_FAILED));
         assertThat(attentionNoProject.path()).isEqualTo("project");
         assertThat(attentionNoProject.reason()).isEqualTo(ValidationReason.REQUIRED_WHEN_SET);
         assertThat(attentionNoProject.reasonArgs()).containsExactly("milestone");
@@ -139,7 +143,9 @@ class MilestoneReadsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8872")
     @Test
-    @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the project does not have is an empty page, not an error")
+    @DisplayName("MSO-18: a project listing gives the milestones in their order with their ids; an issue detail gives its milestones as "
+            + "id and name; the console list shows the newest first and its selectors by name; a console list narrowed to a milestone the "
+            + "project does not have is an empty page, not an error")
     void theListingsGiveTheOrderAndTheIds(Scenario s) {
         s.ensureMilestone("b-first");
         s.ensureMilestone("a-second");
@@ -219,15 +225,41 @@ class MilestoneReadsTest {
             return items;
         }).when(releasing).openEarlierItems(anyString(), anyLong());
         // made here, so each of its statements reads what is committed at that moment
-        StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
-                releasing, s.bean(ProjectAttrRepository.class));
+        StatsService stats = TestBeans.assemble(StatsService.class, List.of(s.bean(StatsQueryRepository.class),
+                s.bean(CommonCodeRepository.class), releasing, s.bean(ProjectAttrRepository.class),
+                s.bean(MilestoneVerdicts.class)));
 
-        var readiness = stats.stats(new StatsQuery(s.projectId(), null, "r-3")).readiness();
+        var readiness = stats.stats(StatsQuery.of(s.projectId(), null, "r-3")).readiness();
 
         assertThat(Objects.requireNonNull(readiness).openEarlierItems()).singleElement().satisfies(item -> {
             assertThat(item.id()).isEqualTo(issue);
             assertThat(item.milestones()).containsExactly("r-1", "r-2");
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10681")
+    @Test
+    @DisplayName("the number of items left behind is the number of those listed, also when one is released between the two reads")
+    void theCountOfItemsLeftBehindIsThatOfTheList(Scenario s) {
+        s.ensureMilestone("r-1");
+        s.ensureMilestone("r-2");
+        String issue = s.newIssue("left behind").id();
+        MilestoneRepository real = s.bean(MilestoneRepository.class);
+        String holder = id(s, "r-1");
+        s.ctx().txVoid(() -> real.linkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
+        MilestoneRepository releasing = mock(MilestoneRepository.class, delegatesTo(real));
+        doAnswer(call -> {
+            s.ctx().txVoid(() -> real.unlinkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
+            return real.openEarlierItems(call.getArgument(0), call.<Long>getArgument(1));
+        }).when(releasing).openEarlierItems(anyString(), anyLong());
+        StatsService stats = TestBeans.assemble(StatsService.class, List.of(s.bean(StatsQueryRepository.class),
+                s.bean(CommonCodeRepository.class), releasing, s.bean(ProjectAttrRepository.class),
+                s.bean(MilestoneVerdicts.class)));
+
+        var readiness = Objects.requireNonNull(stats.stats(StatsQuery.of(s.projectId(), null, "r-2")).readiness());
+
+        assertThat(readiness.openEarlierItems()).isEmpty();
+        assertThat(readiness.openEarlier()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10651")
@@ -244,11 +276,11 @@ class MilestoneReadsTest {
         Set<ProjectId> others = Set.of(ProjectId.of("another-project"));
 
         for (String name : List.of("r-2", "no-such-milestone")) {
-            var outside = stats.stats(new StatsQuery(s.projectId(), null, name), others);
+            var outside = stats.stats(StatsQuery.of(s.projectId(), null, name), others);
             assertThat(outside.readiness()).as(name).isNull();
             assertThat(outside.issues()).as(name).isZero();
         }
-        var inside = stats.stats(new StatsQuery(s.projectId(), null, "r-2"), Set.of(ProjectId.of(s.projectId())));
+        var inside = stats.stats(StatsQuery.of(s.projectId(), null, "r-2"), Set.of(ProjectId.of(s.projectId())));
         assertThat(Objects.requireNonNull(inside.readiness()).openEarlierItems()).hasSize(1);
     }
 }

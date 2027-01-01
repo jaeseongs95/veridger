@@ -63,6 +63,7 @@ import org.veridger.application.attachment.UploadService.BeginPlan;
 import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.FileView;
 import org.veridger.application.support.ServiceAccounts;
+import org.veridger.application.support.TestBeans;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -93,7 +94,13 @@ class AttachmentSupportBranchTest {
     private static final Instant NOW = Instant.parse("2026-11-05T12:00:00Z");
     private static final AuthorId AUTHOR = AuthorId.of("claude:attach");
     private static final Sha256 HELLO_SHA = Sha256.ofBytes("hello".getBytes(StandardCharsets.UTF_8));
-    private static final StorageKeys STORAGE_KEYS = new StorageKeys(new SecureRandom());
+    private static final StorageKeys STORAGE_KEYS = TestBeans.assemble(StorageKeys.class, List.of(new SecureRandom()));
+
+    /** The keys of these settings and these files, with no upload that would hold one of them. */
+    private static AttachmentKeys keysOf(AttachmentProperties properties, PrivateFiles files) {
+        AttachmentKeys.UploadPlaces noUploads = List::of;
+        return TestBeans.assemble(AttachmentKeys.class, List.of(properties, files, new SecureRandom(), noUploads));
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0511")
     @Test
@@ -331,16 +338,19 @@ class AttachmentSupportBranchTest {
         OwnerIdentity owner = TestOwners.OWNER;
 
         AttachmentProperties noActive = props(temp, null);
-        AttachmentRekey unconfigured = new AttachmentRekey(maintenance, store, STORAGE_KEYS, noActive);
+        AttachmentRekey unconfigured = TestBeans.assemble(AttachmentRekey.class, List.of(maintenance, store, new SecureRandom(),
+                noActive));
         assertThatThrownBy(() -> unconfigured.rekey(owner, "key-old"))
                 .isInstanceOf(IllegalStateException.class).hasMessage("ledger.attachments.active-key-id is not set");
 
         AttachmentProperties blankActive = props(temp, "   ");
-        assertThatThrownBy(() -> new AttachmentRekey(maintenance, store, STORAGE_KEYS, blankActive).rekey(owner, "key-old"))
+        assertThatThrownBy(() -> TestBeans.assemble(AttachmentRekey.class, List.of(maintenance, store, new SecureRandom(),
+                blankActive)).rekey(owner, "key-old"))
                 .isInstanceOf(IllegalStateException.class).hasMessage("ledger.attachments.active-key-id is not set");
 
         AttachmentProperties active = props(temp, "key-new");
-        AttachmentRekey rekey = new AttachmentRekey(maintenance, store, STORAGE_KEYS, active);
+        AttachmentRekey rekey = TestBeans.assemble(AttachmentRekey.class, List.of(maintenance, store, new SecureRandom(), active
+                ));
 
         assertThatThrownBy(() -> rekey.rekey(owner, null))
                 .satisfies(refusal("from", ValidationReason.REQUIRED));
@@ -375,8 +385,8 @@ class AttachmentSupportBranchTest {
         AttachmentProperties missingDirProps = new AttachmentProperties(temp.resolve("att"), keyDir, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
-        PrivateFiles realFiles = new PrivateFiles(ServiceAccounts.DEFAULT);
-        AttachmentKeys keys = new AttachmentKeys(missingDirProps, realFiles, new SecureRandom(), List::of);
+        PrivateFiles realFiles = TestBeans.assemble(PrivateFiles.class, List.of(ServiceAccounts.DEFAULT));
+        AttachmentKeys keys = keysOf(missingDirProps, realFiles);
 
         // requirePresent when key directory does not exist -> ARTIFACT_KEY_MISSING
         assertThatThrownBy(() -> keys.requirePresent(List.of(), List.of()))
@@ -393,7 +403,7 @@ class AttachmentSupportBranchTest {
         AttachmentProperties activeProps = new AttachmentProperties(temp.resolve("att"), keyDir, createdId,
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
-        AttachmentKeys activeKeys = new AttachmentKeys(activeProps, realFiles, new SecureRandom(), List::of);
+        AttachmentKeys activeKeys = keysOf(activeProps, realFiles);
         AttachmentKeys.Key loaded = activeKeys.active();
         assertThat(loaded.id()).isEqualTo(createdId);
         assertThat(loaded.toString()).isEqualTo("Key[" + createdId + ", hidden]");
@@ -407,7 +417,7 @@ class AttachmentSupportBranchTest {
 
         // Premature EOF (-1) and IOException during byId / create via mocked PrivateFiles
         PrivateFiles mockFiles = mock(PrivateFiles.class);
-        AttachmentKeys mockedKeys = new AttachmentKeys(activeProps, mockFiles, new SecureRandom(), List::of);
+        AttachmentKeys mockedKeys = keysOf(activeProps, mockFiles);
         FileChannel eofChannel = mock(FileChannel.class);
         when(eofChannel.size()).thenReturn(32L);
         when(eofChannel.read(any(ByteBuffer.class))).thenReturn(-1);
@@ -440,7 +450,7 @@ class AttachmentSupportBranchTest {
         AttachmentProperties properties = new AttachmentProperties(dir, keysDir, "k1", DataSize.ofMegabytes(1),
                 DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(1), Duration.ofMinutes(1), List.of());
-        AttachmentLocations locations = new AttachmentLocations(properties, repo, uploads, audit);
+        AttachmentLocations locations = TestBeans.assemble(AttachmentLocations.class, List.of(properties, repo, uploads, audit));
 
         // activePath falls back to properties.directory() when active is null, and returns active when set
         when(repo.active()).thenReturn(null);
@@ -461,7 +471,8 @@ class AttachmentSupportBranchTest {
         AttachmentProperties fileProps = new AttachmentProperties(fileAsDir, keysDir, "k1", DataSize.ofMegabytes(1),
                 DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(1), Duration.ofMinutes(1), List.of());
-        AttachmentLocations fileLocations = new AttachmentLocations(fileProps, repo, uploads, audit);
+        AttachmentLocations fileLocations = TestBeans.assemble(AttachmentLocations.class, List.of(fileProps, repo, uploads,
+                audit));
         assertThat(fileLocations.create("valid-name", fileLocations.shown(), TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
     }
 
@@ -506,8 +517,8 @@ class AttachmentSupportBranchTest {
         var ids = mock(org.veridger.database.repository.IdAllocator.class);
         var clock = java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
 
-        AttachmentMaintenanceService maintenance = new AttachmentMaintenanceService(uploads, attachments, files,
-                storages, audit, ids, clock);
+        AttachmentMaintenanceService maintenance = TestBeans.assemble(AttachmentMaintenanceService.class, List.of(uploads,
+                attachments, files, storages, audit, ids, clock));
 
         assertThat(maintenance.keyUses(null)).isEmpty();
         assertThat(maintenance.keyUses(List.of())).isEmpty();
@@ -542,7 +553,8 @@ class AttachmentSupportBranchTest {
         AttachmentStore store = mock(AttachmentStore.class);
         AttachmentLocations locations = mock(AttachmentLocations.class);
         AttachmentProperties props = props(temp, "k1");
-        AttachmentCheck check = new AttachmentCheck(mockMaint, store, props, clock, locations);
+        AttachmentCheck check = TestBeans.assemble(AttachmentCheck.class,
+                List.of(mockMaint, store, props, clock, locations));
 
         StorageKey kQuarRestore = STORAGE_KEYS.next();
         StorageKey kQuarKeep = STORAGE_KEYS.next();

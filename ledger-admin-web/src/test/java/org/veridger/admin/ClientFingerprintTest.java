@@ -11,11 +11,11 @@ import static org.mockito.Mockito.when;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -24,20 +24,22 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.web.DefaultRedirectStrategy;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.console.ApiController;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionContextRepository;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.AdminSessionFilter;
-import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.admin.session.AdminSessionLogoutHandler;
 import org.veridger.admin.session.ClientFingerprint;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
 import org.veridger.admin.session.SessionSignIn;
 import org.veridger.application.admin.AdminSessionService;
+import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -45,6 +47,9 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @VeridgerKind("UNIT")
 class ClientFingerprintTest {
+
+    @AutoClose
+    private final AdminTestBeans beans = new AdminTestBeans();
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0167")
     @Test
@@ -162,10 +167,12 @@ class ClientFingerprintTest {
         AdminSessionService service = mock(AdminSessionService.class);
         IllegalStateException refused = new IllegalStateException("no family");
         when(service.createSession(any(), any(), any(), any())).thenThrow(refused);
-        var provider = new StaticListableBeanFactory(Map.of("sessions", service)).getBeanProvider(AdminSessionService.class);
-        AdminSessionContextRepository repo = new AdminSessionContextRepository(provider, new OwnerActorResolver(),
-                new AdminSessionCookies(new ServerProperties()),
-                new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), provider));
+        AdminSessionContextRepository repo = beans.open(givens -> {
+            givens.registerBean(LedgerAdminProperties.class,
+                    () -> SessionSignInTest.properties(SignInMethod.PASSKEY, null, null));
+            givens.registerBean(ServerProperties.class, ServerProperties::new);
+            givens.registerBean(AdminSessionService.class, () -> service);
+        }, AdminTestBeans.Sessions.class).getBean(AdminSessionContextRepository.class);
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         var signedIn = new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
@@ -181,23 +188,29 @@ class ClientFingerprintTest {
     @Test
     @DisplayName("Filter, logout handler, and context repository enforce setup-mode and context-path isolation cleanly")
     void setupModeAndContextPathBoundariesHold() throws Exception {
-        StaticListableBeanFactory emptyFactory = new StaticListableBeanFactory();
-        var emptyProvider = emptyFactory.getBeanProvider(AdminSessionService.class);
-        AdminSessionCookies cookies = new AdminSessionCookies(new ServerProperties());
+        // a sign-in binding whose session service fails the test when it is asked for the salt
+        AdminSessionService salted = mock(AdminSessionService.class);
+        when(salted.credentialSalt()).thenThrow(new AssertionError("a passkey sign-in asks for no salt"));
+        SessionSignIn signIn = beans.open(givens -> {
+            givens.registerBean(LedgerAdminProperties.class,
+                    () -> SessionSignInTest.properties(SignInMethod.PASSKEY, null, null));
+            givens.registerBean(AdminSessionService.class, () -> salted);
+        }, SessionSignIn.class).getBean(SessionSignIn.class);
+        // setup mode: the session of the console without a session service
+        BeanFactory setup = beans.open(givens -> {
+            givens.registerBean(ServerProperties.class, ServerProperties::new);
+            givens.registerBean(SessionSignIn.class, () -> signIn);
+        }, AdminSessionCookies.class, OwnerActorResolver.class, AdminSessionContextRepository.class,
+                AdminSessionLogoutHandler.class, AdminSessionFilter.class, DefaultRedirectStrategy.class);
 
         // Logout handler with unavailable service still clears auth cookie safely without throwing
-        AdminSessionLogoutHandler logout = new AdminSessionLogoutHandler(emptyProvider, cookies);
+        AdminSessionLogoutHandler logout = setup.getBean(AdminSessionLogoutHandler.class);
         MockHttpServletResponse logoutResp = new MockHttpServletResponse();
         logout.logout(new MockHttpServletRequest(), logoutResp, null);
         assertThat(logoutResp.getHeader(HttpHeaders.SET_COOKIE)).contains("LEDGER_ADMIN_AUTH=").contains("Max-Age=0");
 
         // Context repository with unavailable service saves nothing persistent
-        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null),
-                SessionSignInTest.sessions(() -> {
-                    throw new AssertionError("a passkey sign-in asks for no salt");
-                }));
-        AdminSessionContextRepository repo = new AdminSessionContextRepository(emptyProvider, new OwnerActorResolver(),
-                cookies, signIn);
+        AdminSessionContextRepository repo = setup.getBean(AdminSessionContextRepository.class);
         MockHttpServletRequest req = new MockHttpServletRequest();
         MockHttpServletResponse res = new MockHttpServletResponse();
         repo.saveContext(new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
@@ -206,7 +219,7 @@ class ClientFingerprintTest {
                 .noneMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME));
 
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
-        AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);
+        AdminSessionFilter filter = setup.getBean(AdminSessionFilter.class);
         AtomicInteger chainCalls = new AtomicInteger();
         FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },

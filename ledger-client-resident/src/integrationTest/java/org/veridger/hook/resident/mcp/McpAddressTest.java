@@ -29,11 +29,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.apache.catalina.connector.ClientAbortException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -55,14 +54,12 @@ import tools.jackson.databind.json.JsonMapper;
 /** The MCP address of the agents: what reaches the server, what comes back, and who is let in. */
 @VeridgerKind("INT")
 @ExtendWith(OutputCaptureExtension.class)
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class McpAddressTest {
 
     private static final String TOKEN = "the-token-of-the-server";
     private static final String CALL = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"note\":\"한글\"}";
 
-    @AutoClose
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
     private final RunningProgram program;
@@ -70,16 +67,13 @@ class McpAddressTest {
     private final FakeServer server = new FakeServer();
     private Agent agent;
 
-    McpAddressTest(@TempDir Path home) throws Exception {
-        program = RunningProgram.start(RunningProgram.state(home));
-        agent = program.connect(server.address("/mcp"), TOKEN);
+    @AfterEach
+    void endTheClientOfTheTest() {
+        http.shutdownNow();
     }
 
-    /** One test connects the PC with a server that is not there; the server keeps the calls of the test before. */
-    @BeforeEach
-    void connectWithTheServer() {
-        server.answers((_, _) -> {
-        });
+    McpAddressTest(@TempDir Path home) throws Exception {
+        program = RunningProgram.start(RunningProgram.state(home));
         agent = program.connect(server.address("/mcp"), TOKEN);
     }
 

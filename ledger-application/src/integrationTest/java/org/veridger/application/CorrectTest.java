@@ -48,7 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CorrectTest {
 
     private CorrectResult correct(Scenario s, long historyId) {
-        return s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), historyId,
+        return s.bean(CorrectService.class).correct(Scenario.AUTHOR, CorrectCommand.of(Scenario.uuid(), historyId,
                 Scenario.REASON));
     }
 
@@ -92,7 +92,7 @@ class CorrectTest {
                 new Row(HistoryEntity.DELIVERABLE, s -> s.deliver(Scenario.AUTHOR, s.newIssue("i").id(),
                         Scenario.ref('a')).historyId()),
                 new Row(HistoryEntity.ISSUE_CASE, s -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
-                        new RecordCaseCommand(Scenario.uuid(), s.newIssue("i").id(), "seen", Scenario.REASON, null,
+                        RecordCaseCommand.of(Scenario.uuid(), s.newIssue("i").id(), "seen", Scenario.REASON, null,
                                 null, null)).historyId()),
                 new Row(HistoryEntity.ISSUE_TASK, s -> s.bean(LinkService.class).link(Scenario.AUTHOR,
                         new LinkCommand(Scenario.uuid(), "issue_task", s.newIssue("i").id(), s.newTask("t").id(),
@@ -130,7 +130,7 @@ class CorrectTest {
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
                 .orElseThrow().id());
         Expect.fails(() -> correct(s, verification), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
-        CorrectResult result = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER, new CorrectCommand(
+        CorrectResult result = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER, CorrectCommand.of(
                 Scenario.uuid(), verification, Scenario.REASON));
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
     }
@@ -157,15 +157,15 @@ class CorrectTest {
 
         var i2Fields = s.issueFields("i2");
         i2Fields.put("project_id", p2);
-        SaveResult i2 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        SaveResult i2 = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(i2Fields), Scenario.REASON));
         var sp2Fields = s.specFields("sp2");
         sp2Fields.put("project_id", p2);
-        SaveResult sp2 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", null, 0L,
+        SaveResult sp2 = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "spec", null, 0L,
                 Fields.of(sp2Fields), Scenario.REASON));
         var t2Fields = s.taskFields("t2");
         t2Fields.put("project_id", p2);
-        SaveResult t2 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+        SaveResult t2 = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "task", null, 0L,
                 Fields.of(t2Fields), Scenario.REASON));
 
         long issueTaskRow = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "issue_task",
@@ -179,7 +179,7 @@ class CorrectTest {
         long mergeRow = s.bean(TransitionService.class).transition(both, new TransitionCommand(Scenario.uuid(),
                 "issue", i1.id(), 1L, "MERGED", Scenario.REASON, null, null, i2.id(),
                 null, null, null, null, null, null)).historyId();
-        long mergedCorrectionRow = s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(),
+        long mergedCorrectionRow = s.bean(CorrectService.class).correct(both, CorrectCommand.of(Scenario.uuid(),
                 mergeRow, Scenario.REASON)).historyId();
 
         for (long id : List.of(issueTaskRow, issueSpecRow, specTaskRow, relationRow, mergeRow, mergedCorrectionRow)) {
@@ -208,9 +208,9 @@ class CorrectTest {
     private static void needsAGrantOn(Scenario s, String project, String without, String with, long historyId) {
         CorrectService corrections = s.bean(CorrectService.class);
         LedgerException refusal = Expect.failure(() -> corrections.correct(without,
-                new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+                CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(refusal.details()).containsEntry("project", List.of(project));
-        assertThat(corrections.correct(with, new CorrectCommand(Scenario.uuid(), historyId, Scenario.REASON)).corrects())
+        assertThat(corrections.correct(with, CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON)).corrects())
                 .isEqualTo(historyId);
     }
 
@@ -223,15 +223,15 @@ class CorrectTest {
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
                 .orElseThrow().id());
         long firstCorrection = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
-                new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON)).historyId();
+                CorrectCommand.of(Scenario.uuid(), verification, Scenario.REASON)).historyId();
 
         Expect.fails(() -> correct(s, firstCorrection), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         String reviewerWithoutVerify = s.actorWith("issue");
         Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(reviewerWithoutVerify,
-                new CorrectCommand(Scenario.uuid(), firstCorrection, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
+                CorrectCommand.of(Scenario.uuid(), firstCorrection, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
 
         CorrectResult chained = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
-                new CorrectCommand(Scenario.uuid(), firstCorrection, Scenario.REASON));
+                CorrectCommand.of(Scenario.uuid(), firstCorrection, Scenario.REASON));
         assertThat(chained.corrects()).isEqualTo(firstCorrection);
     }
 
@@ -243,11 +243,11 @@ class CorrectTest {
         String p1Only = readerOf(s, p2, "issue", "spec", "task");
         String both = writerOf(s, p2, "issue", "spec", "task");
 
-        var sp1 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", "SP|1", 0L,
+        var sp1 = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "spec", "SP|1", 0L,
                 Fields.of(s.specFields("sp1")), Scenario.REASON));
         var t2Fields = s.taskFields("t2");
         t2Fields.put("project_id", p2);
-        var t2 = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "task", "T|2", 0L,
+        var t2 = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "task", "T|2", 0L,
                 Fields.of(t2Fields), Scenario.REASON));
 
         long specTaskLinkHistoryId = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "spec_task",
@@ -268,16 +268,16 @@ class CorrectTest {
         String p1Only = readerOf(s, p2, "spec", "task");
         String both = writerOf(s, p2, "spec", "task");
 
-        var freeSpec = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec",
+        var freeSpec = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "spec",
                 "FREE-SPEC-" + Scenario.uuid().substring(0, 8), 0L, Fields.of(s.specFields("free spec")),
                 Scenario.REASON));
-        var freeTask = s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "task",
+        var freeTask = s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "task",
                 "FREE-TASK-" + Scenario.uuid().substring(0, 8), 0L, Fields.of(s.taskFields("free task")),
                 Scenario.REASON));
 
-        s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "spec", freeSpec.id(), 1L,
+        s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "spec", freeSpec.id(), 1L,
                 Fields.of("project_id", p2), Scenario.REASON));
-        s.bean(SaveService.class).save(both, new SaveCommand(Scenario.uuid(), "task", freeTask.id(), 1L,
+        s.bean(SaveService.class).save(both, SaveCommand.of(Scenario.uuid(), "task", freeTask.id(), 1L,
                 Fields.of("project_id", p2), Scenario.REASON));
 
         for (long historyId : List.of(freeSpec.historyId(), freeTask.historyId())) {

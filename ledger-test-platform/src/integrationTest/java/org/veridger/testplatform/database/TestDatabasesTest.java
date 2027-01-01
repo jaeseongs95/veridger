@@ -161,6 +161,8 @@ class TestDatabasesTest {
             assertThat(template).isEqualTo(DATABASES.settings().baseDatabase() + "_tpl_" + TestDatabases.schemaDigest());
             assertThat(onBase().sql("SELECT oid FROM pg_database WHERE datname = ?").param(template).query(Long.class).single())
                     .isEqualTo(oid);
+        } finally {
+            other.shutDown();
         }
     }
 
@@ -172,14 +174,18 @@ class TestDatabasesTest {
         TestDatabases broken = new TestDatabases(new DatabaseSettings(real.url(), real.user(), "ledger_no_such_account",
                 real.ownerPasswordFile(), real.appPasswordFile()));
 
-        assertThatThrownBy(() -> broken.newEmptyDatabase().close()).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ledger_no_such_account").satisfies(failure -> {
-                    assertThat(failure.getSuppressed()).isEmpty();
-                    Matcher name = Pattern.compile(real.baseDatabase() + "_c\\d{14}_[0-9a-f]{8}").matcher(failure.getMessage());
-                    assertThat(name.find()).as("the message names the database").isTrue();
-                    assertThat(exists(name.group())).isFalse();
-                });
-        assertThat(broken.openDatabases()).isEmpty();
+        try {
+            assertThatThrownBy(() -> broken.newEmptyDatabase().close()).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("ledger_no_such_account").satisfies(failure -> {
+                        assertThat(failure.getSuppressed()).isEmpty();
+                        Matcher name = Pattern.compile(real.baseDatabase() + "_c\\d{14}_[0-9a-f]{8}").matcher(failure.getMessage());
+                        assertThat(name.find()).as("the message names the database").isTrue();
+                        assertThat(exists(name.group())).isFalse();
+                    });
+            assertThat(broken.openDatabases()).isEmpty();
+        } finally {
+            broken.shutDown();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7514")
@@ -231,15 +237,17 @@ class TestDatabasesTest {
     @DisplayName("a template of a version is kept by the sweep while its files are those on the class path; one of other files is dropped")
     void theSweepKeepsTheTemplatesOfTheCurrentFiles() {
         int last = TestDatabases.newestVersion() - 1;
-        DATABASES.newDatabaseAt(last).close();
-        String current = DATABASES.settings().baseDatabase() + "_tpv" + last + "_" + TestDatabases.schemaDigest(last);
-        String stale = DATABASES.createStaleVersionTemplate(last);
+        // under a prefix of its own: the sweep of another run on the same server takes the stale templates of the shared one
+        try (TestDatabases.SweepFixture fixture = DATABASES.createSweepFixture(Duration.ofHours(3))) {
+            String current = fixture.addVersionTemplate(last, TestDatabases.schemaDigest(last));
+            String stale = fixture.addVersionTemplate(last, "000000000000");
 
-        List<String> dropped = DATABASES.sweep(TestDatabases.LEFTOVER_AGE);
+            List<String> dropped = fixture.isolated().sweep(TestDatabases.LEFTOVER_AGE);
 
-        assertThat(dropped).contains(stale).doesNotContain(current);
-        assertThat(exists(current)).isTrue();
-        assertThat(exists(stale)).isFalse();
+            assertThat(dropped).contains(stale).doesNotContain(current);
+            assertThat(exists(current)).isTrue();
+            assertThat(exists(stale)).isFalse();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7518")

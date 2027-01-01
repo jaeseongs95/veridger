@@ -2,6 +2,9 @@
 
 package org.veridger.database.repository;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,9 +22,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,8 +38,8 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.validation.Inconsistencies;
-import org.veridger.domain.value.FilterValues;
 import org.veridger.domain.validation.SelfConsistent;
+import org.veridger.domain.value.FilterValues;
 
 /**
  * Test runs, their results, per-milestone latest case states, and eager milestone summaries. The files of an open run that hold
@@ -770,6 +770,35 @@ public class TestRunRepository {
                     + "AND s.case_id IN (:ids) AND tcm.case_id IN (:ids)")
                     .param("project", project).param("milestone", milestone).param("ids", chunk)
                     .query((rs, _) -> stateRow(rs)).list().forEach(s -> out.put(s.caseId(), s));
+        }
+        return out;
+    }
+
+    private static final String STATES_OF_MILESTONES = "FROM test_case_state s JOIN test_case_milestone tcm "
+            + "ON tcm.project_id = s.project_id AND tcm.milestone_id = s.milestone_id AND tcm.case_id = s.case_id "
+            + "WHERE s.project_id = :project AND s.milestone_id IN (:milestones) AND tcm.milestone_id IN (:milestones) "
+            + "AND s.case_id IN (:ids) AND tcm.case_id IN (:ids) AND ";
+    private static final String COUNTED_STATES_OF_MILESTONES = "SELECT s.milestone_id, s.case_id, "
+            + "s.outcome, s.flaky_flag, s.last_run_id, s.publish_seq, s.result_at " + STATES_OF_MILESTONES
+            + "s.publish_seq > tcm.linked_seq ";
+    private static final String COUNTED_NON_CI_STATES_OF_MILESTONES = "SELECT s.milestone_id, s.case_id, "
+            + "s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, s.non_ci_run_id AS last_run_id, "
+            + "s.non_ci_publish_seq AS publish_seq, s.non_ci_result_at AS result_at " + STATES_OF_MILESTONES
+            + "s.non_ci_publish_seq IS NOT NULL AND s.non_ci_publish_seq > tcm.linked_seq ";
+
+    /** As {@link #countedStatesAmong} for several milestones at once: the states by milestone, then by case. */
+    public Map<String, Map<String, CaseState>> countedStatesAmong(String project, Collection<String> milestoneIds,
+            Collection<String> caseIds, boolean includeCi) {
+        String query = includeCi ? COUNTED_STATES_OF_MILESTONES : COUNTED_NON_CI_STATES_OF_MILESTONES;
+        Map<String, Map<String, CaseState>> out = new HashMap<>();
+        // each list is bound twice
+        for (List<String> milestones : InLists.chunks(milestoneIds, 4)) {
+            for (List<String> chunk : InLists.chunks(caseIds, 4)) {
+                jdbc.sql(query).param("project", project).param("milestones", milestones).param("ids", chunk)
+                        .query((rs, _) -> Map.entry(rs.getString("milestone_id"), stateRow(rs))).list()
+                        .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new HashMap<>())
+                                .put(e.getValue().caseId(), e.getValue()));
+            }
         }
         return out;
     }

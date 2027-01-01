@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
@@ -21,6 +23,7 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * OAP-03: an access token is accepted only with the JOSE header that the server writes: {@code alg} {@code EdDSA},
@@ -30,10 +33,11 @@ import org.veridger.domain.value.AuthorId;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthAccessTokenHeaderTest {
 
     private static String token(LedgerAppContext ctx, String headerJson) {
-        long now = Instant.now().getEpochSecond();
+        long now = ctx.clock().instant().getEpochSecond();
         String claims = "{\"iss\":\"" + OAuthFlows.ISSUER + "\",\"aud\":\"" + OAuthFlows.RESOURCE_URI
                 + "\",\"sub\":\"oauth:header-test\",\"cid\":\"oc_header\",\"fam\":\"" + UUID.randomUUID()
                 + "\",\"scope\":\"mcp:tools\",\"iat\":" + now + ",\"exp\":" + (now + 600) + ",\"jti\":\"j-1\"}";
@@ -43,7 +47,7 @@ class OAuthAccessTokenHeaderTest {
 
     private static boolean accepted(LedgerAppContext ctx, String headerJson) {
         return ctx.bean(OAuthAccessTokenCodec.class)
-                .verifyJwt(token(ctx, headerJson), OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI, Instant.now())
+                .verifyJwt(token(ctx, headerJson), OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI, ctx.clock().instant())
                 .isPresent();
     }
 
@@ -54,7 +58,7 @@ class OAuthAccessTokenHeaderTest {
         OAuthSigningKey key = OAuthFlows.installKey(ctx, keys);
         assertThat(accepted(ctx, "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"" + key.keyId() + "\"}")).isTrue();
         assertThat(accepted(ctx, "{\"kid\":\"" + key.keyId() + "\",\"typ\":\"at+jwt\",\"alg\":\"EdDSA\"}")).isTrue();
-        Instant now = Instant.now();
+        Instant now = ctx.clock().instant();
         String minted = ctx.bean(OAuthAccessTokenCodec.class).mint(OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI,
                 AuthorId.of("oauth:header-test"), "oc_header", UUID.randomUUID().toString(), "mcp:tools", now,
                 now.plusSeconds(600));

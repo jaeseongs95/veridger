@@ -8,26 +8,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.veridger.admin.api.RequestFields;
-import org.veridger.application.admin.RefusedPages;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ErrorCode;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.LedgerException;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.propertyeditors.CustomCollectionEditor;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
-import org.springframework.web.context.request.ServletWebRequest;
-import org.veridger.domain.error.AdminCode;
-import org.veridger.domain.error.AdminException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -39,12 +28,25 @@ import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.admin.api.RequestFields;
+import org.veridger.application.admin.RefusedPages;
+import org.veridger.domain.error.AdminCode;
+import org.veridger.domain.error.AdminException;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ErrorCode;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
 
 /**
  * The one handler of HTTP errors of the admin web. The handler of Spring renders the standard exceptions (and the
@@ -222,6 +224,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                     page.put("formOutdated", true);
                 }
                 explain(page, failure, detail, inputs, locale);
+                uncheckedRecords(failure).ifPresent(link -> page.put("formRefusalLink", link));
                 return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, detail, traceId),
@@ -299,6 +302,14 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         if (!text.isEmpty()) {
             model.put("formErrorDetail", text);
         }
+    }
+
+    /** Where the records that a refused change of a milestone names can be read, one by one. */
+    private static Optional<String> uncheckedRecords(LedgerException failure) {
+        return failure.details().getOrDefault("unchecked_milestone", List.of()).stream().findFirst()
+                .map(milestone -> UriComponentsBuilder.fromPath("/coverage")
+                        .queryParam("project", "{project}").queryParam("milestone", "{milestone}")
+                        .encode().buildAndExpand(failure.details().get("project").getFirst(), milestone).toUriString());
     }
 
     private static @Nullable String resolveInputName(String path, Map<String, String> inputs) {

@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.Waits;
 
 /** Address file: the file the program writes and every client reads. */
 @VeridgerKind("UNIT")
@@ -353,17 +354,17 @@ class AddressFileTest {
                 try (InputStream open = Files.newInputStream(target)) {
                     opened.countDown();
                     assertThat(open.read()).isNotNegative();
-                    assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                    assertThat(release.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
                 }
                 return null;
             });
-            assertThat(opened.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(opened.await(Waits.STUCK.toSeconds(), TimeUnit.SECONDS)).isTrue();
             try {
                 assertThatThrownBy(() -> file.write(anAddress(5006), ownerFiles)).isInstanceOf(AccessDeniedException.class);
             } finally {
                 release.countDown();
             }
-            holder.get(10, TimeUnit.SECONDS);
+            holder.get(Waits.STUCK.toSeconds(), TimeUnit.SECONDS);
         }
         assertThat(file.read().orElseThrow().port()).as("the old address stays").isEqualTo(5005);
         assertOnlyTheAddressFileIsLeft(target);

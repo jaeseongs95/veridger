@@ -36,6 +36,7 @@ import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildProcesses;
 
 /**
  * The listener as a build runs it: a JVM of its own whose JUnit Platform launcher finds the listener through
@@ -265,11 +266,12 @@ class ServiceLoaderListenerProcessTest {
         ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile());
         ChildEnvironment.putAll(builder.environment(), environment);
-        Process child = builder.start();
-        if (!child.waitFor(RUN_MINUTES, TimeUnit.MINUTES)) {
-            child.destroyForcibly().waitFor();
-            throw new AssertionError("the child JVM did not end in " + RUN_MINUTES + " minutes:\n"
-                    + Files.readString(log, StandardCharsets.UTF_8));
+        try (ChildProcesses children = new ChildProcesses()) {
+            Process child = children.start(builder);
+            if (!child.waitFor(RUN_MINUTES, TimeUnit.MINUTES)) {
+                throw new AssertionError("the child JVM did not end in " + RUN_MINUTES + " minutes:\n"
+                        + Files.readString(log, StandardCharsets.UTF_8));
+            }
         }
         String output = Files.readString(log, StandardCharsets.UTF_8);
         assertThat(output).as("output of the child JVM").doesNotContain("ClassNotFoundException", "NoClassDefFoundError");

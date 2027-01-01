@@ -16,13 +16,17 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,6 +47,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -52,6 +57,8 @@ import org.veridger.testplatform.database.TestSql;
 @VeridgerKind("INT")
 @FullAdminTest
 @RequiredArgsConstructor
+// alone: every test stores the settings of the server again, and some revoke every connection
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthApiTest {
 
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION);
@@ -131,6 +138,19 @@ class OAuthApiTest {
                 .filter(row -> row != null && row.contains(text)).toList();
     }
 
+    /** Every page of the list of clients: the other tests leave their clients in the shared database. */
+    private String listedClients() throws Exception {
+        String page = body(read("/api/oauth-clients?limit=100").andExpect(status().isOk()));
+        StringBuilder pages = new StringBuilder(page);
+        String next = JsonPath.read(page, "$.nextCursor");
+        while (next != null) {
+            page = body(read("/api/oauth-clients?limit=100&cursor={cursor}", next).andExpect(status().isOk()));
+            pages.append(page);
+            next = JsonPath.read(page, "$.nextCursor");
+        }
+        return pages.toString();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10204")
     @Test
     @DisplayName("a client with a secret is registered with 201; only that answer has the secret: the list has neither the secret nor its hash, and the audit row of the owner does not have it")
@@ -149,8 +169,7 @@ class OAuthApiTest {
                 .query(String.class).single();
         assertThat(Sha256.ofText(secret).hex()).as("the secret that was answered is the one the client signs in with")
                 .isEqualTo(hash);
-        assertThat(body(read("/api/oauth-clients?limit=100").andExpect(status().isOk()))).contains(clientId)
-                .doesNotContain(secret, hash);
+        assertThat(listedClients()).contains(clientId).doesNotContain(secret, hash);
         assertThat(audits("OAUTH_CLIENT_ADDED", clientId)).singleElement().asString().startsWith("token:owner ")
                 .doesNotContain(secret, hash);
     }
@@ -188,7 +207,7 @@ class OAuthApiTest {
                 .andExpect(jsonPath("$.clientId").value(clientId)).andExpect(jsonPath("$.revokedGrants").value(1));
 
         assertThat(ended(family)).isTrue();
-        assertThat(body(read("/api/oauth-clients?limit=100"))).doesNotContain(clientId);
+        assertThat(listedClients()).doesNotContain(clientId);
         owner.perform(owner.json("/api/oauth-clients/" + clientId + "/revoke", csrf, null))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
@@ -278,19 +297,16 @@ class OAuthApiTest {
     @Test
     @DisplayName("a rotation of the signing key is recorded with 201 and its note; while it waits, the rotation that a second owner asks for is 409 OAUTH_KEY_ROTATE_LIMIT and is not recorded")
     void oneRotationWaitsAtATime() throws Exception {
-        // the requests of other tests that would refuse this one: the open ones and those within the cooldown
-        jdbc.sql("DELETE FROM oauth_key_request WHERE fulfilled_at IS NULL OR requested_at > :cooldownStart")
-                .param("cooldownStart", Timestamp.from(clock.instant().minus(OAuthKeyAdminService.ROTATION_COOLDOWN)))
-                .update();
+        try (SetAsideKeyRequests _ = SetAsideKeyRequests.of(jdbc, clock)) {
+            String id = JsonPath.read(body(post("/api/oauth-key-rotations", "{\"note\": \"Yearly\"}")
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.requestedBy").value("token:owner"))
+                    .andExpect(jsonPath("$.note").value("Yearly"))), "$.id");
+            post("/api/oauth-key-rotations", "{}").andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("OAUTH_KEY_ROTATE_LIMIT"));
 
-        String id = JsonPath.read(body(post("/api/oauth-key-rotations", "{\"note\": \"Yearly\"}")
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.requestedBy").value("token:owner"))
-                .andExpect(jsonPath("$.note").value("Yearly"))), "$.id");
-        post("/api/oauth-key-rotations", "{}").andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("OAUTH_KEY_ROTATE_LIMIT"));
-
-        assertThat(jdbc.sql("SELECT id FROM oauth_key_request WHERE fulfilled_at IS NULL").query(String.class).list())
-                .containsExactly(id);
+            assertThat(jdbc.sql("SELECT id FROM oauth_key_request WHERE fulfilled_at IS NULL").query(String.class).list())
+                    .containsExactly(id);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10211")
@@ -331,5 +347,56 @@ class OAuthApiTest {
 
     private static String change(String state, String shown) {
         return "{\"opState\": \"" + state + "\", \"shown\": \"" + shown + "\"}";
+    }
+
+    /**
+     * The rotation requests of the shared database that would refuse a new one, set aside while a test asks for a rotation of
+     * its own: only one request may wait, and the cooldown runs on a clock that stands still. {@link #close} removes the
+     * requests that were made meanwhile and puts the others back as they were. It is here, in a class that holds the stored
+     * OAuth rows alone; a test of another class that uses it holds them alone too.
+     */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+    static final class SetAsideKeyRequests implements AutoCloseable {
+
+        private record Row(String id, String requestedBy, Timestamp requestedAt, @Nullable Timestamp fulfilledAt,
+                @Nullable String newKeyId, @Nullable String note) {
+        }
+
+        private final TestSql jdbc;
+        private final List<String> stored;
+        private final List<Row> aside;
+
+        static SetAsideKeyRequests of(TestSql jdbc, Clock clock) {
+            List<String> stored = ids(jdbc);
+            List<Row> aside = jdbc.sql("SELECT id, requested_by, requested_at, fulfilled_at, new_key_id, note "
+                            + "FROM oauth_key_request WHERE fulfilled_at IS NULL OR requested_at > :cooldownStart")
+                    .param("cooldownStart", Timestamp.from(clock.instant().minus(OAuthKeyAdminService.ROTATION_COOLDOWN)))
+                    .query((row, _) -> new Row(row.getString("id"), row.getString("requested_by"),
+                            row.getTimestamp("requested_at"), row.getTimestamp("fulfilled_at"), row.getString("new_key_id"),
+                            row.getString("note")))
+                    .list();
+            aside.forEach(row -> delete(jdbc, row.id()));
+            return new SetAsideKeyRequests(jdbc, stored, aside);
+        }
+
+        @Override
+        public void close() {
+            ids(jdbc).stream().filter(id -> !stored.contains(id)).forEach(id -> delete(jdbc, id));
+            aside.forEach(row -> jdbc.sql("INSERT INTO oauth_key_request "
+                            + "(id, requested_by, requested_at, fulfilled_at, new_key_id, note) "
+                            + "VALUES (:id, :by, :at, :fulfilledAt, :newKey, :note)")
+                    .param("id", row.id()).param("by", row.requestedBy()).param("at", row.requestedAt())
+                    .param("fulfilledAt", row.fulfilledAt()).param("newKey", row.newKeyId()).param("note", row.note())
+                    .update());
+        }
+
+        private static List<String> ids(TestSql jdbc) {
+            return jdbc.sql("SELECT id FROM oauth_key_request").query(String.class).list().stream()
+                    .<String>map(Objects::requireNonNull).toList();
+        }
+
+        private static void delete(TestSql jdbc, String id) {
+            jdbc.sql("DELETE FROM oauth_key_request WHERE id = :id").param("id", id).update();
+        }
     }
 }

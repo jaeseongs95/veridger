@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -143,7 +145,8 @@ class RenderDeployCommandTest {
         assertThat(result.exitCode()).isZero();
         Path home = root.resolve("C").resolve("ProgramData").resolve("veridger");
         assertThat(files(root).stream().map(p -> home.relativize(p).toString().replace('\\', '/'))).containsExactly(
-                "etc/admin.yaml", "etc/application.yaml", "etc/mcp.yaml", "lib/veridger-admin.xml", "lib/veridger.xml");
+                "etc/admin.yaml", "etc/application.yaml", "etc/mcp.yaml", "lib/run/admin.args", "lib/run/mcp.args",
+                "lib/run/server-tool.args", "lib/veridger-admin.xml", "lib/veridger.xml");
         assertThat(Files.readString(home.resolve("lib").resolve("veridger.xml"))).contains("<id>veridger</id>");
     }
 
@@ -161,7 +164,9 @@ class RenderDeployCommandTest {
         assertThat(files(root).stream().map(p -> root.relativize(p).toString().replace('\\', '/'))).containsExactly(
                 "C/ProgramData/acme-test/etc/admin.yaml", "C/ProgramData/acme-test/etc/application.yaml",
                 "C/ProgramData/acme-test/etc/mcp.yaml", "C/ProgramData/acme-test/lib/acme-test-admin.xml",
-                "C/ProgramData/acme-test/lib/acme-test.xml");
+                "C/ProgramData/acme-test/lib/acme-test.xml",
+                "C/ProgramData/acme-test/lib/run/admin.args", "C/ProgramData/acme-test/lib/run/mcp.args",
+                "C/ProgramData/acme-test/lib/run/server-tool.args");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9195")
@@ -209,6 +214,32 @@ class RenderDeployCommandTest {
             assertThat(refused.code().messageKey()).isEqualTo("error.SERVICE_ACCOUNT_CHANGED");
             assertThat(refused.arguments()).containsExactly(account);
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10737")
+    @Test
+    @DisplayName("a run by hand refuses the change to an account for each service and changes nothing; the run of the installer "
+            + "makes it")
+    void onlyTheInstallerChangesToVirtualAccounts(Cli program) throws IOException {
+        Path root = tmp.resolve("root");
+        assertThat(run(program, new RecordingOutput(), root, WINDOWS, "--service-account=NT AUTHORITY\\LocalService").failure()).isNull();
+        Map<Path, String> before = new LinkedHashMap<>();
+        for (Path file : files(root)) {
+            before.put(file, Files.readString(file));
+        }
+
+        for (String[] more : List.of(new String[] { "--service-account=virtual" },
+                new String[] { "--service-account=virtual", "--check" })) {
+            Outcome refused = run(program, new RecordingOutput(), root, WINDOWS, more);
+
+            assertThat(refused.refusal()).hasValueSatisfying(refusal -> assertThat(refusal.code().messageKey())
+                    .isEqualTo("error.SERVICE_ACCOUNT_CHANGED"));
+        }
+        for (Path file : files(root)) {
+            assertThat(Files.readString(file)).isEqualTo(before.get(file));
+        }
+        assertThat(run(program, new RecordingOutput(), root, WINDOWS, "--service-account=virtual",
+                "--ledger.install.change-service-account=true").failure()).isNull();
     }
 
     private static final String FOREIGN_UNIT = "[Unit]\nDescription=veridger (hand-written)\n[Service]\nEnvironmentFile=/etc/pg-ledger-mcp/env\n";

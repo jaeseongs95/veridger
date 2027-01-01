@@ -84,14 +84,14 @@ public final class AdminTokenProvider implements AuthenticationProvider {
         slowDown(attempts.admit());
         String raw = presentedToken(authentication);
         if (CiAuthService.looksLikeCiToken(raw)) {
-            throw new AdminAuthenticationException(AdminCode.UNAUTHORIZED);
+            throw new AdminAuthenticationException(AdminCode.UNAUTHORIZED, null);
         }
         byte[] presented = digest(raw);
         if (MessageDigest.isEqual(agent, presented)) {
-            throw new AdminAuthenticationException(AdminCode.AGENT_TOKEN_FORBIDDEN);
+            throw new AdminAuthenticationException(AdminCode.AGENT_TOKEN_FORBIDDEN, null);
         }
         if (!MessageDigest.isEqual(expected, presented)) {
-            throw new AdminAuthenticationException(AdminCode.UNAUTHORIZED);
+            throw new AdminAuthenticationException(AdminCode.UNAUTHORIZED, null);
         }
         attempts.succeeded();
         if (authentication instanceof BearerTokenAuthenticationToken) {

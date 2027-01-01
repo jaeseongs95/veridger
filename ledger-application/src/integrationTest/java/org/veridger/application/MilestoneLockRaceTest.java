@@ -77,7 +77,7 @@ class MilestoneLockRaceTest {
         Map<String, String> fields = fieldsOf.get(entity);
         SaveService saves = s.bean(SaveService.class);
 
-        Optional<ErrorCode> outcome = whileClosing(s, () -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(),
+        Optional<ErrorCode> outcome = whileClosing(s, () -> saves.save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(),
                 entity, null, 0L, Fields.of(fields), Scenario.REASON, MILESTONE)));
 
         assertThat(outcome).contains(TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -185,7 +185,7 @@ class MilestoneLockRaceTest {
             return true;
         });
         Optional<ErrorCode> moved = link.commitAgainst(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("task", Fields.of("project_id", target), Scenario.REASON, task.id(), 1L))));
+                BatchOpInput.Save.of("task", Fields.of("project_id", target), Scenario.REASON, task.id(), 1L))));
 
         assertThat(moved).as("the move").isEmpty();
         assertThat(s.task(task.id()).projectId().value()).isEqualTo(target);
@@ -228,7 +228,7 @@ class MilestoneLockRaceTest {
         HeldTransaction<SaveResult> move = HeldTransaction.start(s.ctx(), () -> saves.save(Scenario.AUTHOR,
                 s.edit("spec", spec, version, Map.of("project_id", target))));
         return move.commitBefore(() -> catchThrowable(() -> batch.batch(editor, Scenario.uuid(), List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", s.projectId()), Scenario.REASON, spec,
+                BatchOpInput.Save.of("spec", Fields.of("project_id", s.projectId()), Scenario.REASON, spec,
                         version + 1)))));
     }
 
@@ -312,15 +312,18 @@ class MilestoneLockRaceTest {
         }));
         int holderPid = holding.get(60, TimeUnit.SECONDS);
         Future<?> batch = Parallel.start(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops));
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
-        blocked.countDown();
+        try {
+            LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
+        } finally {
+            blocked.countDown();
+        }
 
         assertThat(holder.get(60, TimeUnit.SECONDS)).isTrue();
         assertThatCode(() -> batch.get(60, TimeUnit.SECONDS)).as("the batch").doesNotThrowAnyException();
     }
 
     private static String specIn(Scenario s, String milestone) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "spec", null, 0L,
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, SaveCommand.of(Scenario.uuid(), "spec", null, 0L,
                 Fields.of(s.specFields("done in " + milestone)), Scenario.REASON, milestone)).id();
     }
 

@@ -10,6 +10,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -21,6 +23,7 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.servertool.support.CliExtension;
 import org.veridger.servertool.support.CliExtension.Cli;
 import org.veridger.servertool.support.TestLedgerDatabase;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -214,6 +217,7 @@ class OAuthCommandsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9030")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Local OAuth recovery CLI commands: oauth-setting inspects and narrows to PAUSED/OFF while refusing ON; oauth-grant-revoke --all revokes every active family with audit; oauth-key-rotate queues rotation and enforces cooldown")
     void localOAuthRecoveryCommandsWorkWithoutAdminWeb(Cli cli) {

@@ -16,10 +16,10 @@ public interface ReleaseClient {
     byte[] downloadBytes(URI url, long maxBytes) throws IOException;
 
     /**
-     * Streams a binary asset to {@code target} with a strict byte limit.
+     * Streams a binary asset of any size to {@code target}.
      *
      * @throws org.veridger.release.TargetWriteException when the file cannot be written on the disk; any other
      *         {@link IOException} is a failure of the download
      */
-    void downloadToFile(URI url, Path target, long maxBytes) throws IOException;
+    void downloadToFile(URI url, Path target) throws IOException;
 }

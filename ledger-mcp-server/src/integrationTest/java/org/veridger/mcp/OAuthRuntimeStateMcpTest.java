@@ -7,20 +7,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -36,13 +37,17 @@ import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
-import org.veridger.mcp.oauth.OAuthRegistrationController.RegistrationResponseBody;
-import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
+import org.veridger.mcp.oauth.RegistrationResponseBody;
+import org.veridger.mcp.oauth.TokenResponseBody;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.testing.TestHttp;
+import org.veridger.testplatform.database.StoredRows;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -53,6 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("INT")
 @McpOAuthServerTest
 @RequiredArgsConstructor
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthRuntimeStateMcpTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -69,6 +75,22 @@ class OAuthRuntimeStateMcpTest {
     private final OAuthAdminService admin;
     private final OAuthConsentService consent;
     private final JsonMapper json;
+    private final TestSql jdbc;
+
+    private final List<String> registered = new ArrayList<>();
+
+    @AfterEach
+    void forgetTheClients() {
+        registered.forEach(clientId -> OAuthRows.forget(jdbc, clientId));
+    }
+
+    /** The client of an answer that registered one, which is removed after the test. */
+    private RegistrationResponseBody registered(Reply answer) {
+        assertThat(answer.status()).isEqualTo(201);
+        RegistrationResponseBody client = json.readValue(answer.body(), RegistrationResponseBody.class);
+        registered.add(client.clientId());
+        return client;
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0568")
     @Test
@@ -82,8 +104,7 @@ class OAuthRuntimeStateMcpTest {
 
             String dcrBody = "{\"client_name\":\"Runtime Client\",\"redirect_uris\":[\"" + REDIRECT + "\"]}";
             Reply regOn = http.postText("/oauth/register", dcrBody);
-            assertThat(regOn.status()).isEqualTo(201);
-            RegistrationResponseBody client = json.readValue(regOn.body(), RegistrationResponseBody.class);
+            RegistrationResponseBody client = registered(regOn);
 
             String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
                     MessageDigest.getInstance("SHA-256").digest(VERIFIER.getBytes(StandardCharsets.US_ASCII)));
@@ -171,13 +192,13 @@ class OAuthRuntimeStateMcpTest {
     void registrationOverTheLimitIsRefused(RawHttp http) {
         String registration = "{\"client_name\":\"Limit\",\"redirect_uris\":[\"" + REDIRECT + "\"]}";
         try {
-            assertThat(http.postText("/oauth/register", registration).status()).isEqualTo(201);
+            registered(http.postText("/oauth/register", registration));
             int live = (int) admin.listClients().stream()
                     .filter(client -> client.isLive() && client.registrationKind() == OAuthRegistrationKind.DCR).count();
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, live + 1, "7d", List.of()),
                     OAuthSettingService.shown(settings.readStored()), CEILING, OWNER, () -> { });
             endpointPolicy.invalidateCache();
-            assertThat(http.postText("/oauth/register", registration).status()).isEqualTo(201);
+            registered(http.postText("/oauth/register", registration));
 
             Reply refused = http.postText("/oauth/register", registration);
 
@@ -220,14 +241,12 @@ class OAuthRuntimeStateMcpTest {
                     .append('=')
                     .append(URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8));
         }
-        HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+        TestHttp.Request req = TestHttp.Request.of("POST", URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form.toString()))
-                .build();
-        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(15)).build()) {
-            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-            return new Reply(resp.statusCode(), resp.headers(), resp.body());
+                .body(form.toString());
+        try (TestHttp client = new TestHttp(Duration.ofSeconds(30))) {
+            TestHttp.Reply resp = client.send(req);
+            return new Reply(resp.status(), resp.headers(), resp.text());
         }
     }
 

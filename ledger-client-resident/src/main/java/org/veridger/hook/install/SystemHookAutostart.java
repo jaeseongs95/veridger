@@ -12,22 +12,22 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.RetryTemplate;
+import org.springframework.util.backoff.FixedBackOff;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ProcessAccount;
+import org.veridger.files.ProcessTree;
 import org.veridger.files.ProgramOutput;
 
 /**
@@ -56,8 +56,9 @@ public final class SystemHookAutostart implements HookAutostart {
     private final CommandRunner runner;
 
     /** Probes the given directories for scheduler executables and executes commands via {@link ProcessBuilder}. */
-    public static SystemHookAutostart create(List<Path> searchDirectories) {
-        return new SystemHookAutostart(directoryLocator(searchDirectories), new ProcessCommandRunner());
+    public static SystemHookAutostart create(List<Path> searchDirectories, ThreadFactory readers) {
+        return new SystemHookAutostart(directoryLocator(searchDirectories),
+                new ProcessCommandRunner(RunResources.of(readers)));
     }
 
     /** Probes with {@code locator} for a scheduler executable, whose commands {@code runner} executes. */
@@ -239,20 +240,20 @@ public final class SystemHookAutostart implements HookAutostart {
     }
 
     /** Runs a command through this boundary with optional UTF-8 standard input and bounded combined output. */
-    public static CommandOutput runCommand(List<String> command, Duration timeout, @Nullable String stdinText)
-            throws IOException, InterruptedException {
+    public static CommandOutput runCommand(List<String> command, Duration timeout, @Nullable String stdinText,
+            ThreadFactory readers) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.run(command, timeout, stdinText);
+        return ProcessCommandRunner.runCombined(command, timeout, stdinText, RunResources.of(readers));
     }
 
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
     public static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson,
-            Duration timeout) throws IOException, InterruptedException {
-        return runSmokeCommand(command, eventJson, timeout, RunResources.OF_THE_PROGRAM);
+            Duration timeout, ThreadFactory readers) throws IOException, InterruptedException {
+        return runSmokeCommand(command, eventJson, timeout, RunResources.of(readers));
     }
 
-    /** As {@link #runSmokeCommand(List, String, Duration)}, with what the run takes of this program. */
+    /** As {@link #runSmokeCommand(List, String, Duration, ThreadFactory)}, with what the run takes of this program. */
     static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson, Duration timeout,
             RunResources resources) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
@@ -264,8 +265,10 @@ public final class SystemHookAutostart implements HookAutostart {
     /** What a run of a command takes of this program: the folder that holds its input, and the threads that read its outputs. */
     record RunResources(InputFolder inputFolder, ThreadFactory readers) {
 
-        static final RunResources OF_THE_PROGRAM = new RunResources(() -> PrivateTemp.directory("veridger-hook-"),
-                Thread.ofPlatform().daemon().factory());
+        /** The private temporary folder of the program, with the threads of the program. */
+        static RunResources of(ThreadFactory readers) {
+            return new RunResources(() -> PrivateTemp.directory("veridger-hook-"), readers);
+        }
     }
 
     /** Makes the private folder of one input. */
@@ -274,17 +277,17 @@ public final class SystemHookAutostart implements HookAutostart {
         Path create() throws IOException;
     }
 
-    private static final class ProcessCommandRunner implements CommandRunner {
+    private record ProcessCommandRunner(RunResources resources) implements CommandRunner {
 
         @Override
         public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
-            return run(command, timeout, null);
+            return runCombined(command, timeout, null, resources);
         }
 
-        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
-                throws IOException, InterruptedException {
+        static CommandOutput runCombined(List<String> command, Duration timeout, @Nullable String stdinText,
+                RunResources resources) throws IOException, InterruptedException {
             Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText,
-                    RunResources.OF_THE_PROGRAM);
+                    resources);
             return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 
@@ -329,19 +332,18 @@ public final class SystemHookAutostart implements HookAutostart {
             if (!ended) {
                 return;
             }
-            for (long waited = 0; waited < GRACE.toMillis(); waited += RELEASE_POLL.toMillis()) {
-                try {
+            RetryTemplate discards = new RetryTemplate(RetryPolicy.builder()
+                    .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), GRACE.dividedBy(RELEASE_POLL) - 1))
+                    .includes(IOException.class)
+                    .build());
+            try {
+                discards.execute(() -> {
                     PinnedDirectory.discard(input);
-                    return;
-                } catch (IOException stillOpen) {
-                    LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
-                }
-                try {
-                    Thread.sleep(RELEASE_POLL);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+                    return input;
+                });
+            } catch (RetryException stillOpen) {
+                // the input stays behind, emptied; an interrupt ends the tries too and stays set
+                LOG.debug("the input of an ended command is still open: {}", input, stillOpen);
             }
         }
 
@@ -413,43 +415,10 @@ public final class SystemHookAutostart implements HookAutostart {
          * have closed their files.
          */
         private static void endProcessTree(Process process) {
-            Set<ProcessHandle> tree = new LinkedHashSet<>();
-            tree.add(process.toHandle());
-            addDescendants(tree);
-            tree.forEach(ProcessHandle::destroy);
-            if (outlivesGrace(process, tree)) {
-                addDescendants(tree);
-                tree.forEach(ProcessHandle::destroyForcibly);
-                if (outlivesGrace(process, tree)) {
-                    LOG.warn("the processes of an ended command have not all ended and closed their files: {}",
-                            tree.stream().map(ProcessHandle::pid).toList());
-                }
-            }
-        }
-
-        private static void addDescendants(Set<ProcessHandle> tree) {
-            List.copyOf(tree).forEach(member -> member.descendants().forEach(tree::add));
-        }
-
-        /**
-         * Whether a process of the tree still runs: the command after {@link #GRACE}, a descendant {@link #GRACE} after the command
-         * has ended. The command is waited for until it is gone with its handles; a descendant, which has no {@link Process}, until
-         * it has its exit code. An interrupt ends the wait and stays set for the caller.
-         */
-        private static boolean outlivesGrace(Process command, Set<ProcessHandle> tree) {
-            try {
-                if (!command.waitFor(GRACE)) {
-                    return true;
-                }
-                CompletableFuture<?>[] exits = tree.stream().filter(member -> member.pid() != command.pid())
-                        .map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
-                CompletableFuture.allOf(exits).get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
-                return false;
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return true;
-            } catch (ExecutionException | TimeoutException stillRunning) {
-                return true;
+            List<ProcessHandle> left = ProcessTree.of(process).end(GRACE, GRACE);
+            if (!left.isEmpty()) {
+                LOG.warn("the processes of an ended command have not all ended and closed their files: {}",
+                        ProcessTree.describe(left));
             }
         }
     }
