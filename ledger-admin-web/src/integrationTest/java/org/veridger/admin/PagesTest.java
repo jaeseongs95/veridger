@@ -14,6 +14,8 @@ import java.util.TimeZone;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -242,6 +244,7 @@ class PagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7823")
     @Test
+    @ResourceLock(Resources.TIME_ZONE)
     @DisplayName("ADM-039: instants are given in UTC; the page is the same under another JVM zone and names no zone")
     void adm039_utcInstants() throws Exception {
         Seeded project = seeds.project();
