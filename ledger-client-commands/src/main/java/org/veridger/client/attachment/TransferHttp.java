@@ -20,7 +20,6 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -334,7 +333,7 @@ final class TransferHttp {
             case ServerFailed failed -> failure(base, failed);
             case Refused refused -> new FailureException(ClientErrorCode.ATTACHMENTS_TRANSFER_BUSY, failure(base, refused),
                     base.toString(), Integer.toString(given.getRetryCount() + 1));
-            case Answered answered -> throw new IllegalStateException("a chunk that was taken is not sent again");
+            case Answered _ -> throw new IllegalStateException("a chunk that was taken is not sent again");
         };
     }
 

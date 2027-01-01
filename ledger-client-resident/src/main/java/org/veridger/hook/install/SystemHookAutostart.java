@@ -277,13 +277,7 @@ public final class SystemHookAutostart implements HookAutostart {
         Path create() throws IOException;
     }
 
-    private static final class ProcessCommandRunner implements CommandRunner {
-
-        private final RunResources resources;
-
-        private ProcessCommandRunner(RunResources resources) {
-            this.resources = resources;
-        }
+    private record ProcessCommandRunner(RunResources resources) implements CommandRunner {
 
         @Override
         public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
