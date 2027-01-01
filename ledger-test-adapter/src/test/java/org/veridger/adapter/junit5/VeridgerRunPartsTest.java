@@ -141,7 +141,7 @@ class VeridgerRunPartsTest {
         assertThat(results).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8889")
     @Test
     @DisplayName("a join with one output whose path is refused for its text fails with the reason and replaces the file of the run "
             + "before at the other output, whichever of the two it is")
