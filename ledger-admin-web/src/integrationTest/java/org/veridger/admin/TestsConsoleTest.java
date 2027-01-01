@@ -566,7 +566,7 @@ class TestsConsoleTest {
 
     private static MultiValueMap<String, String> moveForm(Seeded project, String milestone, Page shown) {
         return Form.of("projectId", project.project(), "milestoneId", milestone, "reason", REASON, "operationKey",
-                shown.text("/moveOperationKey"));
+                Objects.requireNonNull(shown.text("/moveOperationKey"), "the key of the form"));
     }
 
     private static BatchOpInput scope(Seeded project, HistoryEntity kind, String id, String mode, String caseId) {

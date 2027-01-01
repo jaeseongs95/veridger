@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -133,9 +134,9 @@ class OAuthCompletionContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10724")
     @ParameterizedTest
-    @ValueSource(strings = {"http://127.0.0.1:54390/caf\u00e9", "http://127.0.0.1:54390/cafe\u0301",
+    @ValueSource(strings = {"http://127.0.0.1:54390/café", "http://127.0.0.1:54390/cafe\u0301",
             "http://127.0.0.1:54390/콜백", "http://127.0.0.1:54390/cb?from=한글", "http://127.0.0.1:54390/%ED%95%9C/글",
-            "http://127.0.0.1:54390/\ud83d\ude00", "https://xn--bj0bj06e.example/콜백"})
+            "http://127.0.0.1:54390/😀", "https://xn--bj0bj06e.example/콜백"})
     @DisplayName("A redirect URI outside ASCII is written into Location percent-encoded and reads as the registered one")
     void redirectUriOutsideAscii(String redirectUri) {
         RealHttp http = new RealHttp(port);
@@ -191,7 +192,7 @@ class OAuthCompletionContractTest {
         Map<String, String> headers = new TreeMap<>();
         reply.headers().map().forEach((name, values) -> headers.put(name.toLowerCase(Locale.ROOT),
                 String.join(", ", values)));
-        headers.keySet().removeAll(List.of("date", "connection", "keep-alive", "content-length", "transfer-encoding",
+        headers.keySet().removeAll(Set.of("date", "connection", "keep-alive", "content-length", "transfer-encoding",
                 "vary", ":status"));
         return headers;
     }

@@ -5,6 +5,7 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +40,7 @@ class AssetCachingTest {
     }
 
     private String cacheOf(Browser browser, String address) throws Exception {
-        return browser.perform(browser.get(address)).andExpect(status().isOk()).andReturn().getResponse()
-                .getHeader(HttpHeaders.CACHE_CONTROL);
+        return Objects.requireNonNull(browser.perform(browser.get(address)).andExpect(status().isOk()).andReturn()
+                .getResponse().getHeader(HttpHeaders.CACHE_CONTROL), address);
     }
 }

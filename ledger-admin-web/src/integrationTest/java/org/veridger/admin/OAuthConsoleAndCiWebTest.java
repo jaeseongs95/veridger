@@ -45,7 +45,6 @@ import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
-import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
@@ -224,7 +223,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7792")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Operational state PAUSED returns 503 and OFF returns 404 on /oauth/authorize and consent")
     void pausedAndOffGateAuthorizeEndpoints() throws Exception {
@@ -381,7 +380,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7794")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Signing keys tab is given a JWKS preview, retires VERIFY_ONLY key with exact ID match, and queues rotation with cooldown")
     void signingKeysRetireAndRotationRequest() throws Exception {
@@ -393,11 +392,6 @@ class OAuthConsoleAndCiWebTest {
                 VALUES (:kid, :pub, 'VERIFY_ONLY', :createdAt)
                 """).param("kid", verifyKeyId).param("pub", publicKeyBase64)
                 .param("createdAt", Timestamp.from(clock.instant().minusSeconds(60))).update();
-        // the requests of other tests that would refuse this one: the open ones and those within the cooldown
-        jdbc.sql("DELETE FROM oauth_key_request WHERE fulfilled_at IS NULL OR requested_at > :cooldownStart")
-                .param("cooldownStart", Timestamp.from(clock.instant().minus(OAuthKeyAdminService.ROTATION_COOLDOWN)))
-                .update();
-
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/oauth");
 
@@ -422,16 +416,18 @@ class OAuthConsoleAndCiWebTest {
         assertThat(jdbc.sql("SELECT key_state FROM oauth_signing_key WHERE key_id = :kid")
                 .param("kid", verifyKeyId).query(String.class).single()).isEqualTo("RETIRED");
 
-        // Queue rotation request once; second immediate request hits 409 cooldown/pending limit
-        owner.perform(owner.form("/oauth/keys/rotate", Form.of(
-                        "note", "Scheduled rotation",
-                        "returnTo", "/oauth?tab=keys"), csrf))
-                .andExpect(redirectedUrl("/oauth?tab=keys&limit=25"));
-        owner.perform(owner.form("/oauth/keys/rotate", Form.of(
-                        "note", "Duplicate rotation",
-                        "returnTo", "/oauth?tab=keys"), csrf)
-                        .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isConflict());
+        try (OAuthApiTest.SetAsideKeyRequests _ = OAuthApiTest.SetAsideKeyRequests.of(jdbc, clock)) {
+            // Queue rotation request once; second immediate request hits 409 cooldown/pending limit
+            owner.perform(owner.form("/oauth/keys/rotate", Form.of(
+                            "note", "Scheduled rotation",
+                            "returnTo", "/oauth?tab=keys"), csrf))
+                    .andExpect(redirectedUrl("/oauth?tab=keys&limit=25"));
+            owner.perform(owner.form("/oauth/keys/rotate", Form.of(
+                            "note", "Duplicate rotation",
+                            "returnTo", "/oauth?tab=keys"), csrf)
+                            .accept(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isConflict());
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7795")
@@ -529,7 +525,7 @@ class OAuthConsoleAndCiWebTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9758")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("a refused upload token, trust policy, runtime setting or key retirement comes back with the input to change "
             + "named and told what is wrong with it")
@@ -605,7 +601,7 @@ class OAuthConsoleAndCiWebTest {
 
     private String registerDcr(String name) {
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(name, List.of(CALLBACK_URI),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }

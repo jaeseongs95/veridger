@@ -143,7 +143,7 @@ class AnonymousSessionTest {
     void ans07_theAuthorizationEntryLeadsBackAfterTheSignIn() throws Exception {
         String callback = "http://127.0.0.1:54321/oauth/callback";
         DcrOutcome outcome = oauth.registerDynamicClient(new DcrRequest("Anonymous Session Client", List.of(callback),
-                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), 100);
+                List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         String clientId = ((DcrOutcome.Registered) outcome).client().client().clientId();
         String query = "client_id=" + clientId + "&redirect_uri=" + callback + "&response_type=code&state=s1"
                 + "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
