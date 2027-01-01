@@ -67,8 +67,8 @@ jobs:
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           # The downloaded libraries stay out of the entry: they go from job to job and from run to run in an entry of their own,
-          # under a key of the dependencies. Without an encryption key the action keeps the configuration cache out of the entry
-          # too: each job keeps its own, under a key of the dependencies.
+          # under a key of the dependencies. The action keeps the configuration cache only with an encryption key, and gets
+          # none: an entry of it refers to files of the Gradle home that only this run has, so a later run throws it away.
           gradle-home-cache-excludes: caches/modules-2
 
       - name: Take the libraries of the build job
