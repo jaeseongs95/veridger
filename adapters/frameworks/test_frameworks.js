@@ -6,6 +6,7 @@
 
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -21,6 +22,7 @@ for (const name of Object.keys(process.env)) {
 }
 
 const REPOSITORY = path.resolve(__dirname, '../..');
+const BUILD = path.join(REPOSITORY, 'build', 'frameworks');
 const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
   'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];
 // npm is run by the node that runs this file, without a shell: npm-cli.js lies beside node on Windows and in lib/ elsewhere
@@ -104,7 +106,7 @@ const FRAMEWORKS = {
     header: `const { veridgerCase, veridgerKind } = require('${PACKAGE}/veridger-sdk.js');\n`,
     config: (reporter) => `module.exports = { testEnvironment: 'node', cache: false, reporters: ['default', ${reporter}] };\n`,
     configFile: 'jest.config.js',
-    command: ['node_modules/jest/bin/jest.js', '--ci', '--runInBand'],
+    command: ['../node_modules/jest/bin/jest.js', '--ci', '--runInBand'],
     // Jest hands the failure of the hook to each test, and nothing in it tells the two apart
     beforeAll: 'FAIL',
     // Jest reads --bail=1 as no limit at all
@@ -116,7 +118,7 @@ const FRAMEWORKS = {
     header: `import { beforeAll, beforeEach, describe, test } from 'vitest';\nimport { veridgerCase, veridgerKind } from '${PACKAGE}/veridger-sdk.js';\n`,
     config: (reporter) => `export default { test: { fileParallelism: false, reporters: ['default', ${reporter}] } };\n`,
     configFile: 'vitest.config.mjs',
-    command: ['node_modules/vitest/vitest.mjs', 'run'],
+    command: ['../node_modules/vitest/vitest.mjs', 'run'],
     beforeAll: 'ERROR',
     bail: '--bail=1',
     unstarted: { 'SHOP-TC-UNIT-0002': 'ERROR' }
@@ -127,21 +129,44 @@ function versionsOf(framework) {
   return fs.readdirSync(__dirname).filter((name) => name.startsWith(`${framework}-`)).sort((a, b) => a.localeCompare(b));
 }
 
-/** A project of its own with the locked packages of the version; packages that an earlier run installed from the same lock file stay. */
-function install(version) {
-  const project = path.join(REPOSITORY, 'build', 'frameworks', version);
-  const locked = fs.readFileSync(path.join(__dirname, version, 'package-lock.json'), 'utf8');
-  const installed = path.join(project, 'installed-lock.json');
-  fs.mkdirSync(project, { recursive: true });
-  if (!fs.existsSync(installed) || fs.readFileSync(installed, 'utf8') !== locked) {
-    for (const name of ['package.json', 'package-lock.json']) {
-      fs.copyFileSync(path.join(__dirname, version, name), path.join(project, name));
-    }
-    const installing = spawnSync(process.execPath, [NPM_CLI, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
-      { cwd: project, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', shell: false });
-    assert.strictEqual(installing.status, 0, `npm ci of ${version} failed: ${installing.error || installing.stderr}`);
-    fs.writeFileSync(installed, locked);
+/**
+ * The folder with the packages of a version, which every run shares and none changes: a lock file has one of its own, and it takes its
+ * name only when it is whole. Of two runs that install at the same time one gives the folder its name, and the other takes that one.
+ */
+function packagesOf(version) {
+  const locked = fs.readFileSync(path.join(__dirname, version, 'package-lock.json'));
+  const packages = path.join(BUILD, `${version}-${createHash('sha256').update(locked).digest('hex').slice(0, 16)}`);
+  if (fs.existsSync(packages)) {
+    return packages;
   }
+  fs.mkdirSync(BUILD, { recursive: true });
+  const installing = fs.mkdtempSync(path.join(BUILD, `${version}-installing-`));
+  try {
+    for (const name of ['package.json', 'package-lock.json']) {
+      fs.copyFileSync(path.join(__dirname, version, name), path.join(installing, name));
+    }
+    const npm = spawnSync(process.execPath, [NPM_CLI, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+      { cwd: installing, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', shell: false });
+    assert.strictEqual(npm.status, 0, `npm ci of ${version} failed: ${npm.error || npm.stderr}`);
+    try {
+      fs.renameSync(installing, packages);
+    } catch (error) {
+      if (!fs.existsSync(packages)) {
+        throw error;
+      }
+    }
+  } finally {
+    fs.rmSync(installing, { recursive: true, force: true });
+  }
+  return packages;
+}
+
+/** A project that only this test has, inside the folder of the packages, so that node finds them; it goes away with the test. */
+function install(t, version) {
+  const packages = packagesOf(version);
+  const project = fs.mkdtempSync(path.join(packages, 'project-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  fs.copyFileSync(path.join(packages, 'package.json'), path.join(project, 'package.json'));
   const adapter = path.join(project, 'node_modules', PACKAGE);
   fs.mkdirSync(adapter, { recursive: true });
   for (const name of ADAPTER_FILES) {
@@ -175,12 +200,12 @@ function run(name, project, files, ...options) {
   return { output, results, tests, outcomes: Object.fromEntries(results.map((line) => [line.case_id, line.outcome])) };
 }
 
-function checkVersion(name, version) {
-  const project = install(version);
+function checkVersion(t, name, version) {
+  const project = install(t, version);
   /** @type {{ devDependencies: Record<string, string> }} */
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, version, 'package.json'), 'utf8'));
   const wanted = fixture.devDependencies[name];
-  const real = JSON.parse(fs.readFileSync(path.join(project, 'node_modules', name, 'package.json'), 'utf8')).version;
+  const real = JSON.parse(fs.readFileSync(path.join(project, '..', 'node_modules', name, 'package.json'), 'utf8')).version;
   assert.strictEqual(real, wanted);
 
   const whole = run(name, project, { 'cart.test.js': CART, 'stock.test.js': BROKEN, 'prices.test.js': UNLOADED,
@@ -205,8 +230,8 @@ function checkVersion(name, version) {
 test('the Jest reporter keeps the result of every test case whose name jest-each filled in', veridgerCase('PG_LEDGER_MCP-TC-INT-10662',
   async (t) => {
     for (const version of versionsOf('jest')) {
-      await t.test(version, () => {
-        const ran = run('jest', install(version), { 'each.test.js': EACH });
+      await t.test(version, (each) => {
+        const ran = run('jest', install(each, version), { 'each.test.js': EACH });
         const expected = Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`SHOP-TC-UNIT-010${k + 1}`, k === 8 ? 'FAIL' : 'PASS']));
         assert.deepStrictEqual(ran.outcomes, expected, ran.output);
       });
@@ -220,7 +245,7 @@ async function checkVersions(t, name) {
     .match(new RegExp(`real runs of .*?\\b${name} (\\d+(?:(?:, | and )\\d+)*)`, 'i'));
   assert.deepStrictEqual(versions, documented[1].match(/\d+/g).map((major) => `${name}-${major}`));
   for (const version of versions) {
-    await t.test(version, () => checkVersion(name, version));
+    await t.test(version, (each) => checkVersion(each, name, version));
   }
 }
 
@@ -233,8 +258,8 @@ test('the Vitest reporter records what a real run of every supported version did
 test('the Vitest reporter keeps the result of every test case whose name a position or a row number filled in',
   veridgerCase('PG_LEDGER_MCP-TC-INT-10761', async (t) => {
     for (const version of versionsOf('vitest')) {
-      await t.test(version, () => {
-        const ran = run('vitest', install(version), { 'each.test.js': POSITIONS });
+      await t.test(version, (each) => {
+        const ran = run('vitest', install(each, version), { 'each.test.js': POSITIONS });
         assert.deepStrictEqual(ran.outcomes, { 'SHOP-TC-UNIT-0201': 'PASS', 'SHOP-TC-UNIT-0202': 'FAIL' }, ran.output);
       });
     }
