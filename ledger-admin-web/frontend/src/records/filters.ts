@@ -42,12 +42,16 @@ export function valueText(filter: Filter): string {
   return filter.value ?? "";
 }
 
+/** The number of rows that the address gives: a choice of the person, not a filter, so a link within a list keeps it. */
+export function useLimit(): string | null {
+  return new URLSearchParams(usePage().url.split("?", 2)[1]).get("limit");
+}
+
 export function useFilters({ path, filters, search, keep, own = {} }: FiltersProps) {
   const all: Filter[] = search ? [{ type: "text", ...search }, ...filters] : filters;
-  const { url } = usePage();
+  const limit = useLimit();
   const address = (changed: Query) => {
-    // the number of rows is a choice of the person, not a filter
-    const query: Query = { ...keep, ...own, limit: new URLSearchParams(url.split("?", 2)[1]).get("limit") };
+    const query: Query = { ...keep, ...own, limit };
     for (const filter of all) Object.assign(query, parametersOf(filter));
     return href(path, { ...query, ...changed });
   };

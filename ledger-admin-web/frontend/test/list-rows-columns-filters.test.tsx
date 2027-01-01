@@ -131,10 +131,15 @@ test(
       vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse),
       vi.spyOn(Storage.prototype, "removeItem").mockImplementation(refuse),
     ];
-    const chosen = renderHook(() => useTheme()).result;
-    act(() => setTheme("dark"));
-    expect(chosen.current).toBe("dark");
-    for (const one of blocked) one.mockRestore();
+    try {
+      const chosen = renderHook(() => useTheme()).result;
+      act(() => setTheme("dark"));
+      expect(chosen.current).toBe("dark");
+    } finally {
+      for (const one of blocked) one.mockRestore();
+      // the choice that the storage did not take stays with the module until one that it takes
+      act(() => setTheme("system"));
+    }
 
   let dark = false;
   let changed = () => {};

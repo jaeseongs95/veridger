@@ -133,7 +133,8 @@ export function Markdown({ text, under, className }: { text: string | null | und
         rehypePlugins={[[settle, under]]}
         components={{
           pre: CodeBlock,
-          a: ({ href, title, children }) => {
+          a: ({ href, title: written, children }) => {
+            const title = written && visible(written);
             if (isHttp(href)) {
               return (
                 <a href={href} title={title} rel="noopener noreferrer">

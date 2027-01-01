@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Enter that ends a composed letter in a list that is narrowed by typing, the modal dialogs, and the actions at their feet.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { kit } from "@/devices/desktop/kit";
@@ -31,7 +31,6 @@ const browser = (event: Event) => {
   event.preventDefault();
 };
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   window.removeEventListener("submit", browser);
   posted.length = 0;
