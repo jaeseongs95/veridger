@@ -173,7 +173,7 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8888")
     @DisplayName("reopen gives a folder that lets nobody in its private mode again, and refuses a link and a file")
     void aClosedFolderIsReopened() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
