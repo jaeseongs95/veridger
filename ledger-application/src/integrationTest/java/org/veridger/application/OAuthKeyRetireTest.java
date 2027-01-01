@@ -186,20 +186,27 @@ class OAuthKeyRetireTest {
         HeldTransaction<Integer> promoted = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("UPDATE oauth_signing_key SET key_state = 'ACTIVE' WHERE key_id = :kid")
                 .param("kid", old.keyId()).update());
-        int holder = promoted.awaitHeld();
-        Future<Retired> retiring = Parallel.start(
-                () -> ctx.bean(OAuthKeyAdminService.class).retire(old.keyId(), OAuthFlows.OWNER));
-        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
-        promoted.release();
+        try {
+            int holder = promoted.awaitHeld();
+            Future<Retired> retiring = Parallel.start(
+                    () -> ctx.bean(OAuthKeyAdminService.class).retire(old.keyId(), OAuthFlows.OWNER));
+            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+            promoted.release();
 
-        Throwable failure = org.assertj.core.api.Assertions.catchThrowable(retiring::get);
-        assertThat(failure.getCause()).isInstanceOfSatisfying(LedgerException.class,
-                refused -> assertThat(refused.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
-        assertThat(ctx.bean(OAuthSigningKeyRepository.class).findByKeyId(old.keyId()).orElseThrow().state())
-                .isEqualTo(OAuthKeyState.ACTIVE);
-        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :kid")
-                .param("kid", old.keyId()).query(Long.class).single()).as("the refused retirement is not audited")
-                .isZero();
+            Throwable failure = org.assertj.core.api.Assertions.catchThrowable(retiring::get);
+            assertThat(failure.getCause()).isInstanceOfSatisfying(LedgerException.class,
+                    refused -> assertThat(refused.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
+            assertThat(ctx.bean(OAuthSigningKeyRepository.class).findByKeyId(old.keyId()).orElseThrow().state())
+                    .isEqualTo(OAuthKeyState.ACTIVE);
+            assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :kid")
+                    .param("kid", old.keyId()).query(Long.class).single()).as("the refused retirement is not audited")
+                    .isZero();
+        } finally {
+            promoted.release();
+            // the held write made a second active key, which the shared database must not keep
+            ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'VERIFY_ONLY' WHERE key_id = :kid")
+                    .param("kid", old.keyId()).update();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9884")

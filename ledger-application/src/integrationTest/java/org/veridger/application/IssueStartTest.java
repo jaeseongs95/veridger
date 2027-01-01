@@ -31,8 +31,8 @@ import org.veridger.domain.rule.ReviewWork;
 @LedgerServiceTest
 class IssueStartTest {
 
-    private static void move(Scenario s, String actor, String issueId, long version, String to) {
-        s.bean(TransitionService.class).transition(actor, s.move("issue", issueId, version, to, null));
+    private static void start(Scenario s, String actor, String issueId, long version) {
+        s.bean(TransitionService.class).transition(actor, s.move("issue", issueId, version, "ACTIVE", null));
     }
 
     private static void review(Scenario s, String actor, String issueId, long version, String to) {
@@ -41,16 +41,16 @@ class IssueStartTest {
     }
 
     /** Records a deliverable of the issue that also reports it as resolved. */
-    private static void resolve(Scenario s, String issueId, char ref) {
+    private static void resolve(Scenario s, String issueId) {
         RecordDeliverableCommand command = RecordDeliverableCommand.of(Scenario.uuid(), "issue", issueId, "code_change",
-                Scenario.ref(ref), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, true);
+                Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, true);
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.justRead(command)));
     }
 
     private static @Nullable HistoryEntry moveTo(Scenario s, String issueId, IssueStatus to) {
         return s.history(HistoryEntity.ISSUE, issueId).stream().filter(row -> to.name().equals(row.toState()))
-                .reduce((first, last) -> last).orElse(null);
+                .reduce((_, last) -> last).orElse(null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10676")
@@ -60,7 +60,7 @@ class IssueStartTest {
     void anIssueIsStartedAndResolved(Scenario s) {
         SaveResult issue = s.newIssue("started");
 
-        move(s, Scenario.AUTHOR, issue.id(), 1, "ACTIVE");
+        start(s, Scenario.AUTHOR, issue.id(), 1);
 
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.ACTIVE);
         HistoryEntry started = moveTo(s, issue.id(), IssueStatus.ACTIVE);
@@ -73,7 +73,7 @@ class IssueStartTest {
                 .attention(AttentionService.AttentionQuery.of(s.projectId(), "OPEN_NO_OWNER", null, 100, null)).items())
                 .extracting(AttentionService.Item::id).contains(issue.id());
 
-        resolve(s, issue.id(), 'a');
+        resolve(s, issue.id());
 
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.RESOLVED);
         assertThat(moveTo(s, issue.id(), IssueStatus.RESOLVED)).isNotNull()
@@ -86,8 +86,8 @@ class IssueStartTest {
     void theSessionThatStartedCannotVerify(Scenario s) {
         SaveResult issue = s.newIssue("started by another");
         String starter = s.actorWith("issue", "verify");
-        move(s, starter, issue.id(), 1, "ACTIVE");
-        resolve(s, issue.id(), 'a');
+        start(s, starter, issue.id(), 1);
+        resolve(s, issue.id());
 
         Expect.fails(() -> review(s, starter, issue.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
 
@@ -101,7 +101,7 @@ class IssueStartTest {
             + "return can no longer be undone")
     void aReturnGoesToOpen(Scenario s) {
         SaveResult issue = s.newIssue("returned");
-        resolve(s, issue.id(), 'a');
+        resolve(s, issue.id());
         String reviewer = s.actorWith("issue", "verify");
         ConsoleTransitionService console = s.bean(ConsoleTransitionService.class);
 
@@ -110,7 +110,7 @@ class IssueStartTest {
 
         review(s, reviewer, issue.id(), 2, "OPEN");
         assertThat(console.choicesForLoaded("issue", issue.id(), "OPEN", 3, true).targets()).contains("ACTIVE");
-        move(s, Scenario.AUTHOR, issue.id(), 3, "ACTIVE");
+        start(s, Scenario.AUTHOR, issue.id(), 3);
 
         assertThat(s.bean(ReviewWorkRepository.class)
                 .page(ReviewWork.RETURNED, s.projectId(), ReviewWorkRepository.Search.NONE, 0L, 10).rows())

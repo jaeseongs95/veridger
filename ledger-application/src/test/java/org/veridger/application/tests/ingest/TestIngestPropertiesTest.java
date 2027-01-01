@@ -29,6 +29,10 @@ class TestIngestPropertiesTest {
         }
     }
 
+    private static TestIngestProperties withShardRows(int shardRows) {
+        return new TestIngestProperties(DataSize.ofBytes(1), Duration.ZERO, Duration.ofHours(1), shardRows);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1101")
     @Test
     void testIngestPropertiesValidatesEveryBoundaryAndProvidesDefaults() {
@@ -46,8 +50,8 @@ class TestIngestPropertiesTest {
                 .hasMessage("ledger.tests.ingest.budget-bytes must be positive");
         assertThat(refused(new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1))).containsExactly("retention");
         assertThat(refused(new TestIngestProperties(one, zero, zero, 1))).containsExactly("abandonAfter");
-        assertThat(refused(new TestIngestProperties(one, zero, oneHour, 0))).containsExactly("shardRows");
-        assertThat(refused(new TestIngestProperties(one, zero, oneHour, 100_001))).containsExactly("shardRows");
+        assertThat(refused(withShardRows(0))).containsExactly("shardRows");
+        assertThat(refused(withShardRows(100_001))).containsExactly("shardRows");
 
         // the deprecated settings of the numbers of staged files are still accepted, whatever it holds, and changes nothing
         Binder old = new Binder(new MapConfigurationPropertySource(Map.of("ledger.tests.ingest.staged-per-author", "0",

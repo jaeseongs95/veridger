@@ -50,10 +50,20 @@ public final class LedgerTestRunners {
         });
     }
 
+    /** A context on a database of its own, set up as {@code @LedgerServiceTest} sets one up: with the categories. */
+    private static ApplicationContextRunner installation(String... properties) {
+        return freshDatabase(properties)
+                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class);
+    }
+
+    /** A new migrated database with the categories, for a test of what the whole database holds. */
+    public static void installed(Consumer<LedgerAppContext> test) {
+        run(installation(), test::accept);
+    }
+
     /** A new migrated database with the categories, whose sessions run in {@code zone}. */
     public static void inZone(String zone, Consumer<LedgerAppContext> test) {
-        run(freshDatabase(ClonedDataSourceConfiguration.ZONE_PROPERTY + "=" + zone)
-                .withUserConfiguration(ClonedLedgerInfrastructure.class, LedgerTestCategories.class), test::accept);
+        run(installation(ClonedDataSourceConfiguration.ZONE_PROPERTY + "=" + zone), test::accept);
     }
 
     /** A fresh installation: a new migrated database whose category list is still empty. */

@@ -131,13 +131,14 @@ class OAuthConsentEdgeTest {
                 new ProjectGrantSelection("NOPE", List.of("issue_create"))), null), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
 
-        ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, "oauth:edge-skip", Arrays.asList(null,
+        String author = "oauth:edge-skip-" + s.code();
+        ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, author, Arrays.asList(null,
                 new ProjectGrantSelection(null, List.of("issue_create")), new ProjectGrantSelection(" ", List.of("issue_create")),
                 new ProjectGrantSelection(s.projectId(), null), new ProjectGrantSelection(s.projectId(), List.of()),
                 new ProjectGrantSelection(s.projectId(), Arrays.asList(null, " "))), " "), OAuthFlows.OWNER);
         assertThat(skipped.issuedGrants()).isZero();
 
-        ApprovalHandoff granted = consent.approve(new ApproveCommand(query, "oauth:edge-skip", List.of(
+        ApprovalHandoff granted = consent.approve(new ApproveCommand(query, author, List.of(
                 new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue_create"))), "edge note"),
                 OAuthFlows.OWNER);
         assertThat(granted.issuedGrants()).isEqualTo(1);
@@ -173,7 +174,7 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
     void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) {
-        List<String> widths = s.ctx().jdbc().sql("""
+        List<@Nullable String> widths = s.ctx().jdbc().sql("""
                 SELECT lower(table_name) || '=' || character_maximum_length FROM information_schema.columns
                 WHERE table_schema = current_schema AND lower(column_name) = 'client_state'
                 """).query(String.class).list();

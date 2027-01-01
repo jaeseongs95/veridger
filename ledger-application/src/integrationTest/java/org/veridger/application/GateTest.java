@@ -291,7 +291,7 @@ class GateTest {
         String other = s.otherProject();
         SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("task", "FREE-MV-" + Scenario.uuid().substring(0, 8), s.taskFields("t")));
-        String actor = "claude:mv" + Math.abs(grants.name().hashCode());
+        String actor = s.actorWithoutGrants();
         var projects = java.util.Map.of("source", s.projectId(), "target", other);
         grants.on().forEach(label -> s.grant(actor, projects.get(label), "task"));
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor,
@@ -315,7 +315,7 @@ class GateTest {
         fields.put("project_id", other);
         s.grant(Scenario.AUTHOR, other, "issue");
         SaveResult i2 = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields));
-        String actor = "claude:rel" + Math.abs(grants.name().hashCode());
+        String actor = s.actorWithoutGrants();
         var projects = java.util.Map.of("source", s.projectId(), "target", other);
         grants.on().forEach(label -> s.grant(actor, projects.get(label), "issue"));
         assertThat(Expect.outcome(() -> s.bean(LinkService.class).link(actor,
@@ -346,7 +346,7 @@ class GateTest {
     @MethodSource("expiries")
     @DisplayName("SVC-GATE-10: expiry is judged against the clock, equality is expired")
     void gate10_expiry(Expiry expiry, Scenario s) {
-        String actor = "claude:exp" + Math.abs(expiry.name().hashCode());
+        String actor = s.actorWithoutGrants();
         s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"),
                 expiry.expiresAt(), null), TestOwners.OWNER);
         s.ctx().clock().set(java.time.Instant.parse(expiry.at()));

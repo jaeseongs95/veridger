@@ -2,8 +2,6 @@
 
 package org.veridger.application.admin;
 
-import org.veridger.application.tests.RecordItems;
-import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;

@@ -63,12 +63,16 @@ class GrantPresetServiceTest {
         GrantService grants = s.bean(GrantService.class);
         JdbcClient jdbc = s.ctx().jdbc();
 
-        grants.grant(new GrantCommand("claude:preset-isolation", s.projectId(),
+        String author = s.actorWithoutGrants();
+        // preset names are one set for the whole database
+        String implementer = "구현 에이전트 " + s.code();
+        String reviewer = "검수 에이전트 " + s.code();
+        grants.grant(new GrantCommand(author, s.projectId(),
                 List.of("read", "issue_create"), null, "existing grant"), TestOwners.OWNER);
 
-        GrantPreset created = presets.create(new CreateCommand("  구현 에이전트  ", "  표준 구현용  ",
+        GrantPreset created = presets.create(new CreateCommand("  " + implementer + "  ", "  표준 구현용  ",
                 List.of("read", "issue_create", "task_update"), 30), TestOwners.OWNER);
-        assertThat(created.name()).isEqualTo("구현 에이전트");
+        assertThat(created.name()).isEqualTo(implementer);
         assertThat(created.description()).isEqualTo("표준 구현용");
         assertThat(created.defaultExpiryDays()).isEqualTo(30);
         assertThat(created.version()).isEqualTo(1L);
@@ -76,19 +80,19 @@ class GrantPresetServiceTest {
         assertThat(presets.list()).extracting(GrantPreset::id).contains(created.id());
 
         // Case & whitespace duplicate rejected
-        assertThatThrownBy(() -> presets.create(new CreateCommand("구현   에이전트", null, List.of("read"), null),
+        assertThatThrownBy(() -> presets.create(new CreateCommand("구현   에이전트 " + s.code(), null, List.of("read"), null),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
 
         // Update with stale version fails VERSION_CONFLICT
-        assertThatThrownBy(() -> presets.update(new UpdateCommand(created.id(), 99L, "구현 v2", null,
+        assertThatThrownBy(() -> presets.update(new UpdateCommand(created.id(), 99L, "구현 v2 " + s.code(), null,
                 List.of("read"), null), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
         // Update succeeds and increments version without modifying existing session_grant
-        GrantPreset updated = presets.update(new UpdateCommand(created.id(), 1L, "구현 에이전트 v2", "",
+        GrantPreset updated = presets.update(new UpdateCommand(created.id(), 1L, implementer + " v2", "",
                 List.of("read", "verify"), 14), TestOwners.OWNER);
         assertThat(updated.version()).isEqualTo(2L);
         assertThat(updated.description()).isNull();
@@ -101,11 +105,11 @@ class GrantPresetServiceTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
         // Update colliding with another preset's normalized name fails DUPLICATE_KEY
-        GrantPreset other = presets.create(new CreateCommand("검수 에이전트", null, List.of("read"), null),
+        GrantPreset other = presets.create(new CreateCommand(reviewer, null, List.of("read"), null),
                 TestOwners.OWNER);
         try {
             assertThat(other.defaultExpiryDays()).isNull();
-            assertThatThrownBy(() -> presets.update(new UpdateCommand(created.id(), 2L, "검수   에이전트", null,
+            assertThatThrownBy(() -> presets.update(new UpdateCommand(created.id(), 2L, "검수   에이전트 " + s.code(), null,
                     List.of("read"), null), TestOwners.OWNER))
                     .isInstanceOfSatisfying(ConflictException.class,
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
@@ -117,8 +121,8 @@ class GrantPresetServiceTest {
         assertThat(presets.list()).noneMatch(p -> p.id().equals(created.id()));
 
         // Existing session_grant remains intact (copy-on-apply)
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:preset-isolation' "
-                + "AND revoked_at IS NULL").query(Integer.class).single()).isEqualTo(2);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = :author AND revoked_at IS NULL")
+                .param("author", author).query(Integer.class).single()).isEqualTo(2);
 
         // Audit trail recorded all 3 actions
         List<@Nullable String> ops = jdbc.sql("SELECT operation FROM owner_audit WHERE subject = :id ORDER BY id")
