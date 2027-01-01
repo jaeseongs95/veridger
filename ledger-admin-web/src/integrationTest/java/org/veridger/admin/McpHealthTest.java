@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,6 +52,12 @@ class McpHealthTest {
     private final MockMvc mvc;
 
     private final StandInMcpServer mcp;
+
+    /** The stand-in is a bean of the context, which the classes of this context share. */
+    @AfterEach
+    void answerAgain() {
+        mcp.answer(Mode.UP);
+    }
 
     private static LedgerAdminProperties properties(@Nullable String url, Duration timeout) {
         return new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen", List.of("localhost"),
@@ -123,12 +130,14 @@ class McpHealthTest {
         }
         LedgerAdminProperties props = properties("http://localhost:" + closedPort + "/healthz", Duration.ofSeconds(1));
 
-        assertThat(client(props).status()).isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
+        try (HttpClient http = HttpClientConfiguration.mcpHealthHttpClient(props)) {
+            assertThat(client(props, http).status())
+                    .isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
+        }
     }
 
-    private static McpHealthClient client(LedgerAdminProperties props) {
-        return new McpHealthClient(props, HttpClientConfiguration.mcpHealthRestClient(props,
-                HttpClientConfiguration.mcpHealthHttpClient(props), RestClient.builder()));
+    private static McpHealthClient client(LedgerAdminProperties props, HttpClient http) {
+        return new McpHealthClient(props, HttpClientConfiguration.mcpHealthRestClient(props, http, RestClient.builder()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10277")
@@ -154,8 +163,10 @@ class McpHealthTest {
     void anUnusableAddressIsNotPrinted() {
         LedgerAdminProperties props = properties("http://127.0.0.1:1/healthz?token=secret-pw-0123&bad=%ZZ", Duration.ofSeconds(1));
 
-        assertThatThrownBy(() -> client(props)).hasMessageContaining("ledger.admin.mcp.health-url")
-                .hasMessageNotContaining("secret-pw-0123").hasNoCause();
+        try (HttpClient http = HttpClientConfiguration.mcpHealthHttpClient(props)) {
+            assertThatThrownBy(() -> client(props, http)).hasMessageContaining("ledger.admin.mcp.health-url")
+                    .hasMessageNotContaining("secret-pw-0123").hasNoCause();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0019")
@@ -163,10 +174,12 @@ class McpHealthTest {
     @DisplayName("ADM-046: without a configured URL the indicator says not configured and no request is made")
     void adm046_notConfigured() {
         LedgerAdminProperties props = properties(null, Duration.ofSeconds(1));
-        McpHealthClient client = client(props);
         int before = mcp.seen().size();
 
-        assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
+        try (HttpClient http = HttpClientConfiguration.mcpHealthHttpClient(props)) {
+            assertThat(client(props, http).status())
+                    .isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
+        }
         assertThat(mcp.seen()).hasSize(before);
     }
 
