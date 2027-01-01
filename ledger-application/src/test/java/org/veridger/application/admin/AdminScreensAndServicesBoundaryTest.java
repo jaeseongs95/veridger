@@ -177,13 +177,13 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(noMembersCard.members()).isZero();
         assertThat(noMembersCard.blocks()).isTrue();
 
-        // 3. >5 unmet cases + 1 satisfied case + missing case fallback -> hasMoreUnmet = true
+        // 3. more unmet cases than the page holds + 1 satisfied case + missing case fallback
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.of(
                 new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L, 0L)));
         Map<String, TestStanding> overflow = new LinkedHashMap<>();
         overflow.put("P1-TC-UNIT-0000", TestStanding.MET);
-        for (int i = 1; i <= 7; i++) {
-            overflow.put("P1-TC-UNIT-000" + i, TestStanding.FAIL);
+        for (int i = 1; i <= 30; i++) {
+            overflow.put(String.format("P1-TC-UNIT-%04d", i), TestStanding.FAIL);
         }
         stubShown(testGate, overflow);
         when(testCases.titlesOfProject(eq("P1"), any()))
@@ -191,18 +191,19 @@ class AdminScreensAndServicesBoundaryTest {
         TestsCards.TestsCardView overflowCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(overflowCard.milestoneName()).isEqualTo("v1.0");
-        assertThat(overflowCard.hasMoreUnmet()).isTrue();
-        assertThat(overflowCard.unmetPreview()).hasSize(5);
-        assertThat(overflowCard.unmetPreview().get(0).title()).isEqualTo("Title P1-TC-UNIT-0001");
-        assertThat(overflowCard.unmetPreview().get(1).title()).isEqualTo("P1-TC-UNIT-0002");
+        assertThat(overflowCard.unmet()).isEqualTo(30);
+        assertThat(overflowCard.unmetCases()).hasSize(25);
+        assertThat(overflowCard.unmetCases().get(0).title()).isEqualTo("Title P1-TC-UNIT-0001");
+        assertThat(overflowCard.unmetCases().get(1).title()).isEqualTo("P1-TC-UNIT-0002");
+        assertThat(overflowCard.metCases()).extracting(TestsCards.ScopeCaseView::caseId).containsExactly("P1-TC-UNIT-0000");
         assertThat(overflowCard.blocks()).isTrue();
 
-        // 4. All satisfied cases with gate off -> unmetPreview empty, blocks false
+        // 4. All satisfied cases with gate off -> unmetCases empty, blocks false
         when(attributes.of("P1")).thenReturn(enabledGateOff);
         stubShown(testGate, Map.of("c0", TestStanding.MET));
         TestsCards.TestsCardView metCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
-        assertThat(metCard.unmetPreview()).isEmpty();
+        assertThat(metCard.unmetCases()).isEmpty();
         assertThat(metCard.blocks()).isFalse();
     }
 
@@ -357,11 +358,11 @@ class AdminScreensAndServicesBoundaryTest {
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef), List.of(
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         when(testStandings.milestoneCounts("P1", "m-1")).thenReturn(new TestStandings.MilestoneCounts(15, 3, 11, 1));
-        when(testStandings.milestoneCases(eq("P1"), eq("m-1"), eq(MilestoneCaseView.UNMET), eq(null), eq(""), anyInt()))
+        when(testStandings.milestoneCases(eq("P1"), eq("m-1"), eq(MilestoneCaseView.UNMET), eq(null), eq(""), anyInt(),
+                eq(false)))
                 .thenReturn(new TestStandings.MilestoneCasePage(List.of(), null));
         Map<RecordChecks.Standing, Integer> counts = Map.of(RecordChecks.Standing.NO_CASE, 1);
-        when(recordChecks.milestone("P1", "m-1")).thenReturn(new RecordChecks.Coverage("P1", "m-1",
-                List.of(new RecordChecks.OfKind(HistoryEntity.TASK, List.of(), counts, List.of()))));
+        when(recordChecks.milestoneCounts(eq("P1"), eq("m-1"), any())).thenReturn(Map.of(HistoryEntity.TASK, counts));
         PageModel withTests = screens.page(testCasesPage());
         assertThat(withTests.attributes()).containsEntry("kind", "test_case").containsEntry("total", 12L)
                 .containsEntry("tests", new MilestoneCasesTab.MilestoneTestsView(true, false, false, 15, 3, 11, 1, 12))
@@ -379,7 +380,7 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(screens.page(testCasesPage()).attributes()).containsEntry("recordCoverage",
                 new MilestoneReleaseChecks.RecordCounts(
                         List.of(new MilestoneReleaseChecks.KindCounts(HistoryEntity.ISSUE, read))));
-        verify(recordChecks).milestone("P1", "m-1");
+        verify(recordChecks).milestoneCounts(eq("P1"), eq("m-1"), any());
     }
 
     private static MilestoneWorkspaceScreens.WorkspaceRequest testCasesPage() {

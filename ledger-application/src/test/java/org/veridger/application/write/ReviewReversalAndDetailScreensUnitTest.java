@@ -75,6 +75,33 @@ class ReviewReversalAndDetailScreensUnitTest {
     private static final String REVIEWER_LOGIN = Channel.REVIEWER.login();
     private static final String AUTHOR_LOGIN = Channel.AUTHOR.login();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8938")
+    @Test
+    @DisplayName("the last returns of several records are read with one statement of their history")
+    void lastReturnsReadTheHistoriesAtOnce() {
+        HistoryRepository history = mock(HistoryRepository.class);
+        VerificationRepository verifications = mock(VerificationRepository.class);
+        ReviewReversals reversals = TestBeans.assemble(ReviewReversals.class, List.of(mock(DeliverableRepository.class),
+                mock(IssueCaseRepository.class), mock(HistoryQueryRepository.class), history, verifications));
+        List<String> ids = List.of("PRJ-I-0001", "PRJ-I-0002", "PRJ-I-0003");
+        List<String> returned = ids.subList(0, 2);
+        when(verifications.returnedAmong(DeliverableTarget.ISSUE, ids)).thenReturn(returned);
+        when(history.findByEntityAndEntityIdInOrderById(HistoryEntity.ISSUE, returned))
+                .thenReturn(List.of(returnOf(10L, "PRJ-I-0001"), returnOf(11L, "PRJ-I-0002"), returnOf(12L, "PRJ-I-0001")));
+
+        assertThat(reversals.lastReturns(HistoryEntity.ISSUE, ids)).containsOnlyKeys("PRJ-I-0001", "PRJ-I-0002")
+                .extractingByKey("PRJ-I-0001").extracting(HistoryEntry::id).isEqualTo(12L);
+
+        verify(history, never()).findByEntityAndEntityIdOrderById(any(), anyString());
+        verify(verifications, never()).lastReturn(any(), anyString());
+    }
+
+    private static HistoryEntry returnOf(long id, String issueId) {
+        return new HistoryEntry(id, T1, AuthorId.OWNER, REVIEWER_LOGIN, ActorAssurance.DECLARED, HistoryEntity.ISSUE, issueId,
+                HistoryOp.TRANSITION, "RESOLVED", "OPEN", null, null, "valid reason for return", null, null, null,
+                OperationKey.parse("op-" + id), null);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6029")
     @Test
     @DisplayName("ReviewReversals fast path uses lightweight queries and batched child checks without loading full blobs")

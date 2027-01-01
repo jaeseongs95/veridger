@@ -5,6 +5,7 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,10 @@ import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.RecordingDataSource;
 
@@ -37,6 +42,10 @@ class PageQueryCountTest {
     private final CommonCodeService codes;
 
     private final DataSource dataSource;
+
+    private final MilestoneService milestones;
+
+    private final ProjectAttributeService attributes;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10766")
     @Test
@@ -61,6 +70,40 @@ class PageQueryCountTest {
         Map<String, Integer> after = statementsOf(browser, screens);
 
         assertThat(after).isEqualTo(before);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10819")
+    @Test
+    @DisplayName("the page of a milestone reads the attributes of its project once, and no statement for each of its records")
+    void statementsOfAMilestone() throws Exception {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        seeds.milestone(project, "counted");
+        linkRecords(project, 1);
+        Map<String, String> screen = Map.of("milestone", "/milestones/workspace?project=" + project.project()
+                + "&milestoneId=" + seeds.milestoneId(project, "counted"));
+        Browser browser = Browser.signedIn(mvc);
+
+        Map<String, Integer> before = statementsOf(browser, screen);
+        linkRecords(project, 3);
+        Map<String, Integer> after = statementsOf(browser, screen);
+
+        assertThat(after).isEqualTo(before);
+        assertThat(((RecordingDataSource) dataSource).statements())
+                .filteredOn(statement -> statement.contains("FROM project_attr_def")).hasSize(1);
+    }
+
+    private void linkRecords(Seeded project, int each) {
+        for (int number = 1; number <= each; number++) {
+            link(HistoryEntity.ISSUE, seeds.issue(project, "a counted issue " + number));
+            link(HistoryEntity.SPEC, seeds.spec(project, "a counted spec " + number));
+            link(HistoryEntity.TASK, seeds.task(project, "a counted task " + number));
+        }
+    }
+
+    private void link(HistoryEntity kind, String id) {
+        milestones.changeItemMilestone(kind, id, "counted", true);
     }
 
     private Map<String, Integer> statementsOf(Browser browser, Map<String, String> screens) throws Exception {

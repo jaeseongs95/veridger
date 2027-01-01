@@ -2,7 +2,7 @@
 // What the runs and the work pages show of the test cases: one run, the tests card of a record and the cases of a milestone.
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { allTabs, dialog, headAction, openPage, openPanel, openPart, openRow, sample, takeAction, withProps } from "./page";
 
 veridgerKind("UNIT");
@@ -53,8 +53,8 @@ test("the tests card says where each item stands and lists the met, unmet, retir
     await taskPage({
       met: 1,
       unmet: 1,
-      unmetPreview: [{ caseId: "CASE-FAIL", title: "Ships to the address", standing: "FAIL" }],
-      metCases: ["CASE-PASS"],
+      unmetCases: [{ caseId: "CASE-FAIL", title: "Ships to the address", standing: "FAIL" }],
+      metCases: [{ caseId: "CASE-PASS", title: "Takes the payment", standing: "MET" }],
       retired: ["CASE-OLD"],
       items: [{ no: 1, text: "Pays", caseIds: ["CASE-PASS"], standing: "MET" }, { no: 2, text: "Audits", caseIds: [], standing: "NO_CASE" }],
       dropped: [{ caseId: "CASE-GONE", title: "The export keeps its columns", droppedBy: "codex:one", droppedAt: "2026-12-01T00:00:00Z", reason: "The export was removed" }],
@@ -106,7 +106,7 @@ test("with the test gate off the status dialog of a completion says so and asks 
 }));
 
 test("a task without a test scope says that none is attached", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8566", async () => {
-  const { user } = await openPage(await taskPage({ hasScope: false, members: 0, unmetPreview: [], unmetRest: [], links: [], items: [] }));
+  const { user } = await openPage(await taskPage({ hasScope: false, members: 0, unmetCases: [], metCases: [], links: [], items: [] }));
 
   expect((await openPanel(user, "Tests")).textContent).toContain("No test scope attached.");
 }));
@@ -161,4 +161,23 @@ test("the status dialog of a completion says what the test gate still misses: an
 
   expect(box.textContent).toContain("This item has no test scope, or its scope matches no active test cases linked to the milestone.");
   expect(box.textContent).toContain("The coverage gate finds this record not checked by its test cases in: 3.0.0.");
+}));
+
+test("the card fetches the unmet cases that the page does not hold when the person turns past them", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8937", async () => {
+  const one = (no: number) => ({ caseId: `CASE-${100 + no}`, title: `Case number ${100 + no}`, standing: "NOT_RUN" });
+  const page = await taskPage({ met: 0, unmet: 27, members: 27, unmetCases: Array.from({ length: 25 }, (_, no) => one(no)), metCases: [], asked: [] });
+  const { user } = await openPage(page);
+  const asked: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address) => {
+    asked.push(String(address));
+    return Response.json([one(25), one(26)]);
+  });
+  const card = await openPanel(user, "Tests");
+  const next = () => within(card).getByRole("button", { name: "Next" });
+  while (!next().hasAttribute("disabled")) await user.click(next());
+
+  expect(await within(card).findByRole("link", { name: "Case number 126" })).toBeTruthy();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain("/tasks/cases?");
+  expect(asked[0]).toContain("from=25");
 }));

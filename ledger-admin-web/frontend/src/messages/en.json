@@ -1281,6 +1281,7 @@
   "testsCard.recheck": "Item changed: check again",
   "testsCard.outside": "Named cases outside the milestone",
   "testsCard.retired": "Named cases that were retired",
+  "testsCard.casesFailed": "The cases could not be loaded. Turn the page again.",
   "testsCard.retiredHint": "They no longer count in the scope. When no other case is left, complete the item with a reason.",
   "testsCard.milestoneLeft": "This item left the milestone that its test links read: move its test scope to the milestone it is in now.",
   "testsCard.move.title": "Move to another milestone",

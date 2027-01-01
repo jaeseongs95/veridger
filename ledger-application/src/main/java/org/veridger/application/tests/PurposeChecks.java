@@ -87,23 +87,42 @@ public class PurposeChecks {
     public List<PurposeCheck> ofMilestone(String project, String milestoneId, List<PurposeRepository.Purpose> ofProject) {
         List<PurposeRepository.Purpose> confirmed = ofProject.stream()
                 .filter(p -> p.state() == PurposeState.CONFIRMED).toList();
-        return confirmed.isEmpty() ? List.of() : checks(project, milestoneId, confirmed).stream()
+        return sorted(project, milestoneId, confirmed, null);
+    }
+
+    /** As {@link #ofMilestone(String, String)}, for a page that hands down what it has read already. */
+    public List<PurposeCheck> ofMilestone(String project, String milestoneId, PageReads reads) {
+        List<PurposeRepository.Purpose> confirmed = purposes.ofProject(project).stream()
+                .filter(p -> p.state() == PurposeState.CONFIRMED).toList();
+        return sorted(project, milestoneId, confirmed, reads);
+    }
+
+    private List<PurposeCheck> sorted(String project, String milestoneId, List<PurposeRepository.Purpose> confirmed,
+            @Nullable PageReads reads) {
+        return confirmed.isEmpty() ? List.of() : checks(project, milestoneId, confirmed, reads).stream()
                 .sorted(Comparator.comparing(PurposeCheck::standing)).toList();
     }
 
     /** One purpose of a project as it stands in a milestone. */
     public PurposeCheck of(String project, String milestoneId, PurposeRepository.Purpose purpose) {
-        return checks(project, milestoneId, List.of(purpose)).getFirst();
+        return checks(project, milestoneId, List.of(purpose), null).getFirst();
     }
 
-    private List<PurposeCheck> checks(String project, String milestoneId, List<PurposeRepository.Purpose> list) {
+    private List<PurposeCheck> checks(String project, String milestoneId, List<PurposeRepository.Purpose> list,
+            @Nullable PageReads reads) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(project, HistoryEntity.PURPOSE.name(),
                 list.stream().map(PurposeRepository.Purpose::id).toList());
         List<String> caseIds = linked.values().stream().flatMap(List::stream)
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
                 .map(TestScopeRepository.Link::pattern).distinct().toList();
         Map<String, TestCaseRepository.Case> loaded = cases.cases(caseIds);
-        TestStandings.Scoped scoped = standings.ofScopes(project, Map.of(milestoneId, caseIds)).get(milestoneId);
+        Map<String, List<String>> asked = Map.of(milestoneId, caseIds);
+        if (reads != null) {
+            // the cases are read whole above, so their states are not read again
+            reads.know(project, loaded.values());
+        }
+        TestStandings.Scoped scoped = (reads == null ? standings.ofScopes(project, asked)
+                : standings.ofScopes(project, asked, reads)).get(milestoneId);
         Map<String, TestStanding> standing = scoped == null ? Map.of() : scoped.standings();
         Map<String, TestRunRepository.CaseState> latest = scoped == null ? Map.of() : scoped.states();
         Map<String, TestRunRepository.Run> runOf = runs.runsAmong(latest.values().stream()

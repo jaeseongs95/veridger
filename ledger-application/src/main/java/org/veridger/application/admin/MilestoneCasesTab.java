@@ -41,14 +41,13 @@ public class MilestoneCasesTab {
             int notRun, int unmet) {
     }
 
-    private final ProjectAttributeService attributes;
     private final TestStandings testStandings;
     private final TestScopeDropRepository testScopeDrops;
     private final Cursors cursors;
 
     /** Puts the rows and the choices of the tab into the model of the page. */
     void put(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone,
-            MilestoneTestsView tests, List<MilestoneService.Milestone> all) {
+            MilestoneTestsView tests, List<MilestoneService.Milestone> all, ProjectAttributes attrs) {
         long dropped = testScopeDrops.countOfMilestone(milestone.id());
         List<ViewChoice> views = new ArrayList<>(List.of(new ViewChoice(MilestoneCaseView.UNMET.token(), tests.unmet()),
                 new ViewChoice(MilestoneCaseView.FAILED.token(), tests.failed()),
@@ -77,7 +76,8 @@ public class MilestoneCasesTab {
         ItemsFilter filter = new ItemsFilter(project, milestone.id(), HistoryEntity.TEST_CASE.token(), view.token(), contains);
         String after = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter).map(Cursors.Position::id)
                 .orElse("");
-        var found = testStandings.milestoneCases(project, milestone.id(), view, contains, after, request.limit());
+        var found = testStandings.milestoneCases(project, milestone.id(), view, contains, after, request.limit(),
+                attrs.testCiGate());
         long counted = switch (view) {
             case UNMET -> tests.unmet();
             case FAILED -> tests.failed();
@@ -117,8 +117,7 @@ public class MilestoneCasesTab {
     }
 
     /** What the milestone counts of its test cases. */
-    MilestoneTestsView tests(String project, String milestoneId) {
-        ProjectAttributes attrs = attributes.of(project);
+    MilestoneTestsView tests(String project, String milestoneId, ProjectAttributes attrs) {
         if (!attrs.testsEnabled()) {
             return new MilestoneTestsView(false, false, false, 0, 0, 0, 0, 0);
         }

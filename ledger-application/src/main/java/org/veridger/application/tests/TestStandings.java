@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -43,6 +44,8 @@ public class TestStandings {
 
     /** The most candidate rows one query of {@link #milestoneCases} reads after its first page. */
     private static final int MAX_CANDIDATE_PAGE = 1000;
+    /** A scope with more cases reads the cases of the whole milestone in one statement, not its own in several. */
+    private static final int WHOLE_MILESTONE_ABOVE = 500;
 
     private final TestCaseRepository cases;
     private final TestRunRepository runs;
@@ -99,17 +102,30 @@ public class TestStandings {
         if (caseIds == null || caseIds.isEmpty()) {
             return Map.of();
         }
-        Map<String, TestCaseRepository.MilestoneLink> links = cases.milestoneLinksAmong(project, milestoneId, caseIds);
-        if (links.isEmpty()) {
-            return Map.of();
+        boolean whole = caseIds.size() > WHOLE_MILESTONE_ABOVE;
+        List<String> enabled;
+        if (whole) {
+            Set<String> candidates = cases.scopeCandidatesOfMilestone(project, milestoneId).stream()
+                    .map(TestCaseRepository.ScopeCandidate::id).collect(Collectors.toSet());
+            enabled = caseIds.stream().filter(candidates::contains).toList();
+        } else {
+            Map<String, TestCaseRepository.MilestoneLink> links = cases.milestoneLinksAmong(project, milestoneId, caseIds);
+            if (links.isEmpty()) {
+                return Map.of();
+            }
+            enabled = enabled(caseIds, links, cases.states(project, links.keySet()));
         }
-        List<String> enabled = enabled(caseIds, links, cases.states(project, links.keySet()));
         if (enabled.isEmpty()) {
             return Map.of();
         }
         boolean includeCi = includeCi(project);
-        Map<String, TestRunRepository.CaseState> states = runs.countedStatesAmong(project, milestoneId, enabled,
-                includeCi);
+        Map<String, TestRunRepository.CaseState> states;
+        if (whole) {
+            states = runs.countedStates(project, milestoneId, includeCi);
+            states.keySet().retainAll(new HashSet<>(enabled));
+        } else {
+            states = runs.countedStatesAmong(project, milestoneId, enabled, includeCi);
+        }
         return standings(project, milestoneId, enabled, states, since, includeCi);
     }
 
@@ -138,6 +154,16 @@ public class TestStandings {
      * with the number of milestones, except for those that have a pass on retry, whose window is read for each.
      */
     public Map<String, Scoped> ofScopes(String project, Map<String, ? extends Collection<String>> casesByMilestone) {
+        return scopes(project, casesByMilestone, null);
+    }
+
+    /** As {@link #ofScopes(String, Map)}, for a page that hands down what it has read already. */
+    Map<String, Scoped> ofScopes(String project, Map<String, ? extends Collection<String>> casesByMilestone, PageReads reads) {
+        return scopes(project, casesByMilestone, reads);
+    }
+
+    private Map<String, Scoped> scopes(String project, Map<String, ? extends Collection<String>> casesByMilestone,
+            @Nullable PageReads reads) {
         Set<String> all = new LinkedHashSet<>();
         casesByMilestone.values().forEach(all::addAll);
         if (all.isEmpty()) {
@@ -146,8 +172,8 @@ public class TestStandings {
         Map<String, Map<String, TestCaseRepository.MilestoneLink>> links = new HashMap<>();
         cases.milestoneLinksAmong(project, casesByMilestone.keySet(), all)
                 .forEach(l -> links.computeIfAbsent(l.milestoneId(), _ -> new HashMap<>()).put(l.caseId(), l));
-        Map<String, TestCaseState> loaded = cases.states(project, all);
-        boolean includeCi = includeCi(project);
+        Map<String, TestCaseState> loaded = reads == null ? cases.states(project, all) : reads.states(cases, project, all);
+        boolean includeCi = reads == null ? includeCi(project) : reads.includeCi();
         Map<String, Map<String, TestRunRepository.CaseState>> states = runs.countedStatesAmong(project,
                 casesByMilestone.keySet(), all, includeCi);
         Map<String, Scoped> out = new HashMap<>();
@@ -183,8 +209,7 @@ public class TestStandings {
     }
 
     /** As {@link #tally(String, String)}, of only the cases that the issues and tasks of the milestone ask for, each once. */
-    public TestTally scopedTally(String project, String milestoneId) {
-        boolean includeCi = includeCi(project);
+    TestTally scopedTally(String project, String milestoneId, boolean includeCi) {
         return tally(project, milestoneId, runs.scopedStateCounts(project, milestoneId, includeCi), includeCi);
     }
 
@@ -231,7 +256,15 @@ public class TestStandings {
      */
     public MilestoneCasePage milestoneCases(String project, String milestoneId, MilestoneCaseView view,
             @Nullable String contains, String after, int limit) {
-        boolean includeCi = includeCi(project);
+        return milestoneCases(project, milestoneId, view, contains, after, limit, includeCi(project));
+    }
+
+    /**
+     * As {@link #milestoneCases(String, String, MilestoneCaseView, String, String, int)}, for a caller that has read whether CI
+     * runs count.
+     */
+    public MilestoneCasePage milestoneCases(String project, String milestoneId, MilestoneCaseView view,
+            @Nullable String contains, String after, int limit, boolean includeCi) {
         List<MilestoneCase> found = shownCases(project, milestoneId, view, after, limit + 1, includeCi,
                 (from, batch) -> cases.milestoneCasePage(project, milestoneId, view, contains, from, batch, includeCi));
         List<MilestoneCase> page = found.size() > limit ? found.subList(0, limit) : found;

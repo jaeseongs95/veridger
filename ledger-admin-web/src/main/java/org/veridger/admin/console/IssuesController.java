@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.DetailScreens;
@@ -19,6 +20,7 @@ import org.veridger.application.admin.DetailScreens.MoveForm;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.DetailScreens.WithdrawForm;
 import org.veridger.application.admin.ListScreens;
+import org.veridger.application.admin.TestsCards.ScopeCaseView;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -89,6 +91,13 @@ public class IssuesController {
         details.moveScope(owner, new MoveForm(HistoryEntity.ISSUE, id, projectId, milestoneId, reason, operationKey),
                 pages.failure(request, "issue", Pages.REASON_INPUTS));
         return FlashKeys.redirect(flash, "testsCard.move.done", "/issues/{id}#tests-card");
+    }
+
+    /** The next cases of a list of the tests card of the issue, as its page asks for them. */
+    @GetMapping("/issues/{id}/cases")
+    @ResponseBody
+    List<ScopeCaseView> cases(@PathVariable("id") String id, @RequestParam boolean met, @RequestParam int from) {
+        return details.scopeCases(HistoryEntity.ISSUE, id, met, from);
     }
 
     /** The owner takes back the request of a reviewer for a test case; a refusal shows the page again with the reason of it. */

@@ -634,6 +634,11 @@ public class TestCaseRepository {
         };
     }
 
+    /** Those of {@link #scopeCandidatesOfMilestone} that are among {@code ids}. */
+    public List<ScopeCandidate> scopeCandidatesAmong(String project, String milestoneId, Collection<String> ids) {
+        return InLists.chunks(ids).stream().flatMap(chunk -> candidatesAmong(project, milestoneId, chunk).stream()).toList();
+    }
+
     private List<ScopeCandidate> candidatesAmong(String project, String milestoneId, List<String> ids) {
         return candidates(jdbc.sql(CANDIDATE_CASE + CANDIDATE_LINKS + " AND m.case_id IN (:ids)").param("ids", ids),
                 project, milestoneId);

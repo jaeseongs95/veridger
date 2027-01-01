@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.model.Deliverable;
@@ -65,7 +67,11 @@ class ReviewReversals {
         if (verifications.lastReturn(DeliverableTarget.of(entity), id).isEmpty()) {
             return Optional.empty();
         }
-        List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(entity, id);
+        return standingOf(entity, id, historyRows.findByEntityAndEntityIdOrderById(entity, id));
+    }
+
+    /** The last return among the history of a record, oldest first, that no reviewer undid. */
+    private Optional<HistoryEntry> standingOf(HistoryEntity entity, String id, List<HistoryEntry> entries) {
         Map<Long, Long> undone = undoneReturns(entity, id, entries);
         return entries.reversed().stream()
                 .filter(row -> row.op() == HistoryOp.TRANSITION && isReturnInto(row, row.toState())
@@ -73,11 +79,19 @@ class ReviewReversals {
                 .findFirst();
     }
 
-    /** As {@link #lastReturn} for several records: only those that a reviewer ever returned have their history read. */
+    /**
+     * As {@link #lastReturn} for several records: only those that a reviewer ever returned have their history read, all with
+     * one statement per part of the list.
+     */
     Map<String, HistoryEntry> lastReturns(HistoryEntity entity, Collection<String> ids) {
         Map<String, HistoryEntry> out = new HashMap<>();
-        verifications.returnedAmong(DeliverableTarget.of(entity), ids)
-                .forEach(id -> lastReturn(entity, id).ifPresent(row -> out.put(id, row)));
+        Collection<String> returned = verifications.returnedAmong(DeliverableTarget.of(entity), ids);
+        if (returned.isEmpty()) {
+            return out;
+        }
+        InLists.read(returned, chunk -> historyRows.findByEntityAndEntityIdInOrderById(entity, chunk)).stream()
+                .collect(Collectors.groupingBy(HistoryEntry::entityId))
+                .forEach((id, entries) -> standingOf(entity, id, entries).ifPresent(row -> out.put(id, row)));
         return out;
     }
 

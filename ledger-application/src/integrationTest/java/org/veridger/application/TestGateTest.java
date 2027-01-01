@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.LockWaits;
 
@@ -705,7 +708,7 @@ class TestGateTest {
         assertThat(returned.met()).isZero();
         assertThat(returned.unmet()).isEqualTo(1);
         assertThat(returned.blocks()).isTrue();
-        assertThat(returned.unmetPreview()).containsExactly(new TestsCards.UnmetScopeCaseView(one, "card::one", "NOT_RUN"));
+        assertThat(returned.unmetCases()).containsExactly(new TestsCards.ScopeCaseView(one, "card::one", "NOT_RUN"));
 
         later(s);
         publish(s, "PASS", "card::one");
@@ -713,8 +716,30 @@ class TestGateTest {
 
         assertThat(again.met()).isEqualTo(1);
         assertThat(again.blocks()).isFalse();
-        assertThat(again.metCases()).containsExactly(one);
-        assertThat(again.caseTitles()).containsEntry(one, "card::one");
+        assertThat(again.metCases()).containsExactly(new TestsCards.ScopeCaseView(one, "card::one", "MET"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10818")
+    @Test
+    @DisplayName("the card of a task holds the first cases of a long scope, and the rest is read part by part in the same order")
+    void theCardHoldsTheFirstCasesAndTheRestIsRead(Scenario s) {
+        enable(s);
+        String[] tests = IntStream.range(0, 30).mapToObj(i -> "many::t" + (100 + i)).toArray(String[]::new);
+        sync(s, tests);
+        String task = taskIn(s);
+        scope(s, task, "many");
+
+        TestsCards.TestsCardView card = card(s, task);
+        List<TestsCards.ScopeCaseView> rest =
+                s.bean(DetailScreens.class).scopeCases(HistoryEntity.TASK, task, false, card.unmetCases().size());
+
+        assertThat(card.unmet()).isEqualTo(30);
+        assertThat(card.unmetCases()).hasSize(25);
+        assertThat(Stream.concat(card.unmetCases().stream(), rest.stream()).map(TestsCards.ScopeCaseView::caseId))
+                .hasSize(30).doesNotHaveDuplicates()
+                .isSortedAccordingTo(IdOrder.BY_NUMBER);
+        assertThat(s.bean(DetailScreens.class).scopeCases(HistoryEntity.TASK, task, true, 0)).isEmpty();
+        assertThat(s.bean(DetailScreens.class).scopeCases(HistoryEntity.TASK, "no-such-task", false, 0)).isEmpty();
     }
 
     private static TestsCards.TestsCardView card(Scenario s, String task) {

@@ -22,10 +22,12 @@ import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
 import org.veridger.application.tests.MilestoneItemTests;
+import org.veridger.application.tests.PageReads;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneCaseView;
@@ -88,6 +90,7 @@ public class MilestoneWorkspaceScreens {
     private final TestRunScreens runScreens;
     private final MilestoneReleaseChecks releaseChecks;
     private final ConsoleTestService consoleTests;
+    private final ProjectAttributeService attributes;
     private final Cursors cursors;
 
     @Transactional(readOnly = true)
@@ -187,7 +190,10 @@ public class MilestoneWorkspaceScreens {
         MilestoneService.Listing listing = milestones.listing(project, entry -> Objects.equals(entry.id(), milestoneId));
         Readiness milestone = listing.readiness().stream().findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
-        MilestoneTestsView tests = casesTab.tests(project, milestone.id());
+        // read once and handed down to every part of the page
+        ProjectAttributes attrs = attributes.of(project);
+        PageReads reads = PageReads.of(attrs);
+        MilestoneTestsView tests = casesTab.tests(project, milestone.id(), attrs);
         HistoryEntity kind = kind(request.kind());
         if (!tests.enabled() && (kind == HistoryEntity.TEST_CASE || kind == HistoryEntity.TEST_RUN)) {
             // the project keeps no tests (any more), so it has no such tab
@@ -198,14 +204,15 @@ public class MilestoneWorkspaceScreens {
         model.put("projectName", choices.projectName(project));
         model.put("milestone", milestone);
         model.put("tests", tests);
-        model.put("itemTests", itemTests.of(project, milestone.id()));
-        releaseChecks.put(model, project, milestone.id(), tests.enabled(), listing.coverage().get(milestone.id()));
+        model.put("itemTests", itemTests.of(project, milestone.id(), attrs));
+        releaseChecks.put(model, project, milestone.id(), tests.enabled(), listing.coverage().get(milestone.id()),
+                reads);
         model.put("kind", kind.token());
         model.put("tabs", tabs(project, milestone, tests));
         model.put("q", TestScreens.cleanQuery(request.q()));
         model.put("operationKey", FormOperationKey.fresh());
         switch (kind) {
-            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, listing.all());
+            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, listing.all(), attrs);
             case TEST_RUN -> putRuns(model, request, project, milestone);
             default -> putItems(model, request, project, milestone, kind);
         }

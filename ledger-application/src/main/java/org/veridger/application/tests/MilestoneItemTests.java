@@ -5,6 +5,7 @@ package org.veridger.application.tests;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.TestTally;
 
 /**
@@ -27,10 +28,15 @@ public class MilestoneItemTests {
 
     /** The count of a milestone; none when the test gate is off. */
     public Count of(String project, String milestoneId) {
-        if (!attributes.of(project).testGate()) {
+        return of(project, milestoneId, attributes.of(project));
+    }
+
+    /** As {@link #of(String, String)}, for a page that has read the attributes of the project. */
+    public Count of(String project, String milestoneId, ProjectAttributes read) {
+        if (!read.testGate()) {
             return Count.NONE;
         }
-        TestTally tally = standings.scopedTally(project, milestoneId);
+        TestTally tally = standings.scopedTally(project, milestoneId, read.testCiGate());
         return new Count(tally.members(), tally.met());
     }
 }

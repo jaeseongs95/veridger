@@ -191,9 +191,11 @@ public class TestGate {
      */
     private Unheld unheld(TestScopeRepository.Owner owner, String project, String milestone,
             List<TestScopeRepository.Link> links, Set<String> members) {
-        List<String> missing = links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
-                .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id))
-                .filter(id -> cases.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, id).isEmpty()).toList();
+        List<String> absent = links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
+                .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id)).toList();
+        Set<String> could = cases.scopeCandidatesAmong(project, milestone, absent).stream()
+                .map(TestCaseRepository.ScopeCandidate::id).collect(Collectors.toSet());
+        List<String> missing = absent.stream().filter(id -> !could.contains(id)).toList();
         if (missing.isEmpty()) {
             return new Unheld(List.of(), List.of());
         }

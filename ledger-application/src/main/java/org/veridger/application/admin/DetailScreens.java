@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.TestsCards.ScopeCaseView;
 import org.veridger.application.admin.TestsCards.TestsCardView;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.DetailService;
@@ -78,6 +79,17 @@ public class DetailScreens {
     @Transactional(readOnly = true)
     public PageModel task(String id) {
         return withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null);
+    }
+
+    /**
+     * The cases of the scope of an issue or a task after the first {@code from} of its met or unmet ones, which its page asks
+     * for when the person turns the pages of that list; none for a record that is not there.
+     */
+    @Transactional(readOnly = true)
+    public List<ScopeCaseView> scopeCases(HistoryEntity entity, String id, boolean met, int from) {
+        var found = entity == HistoryEntity.ISSUE ? lookup.issues(List.of(id)) : lookup.tasks(List.of(id));
+        return found.stream().findFirst().map(EntityLookupRepository.Found::projectId)
+                .map(project -> testsCards.cases(entity, id, project, met, from)).orElse(List.of());
     }
 
     /** Attaches the issue to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */

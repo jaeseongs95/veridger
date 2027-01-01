@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.DetailScreens;
@@ -18,6 +19,7 @@ import org.veridger.application.admin.DetailScreens.MoveForm;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.DetailScreens.WithdrawForm;
 import org.veridger.application.admin.ListScreens;
+import org.veridger.application.admin.TestsCards.ScopeCaseView;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -72,6 +74,13 @@ public class TasksController {
                 new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "task", Pages.REASON_INPUTS)), "/tasks/detail");
+    }
+
+    /** The next cases of a list of the tests card of the task, as its page asks for them. */
+    @GetMapping("/tasks/cases")
+    @ResponseBody
+    List<ScopeCaseView> cases(@RequestParam("id") String id, @RequestParam boolean met, @RequestParam int from) {
+        return details.scopeCases(HistoryEntity.TASK, id, met, from);
     }
 
     /** The owner takes back the request of a reviewer for a test case; a refusal shows the page again with the reason. */

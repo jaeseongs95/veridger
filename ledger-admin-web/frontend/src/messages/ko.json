@@ -1281,6 +1281,7 @@
   "testsCard.recheck": "항목이 바뀜: 다시 확인",
   "testsCard.outside": "마일스톤 밖에 있는 지정 케이스",
   "testsCard.retired": "은퇴한 지정 케이스",
+  "testsCard.casesFailed": "케이스를 불러오지 못했습니다. 페이지를 다시 넘기세요.",
   "testsCard.retiredHint": "이 케이스들은 더 이상 범위에 세지 않습니다. 남은 케이스가 없으면 사유를 적고 완료합니다.",
   "testsCard.milestoneLeft": "이 항목은 테스트 연결이 읽는 마일스톤을 떠났습니다. 지금 속한 마일스톤으로 테스트 범위를 옮기세요.",
   "testsCard.move.title": "다른 마일스톤으로 옮기기",

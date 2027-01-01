@@ -180,10 +180,35 @@ public class RecordChecks {
     }
 
     /**
+     * How many records of each kind of a milestone stand how, as {@link #milestone} counts them, for a page that shows the
+     * counts alone and hands down what it has read already. The text of a record is split into items only where its items can
+     * change how it stands.
+     */
+    public Map<HistoryEntity, Map<Standing, Integer>> milestoneCounts(String project, String milestoneId, PageReads reads) {
+        Map<HistoryEntity, Map<Standing, Integer>> out = new LinkedHashMap<>();
+        coverage(project, List.of(milestoneId), new Asked(reads, true)).get(milestoneId).kinds()
+                .forEach(of -> out.put(of.kind(), of.counts()));
+        return out;
+    }
+
+    /**
+     * How records are asked for: what the page has read already (null: nothing), and whether only how each record stands is
+     * used, not what is behind it.
+     */
+    private record Asked(@Nullable PageReads reads, boolean standingsOnly) {
+
+        static final Asked ALL = new Asked(null, false);
+    }
+
+    /**
      * The coverage of several milestones of a project, by milestone. Each thing about their records is read once for all of
      * them, so the number of statements does not grow with the number of milestones.
      */
     public Map<String, Coverage> milestones(String project, Collection<String> milestoneIds) {
+        return coverage(project, milestoneIds, Asked.ALL);
+    }
+
+    private Map<String, Coverage> coverage(String project, Collection<String> milestoneIds, Asked asked) {
         Map<String, List<OfKind>> kinds = new LinkedHashMap<>();
         milestoneIds.forEach(id -> kinds.put(id, new ArrayList<>()));
         Map<HistoryEntity, Map<String, List<MilestoneRepository.Item>>> all = new LinkedHashMap<>();
@@ -196,7 +221,7 @@ public class RecordChecks {
             all.put(kind, found);
             counted.put(kind, kept);
         }
-        Map<HistoryEntity, Map<String, List<Row>>> rows = rowsOfMilestones(project, counted);
+        Map<HistoryEntity, Map<String, List<Row>>> rows = rowsOfMilestones(project, counted, asked);
         MILESTONE_KINDS.forEach(kind -> kinds.forEach((id, found) -> found.add(ofKind(kind, rows.get(kind).get(id),
                 all.get(kind).getOrDefault(id, List.of()).stream().filter(i -> LEFT_OUT.contains(i.state()))
                         .map(i -> new Left(i.id(), i.title(), i.state())).toList()))));
@@ -212,7 +237,7 @@ public class RecordChecks {
         Set<String> caseIds = new LinkedHashSet<>();
         linked.values().forEach(list -> caseIds.addAll(caseIdsOf(list)));
         Map<String, TestStanding> standing = latestActiveStandings(project, caseIds);
-        Set<String> retired = retiredAmong(project, caseIds);
+        Set<String> retired = retiredAmong(project, caseIds, null);
         List<OfKind> kinds = new ArrayList<>();
         for (HistoryEntity kind : PROJECT_KINDS) {
             RecordsOutsideMilestones.OfKind found = outsideMilestones.of(project, kind, linked.keySet());
@@ -245,7 +270,8 @@ public class RecordChecks {
     /** How one record that is not completed yet stands in a milestone. */
     public Row standing(String project, String milestoneId, HistoryEntity kind, String id) {
         return rowsOfMilestones(project, Map.of(kind,
-                Map.of(milestoneId, List.of(new MilestoneRepository.Item(id, "", "OPEN", null))))).get(kind).get(milestoneId)
+                Map.of(milestoneId, List.of(new MilestoneRepository.Item(id, "", "OPEN", null)))), Asked.ALL).get(kind)
+                .get(milestoneId)
                 .getFirst();
     }
 
@@ -254,7 +280,7 @@ public class RecordChecks {
      * returned by a reviewer, a case without a later result has not run.
      */
     public Map<String, TestStanding> caseStandings(String project, String milestoneId, HistoryEntity kind, String id) {
-        return readings(project, Map.of(kind, Map.of(milestoneId, List.of(id)))).get(kind).get(milestoneId).standings()
+        return readings(project, Map.of(kind, Map.of(milestoneId, List.of(id))), null).get(kind).get(milestoneId).standings()
                 .getOrDefault(id, Map.of());
     }
 
@@ -269,7 +295,7 @@ public class RecordChecks {
         }
         Map<String, List<String>> holders = new LinkedHashMap<>();
         milestones.milestonesForItem(project, kind, id).forEach(m -> holders.put(m.id(), List.of(id)));
-        Map<String, Readings> read = readings(project, Map.of(kind, holders)).get(kind);
+        Map<String, Readings> read = readings(project, Map.of(kind, holders), null).get(kind);
         List<Map<String, TestStanding>> judged = holders.keySet().stream()
                 .map(milestoneId -> read.get(milestoneId).standings().getOrDefault(id, Map.of())).toList();
         return casesPerItem.stream().map(cases -> itemStanding(cases, judged)).toList();
@@ -336,12 +362,13 @@ public class RecordChecks {
      * cases of all kinds stand is read at once; a case stands in a milestone the same whichever record asks for it.
      */
     private Map<HistoryEntity, Map<String, Readings>> readings(String project,
-            Map<HistoryEntity, Map<String, List<String>>> ids) {
+            Map<HistoryEntity, Map<String, List<String>>> ids, @Nullable PageReads reads) {
         List<Gathered> gathered = ids.entrySet().stream().map(e -> gather(project, e.getKey(), e.getValue())).toList();
         Map<String, Set<String>> counted = new LinkedHashMap<>();
         gathered.forEach(of -> of.ids().keySet().forEach(milestoneId -> of.counted(milestoneId)
                 .forEach(counted.computeIfAbsent(milestoneId, _ -> new LinkedHashSet<>())::add)));
-        Map<String, TestStandings.Scoped> scoped = standings.ofScopes(project, counted);
+        Map<String, TestStandings.Scoped> scoped = reads == null ? standings.ofScopes(project, counted)
+                : standings.ofScopes(project, counted, reads);
         Map<HistoryEntity, Map<String, Readings>> out = new EnumMap<>(HistoryEntity.class);
         gathered.forEach(of -> out.put(of.kind(), judge(of, scoped)));
         return out;
@@ -416,7 +443,7 @@ public class RecordChecks {
 
     /** The rows of the records that {@code listed} holds of each kind for each milestone, by kind and milestone. */
     private Map<HistoryEntity, Map<String, List<Row>>> rowsOfMilestones(String project,
-            Map<HistoryEntity, Map<String, List<MilestoneRepository.Item>>> listed) {
+            Map<HistoryEntity, Map<String, List<MilestoneRepository.Item>>> listed, Asked asked) {
         Map<HistoryEntity, Map<String, List<Row>>> out = new EnumMap<>(HistoryEntity.class);
         Map<HistoryEntity, Map<String, List<String>>> ids = new EnumMap<>(HistoryEntity.class);
         listed.forEach((kind, byMilestone) -> {
@@ -433,9 +460,10 @@ public class RecordChecks {
         if (ids.isEmpty()) {
             return out;
         }
-        Map<HistoryEntity, Map<String, Readings>> read = readings(project, ids);
+        Map<HistoryEntity, Map<String, Readings>> read = readings(project, ids, asked.reads());
         Set<String> retired = retiredAmong(project, read.values().stream().flatMap(byMilestone -> byMilestone.values().stream())
-                .flatMap(r -> r.linked().values().stream()).flatMap(l -> caseIdsOf(l).stream()).collect(Collectors.toSet()));
+                .flatMap(r -> r.linked().values().stream()).flatMap(l -> caseIdsOf(l).stream()).collect(Collectors.toSet()),
+                asked.reads());
         ids.forEach((kind, byMilestone) -> {
             List<String> all = byMilestone.values().stream().flatMap(List::stream).distinct().toList();
             Map<String, String> texts = recordTexts.of(kind, all);
@@ -444,7 +472,8 @@ public class RecordChecks {
                     .latestOf(DeliverableTarget.of(kind), all, byMilestone.keySet());
             Map<String, List<Row>> rows = new HashMap<>();
             listed.get(kind).forEach((milestoneId, list) -> rows.put(milestoneId, rows(kind, list,
-                    read.get(kind).get(milestoneId), texts, drops, waived.getOrDefault(milestoneId, Map.of()), retired)));
+                    read.get(kind).get(milestoneId), texts, drops, waived.getOrDefault(milestoneId, Map.of()), retired,
+                    asked.standingsOnly())));
             out.put(kind, rows);
         });
         return out;
@@ -452,14 +481,19 @@ public class RecordChecks {
 
     private List<Row> rows(HistoryEntity kind, List<MilestoneRepository.Item> list, Readings read,
             Map<String, String> texts, Map<String, List<String>> drops,
-            Map<String, TestCompletionWaiverRepository.Waiver> waived, Set<String> retired) {
+            Map<String, TestCompletionWaiverRepository.Waiver> waived, Set<String> retired, boolean standingsOnly) {
         List<Row> rows = new ArrayList<>(list.size());
         for (MilestoneRepository.Item item : list) {
             TestScopeRepository.Owner owner = new TestScopeRepository.Owner(kind.name(), item.id());
             List<TestScopeRepository.Link> own = read.linked().getOrDefault(owner, List.of());
             Set<String> caseIds = read.casesOf().get(item.id());
             Map<String, TestStanding> of = read.standings().get(item.id());
-            List<RecordItems.Item> parts = kind == HistoryEntity.ISSUE ? List.of() : recordItems.of(texts.get(item.id()));
+            TestCompletionWaiverRepository.Waiver waiver = CompletionStates.REPORTED.contains(item.state()) ? waived.get(item.id()) : null;
+            boolean linked = (!own.isEmpty() || !caseIds.isEmpty()) && !(of.isEmpty() && TestGate.onlyRetired(own, retired));
+            // the items decide only between the standings of a record that is linked, not waived, and whose cases all passed
+            boolean split = kind != HistoryEntity.ISSUE && (!standingsOnly || waiver == null && linked && !of.isEmpty()
+                    && of.values().stream().allMatch(s -> s == TestStanding.MET));
+            List<RecordItems.Item> parts = split ? recordItems.of(texts.get(item.id())) : List.of();
             Set<String> present = new HashSet<>();
             parts.forEach(p -> present.add(p.key()));
             Set<String> named = new HashSet<>();
@@ -480,8 +514,6 @@ public class RecordChecks {
             }
             List<String> uncovered = parts.stream().filter(part -> !named.contains(part.key())).map(RecordItems.Item::text).toList();
             List<String> dropped = drops.getOrDefault(item.id(), List.of());
-            TestCompletionWaiverRepository.Waiver waiver = CompletionStates.REPORTED.contains(item.state()) ? waived.get(item.id()) : null;
-            boolean linked = (!own.isEmpty() || !caseIds.isEmpty()) && !(of.isEmpty() && TestGate.onlyRetired(own, retired));
             Standing standing = decide(waiver, linked, of, !parts.isEmpty(), uncovered.size(), recheck.size(), dropped.size());
             List<String> counted = caseIds.stream().filter(of::containsKey).toList();
             Behind behind = new Behind(counted, caseIds.stream().filter(caseId -> !of.containsKey(caseId)).toList(),
@@ -542,11 +574,13 @@ public class RecordChecks {
         return !list.isEmpty() && Objects.equals(milestoneId, list.getFirst().milestoneId());
     }
 
-    private Set<String> retiredAmong(String project, Collection<String> caseIds) {
+    private Set<String> retiredAmong(String project, Collection<String> caseIds, @Nullable PageReads reads) {
         if (caseIds.isEmpty()) {
             return Set.of();
         }
-        return testCases.states(project, caseIds).entrySet().stream().filter(e -> e.getValue() == TestCaseState.RETIRED)
+        Map<String, TestCaseState> states = reads == null ? testCases.states(project, caseIds)
+                : reads.states(testCases, project, caseIds);
+        return states.entrySet().stream().filter(e -> e.getValue() == TestCaseState.RETIRED)
                 .map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
