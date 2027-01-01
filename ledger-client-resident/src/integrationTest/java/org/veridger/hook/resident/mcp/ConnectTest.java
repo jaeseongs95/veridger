@@ -35,6 +35,7 @@ import org.veridger.testing.BroadAccess;
 class ConnectTest {
 
     @AutoClose
+    @AutoClose("shutdownNow")
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
     private final FakeServer server = new FakeServer();

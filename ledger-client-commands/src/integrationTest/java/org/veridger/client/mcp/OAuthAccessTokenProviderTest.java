@@ -62,6 +62,7 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -88,6 +89,9 @@ import org.veridger.testing.Waits;
 
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderTest {
+
+    @AutoClose("shutdownNow")
+    private final HttpClient ofThisProcess = HttpConnections.clientOfThisProcess();
 
     @RegisterExtension
     private final CallbackServer signIns = new CallbackServer();
@@ -1178,7 +1182,7 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerWith(OAuthTokenCache cache, CliOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
-        return providerWith(HttpConnections.clientOfThisProcess(), cache, output, browser, clock);
+        return providerWith(ofThisProcess, cache, output, browser, clock);
     }
 
     private OAuthLogin providerWith(HttpClient http, OAuthTokenCache cache, CliOutput output,

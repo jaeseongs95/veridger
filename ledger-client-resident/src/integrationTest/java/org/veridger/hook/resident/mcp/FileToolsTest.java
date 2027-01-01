@@ -64,6 +64,7 @@ class FileToolsTest {
     private final Path home;
     private final StateFolder state;
     @AutoClose
+    @AutoClose("shutdownNow")
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
     private final RunningProgram program;
