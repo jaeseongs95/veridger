@@ -392,7 +392,7 @@ class OAuthApiTest {
 
         private static List<String> ids(TestSql jdbc) {
             return jdbc.sql("SELECT id FROM oauth_key_request").query(String.class).list().stream()
-                    .map(Objects::requireNonNull).toList();
+                    .<String>map(Objects::requireNonNull).toList();
         }
 
         private static void delete(TestSql jdbc, String id) {

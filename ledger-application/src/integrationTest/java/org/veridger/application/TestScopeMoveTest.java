@@ -114,12 +114,12 @@ class TestScopeMoveTest {
 
     private static List<String> linkedMilestones(Scenario s, String task) {
         return s.bean(TestScopeRepository.class).links(s.projectId(), new Owner("TASK", task)).stream()
-                .map(TestScopeRepository.Link::milestoneId).map(Objects::requireNonNull).distinct().toList();
+                .<String>map(link -> Objects.requireNonNull(link.milestoneId())).distinct().toList();
     }
 
     private static List<String> milestonesOfRow(Scenario s, long historyId) {
         return s.ctx().jdbc().sql("SELECT milestone_name FROM history_milestone WHERE history_id = :id ORDER BY milestone_name")
-                .param("id", historyId).query(String.class).list().stream().map(Objects::requireNonNull).toList();
+                .param("id", historyId).query(String.class).list().stream().<String>map(Objects::requireNonNull).toList();
     }
 
     private static void retire(Scenario s, String caseId) {
