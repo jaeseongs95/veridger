@@ -135,7 +135,7 @@ public class TestGate {
         boolean onlyRetired = onlyRetired(links, retired);
         // a case asked back is met only in the milestone of the work: the results of a milestone it left do not bring it back,
         // whether the test gate of the project is on or off
-        return new Status(required, milestone, TestTally.of(standing.values()), left ? askedBack : notMet(askedBack, standing),
+        return new Status(required, milestone, TestTally.of(standing.values()), unmetAsked(askedBack, left, standing),
                 unheld.outside(), unheld.retired(), left, onlyRetired);
     }
 
@@ -202,10 +202,40 @@ public class TestGate {
         String milestone = links.isEmpty() ? null : Objects.requireNonNull(links.getFirst().milestoneId());
         boolean left = milestone != null && left(project, HistoryEntity.valueOf(owner.entity()), owner.id(), milestone);
         Map<String, TestStanding> standing = milestone == null || left ? Map.of() : standingsOf(owner, project, milestone);
-        List<String> missing = notMet(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), standing);
+        List<String> missing = unmetAsked(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), left, standing);
         Map<TestCaseDemandRepository.Demand, Boolean> out = new LinkedHashMap<>();
         asked.forEach(d -> out.put(d, !missing.contains(d.caseId())));
         return out;
+    }
+
+    /**
+     * The items of a specification or a task that a test brings back, with what that was decided on: the milestone of the
+     * links of a task (else null) and how the cases of its scope stand there.
+     */
+    public record ItemsBack(Set<String> met, @Nullable String milestoneId, Map<String, TestStanding> standing) {
+    }
+
+    /**
+     * Which of the items {@code present} in the text of the record a test case is linked to: an active one, and for a task one
+     * that is met in its scope. A retired case checks nothing, and the results of a milestone that the task left meet nothing,
+     * as at the test gate. The gate of the items asked back and the pages that show them both decide here. The number of
+     * statements does not grow with the number of items.
+     */
+    public ItemsBack itemsBack(HistoryEntity entity, String id, String project, Set<String> present) {
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
+        List<TestScopeRepository.Link> links = scopes.links(project, owner);
+        String milestone = entity != HistoryEntity.TASK || links.isEmpty() ? null
+                : Objects.requireNonNull(links.getFirst().milestoneId());
+        Map<String, TestStanding> standing = milestone == null || left(project, entity, id, milestone) ? Map.of()
+                : standingsOf(owner, project, milestone);
+        List<TestScopeRepository.Link> named = links.stream().filter(l -> l.kind() == TestPatternKind.CASE
+                && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null && present.contains(l.itemKey())).toList();
+        Map<String, TestCaseState> states = cases.states(project, named.stream().map(TestScopeRepository.Link::pattern).toList());
+        Set<String> met = named.stream()
+                .filter(l -> states.get(l.pattern()) == TestCaseState.ACTIVE && (entity != HistoryEntity.TASK
+                        || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied()))
+                .map(l -> Objects.requireNonNull(l.itemKey())).collect(Collectors.toUnmodifiableSet());
+        return new ItemsBack(met, milestone, standing);
     }
 
     /** Whether the work left the milestone that the links of its scope read: its results say nothing about it anymore. */
@@ -213,8 +243,14 @@ public class TestGate {
         return milestones.milestonesForItem(project, entity, id).stream().noneMatch(m -> Objects.equals(m.id(), milestone));
     }
 
-    /** Those of the cases that the scope does not hold or that are not met in it. */
-    private static List<String> notMet(List<String> caseIds, Map<String, TestStanding> standing) {
+    /**
+     * Those of the cases asked back that the scope does not hold or that are not met in it: all of them when the work left the
+     * milestone of its links.
+     */
+    private static List<String> unmetAsked(List<String> caseIds, boolean left, Map<String, TestStanding> standing) {
+        if (left) {
+            return caseIds;
+        }
         return caseIds.stream().filter(id -> {
             TestStanding of = standing.get(id);
             return of == null || !of.satisfied();
