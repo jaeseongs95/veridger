@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -130,14 +129,16 @@ class McpHealthTest {
         }
         LedgerAdminProperties props = properties("http://localhost:" + closedPort + "/healthz", Duration.ofSeconds(1));
 
-        try (HttpClient http = HttpClientConfiguration.mcpHealthHttpClient(props)) {
-            assertThat(client(props, http).status())
-                    .isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
-        }
+        healthCheck(props).run(context -> assertThat(context.getBean(McpHealthClient.class).status())
+                .isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE)));
     }
 
-    private static McpHealthClient client(LedgerAdminProperties props, HttpClient http) {
-        return new McpHealthClient(props, HttpClientConfiguration.mcpHealthRestClient(props, http, RestClient.builder()));
+    /** The health check of a console with the settings; the container makes it and its HTTP clients, and ends them. */
+    private static ApplicationContextRunner healthCheck(LedgerAdminProperties props) {
+        return new ApplicationContextRunner().withUserConfiguration(HttpClientConfiguration.class)
+                .withBean(RestClient.Builder.class, RestClient::builder)
+                .withBean(LedgerAdminProperties.class, () -> props)
+                .withBean(McpHealthClient.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10277")
@@ -145,9 +146,7 @@ class McpHealthTest {
     @DisplayName("ADM-045: every HTTP client of the console, that of the health check and that of the updates, ends with the application")
     void theClientsEndWithTheApplication() throws InterruptedException {
         List<HttpClient> clients = new ArrayList<>();
-        new ApplicationContextRunner().withUserConfiguration(HttpClientConfiguration.class)
-                .withBean(RestClient.Builder.class, RestClient::builder)
-                .withBean(LedgerAdminProperties.class, () -> properties("http://127.0.0.1:1/healthz", Duration.ofSeconds(1)))
+        healthCheck(properties("http://127.0.0.1:1/healthz", Duration.ofSeconds(1)))
                 .run(context -> clients.addAll(context.getBeansOfType(HttpClient.class).values()));
 
         assertThat(clients).hasSize(2);
@@ -163,10 +162,14 @@ class McpHealthTest {
     void anUnusableAddressIsNotPrinted() {
         LedgerAdminProperties props = properties("http://127.0.0.1:1/healthz?token=secret-pw-0123&bad=%ZZ", Duration.ofSeconds(1));
 
-        try (HttpClient http = HttpClientConfiguration.mcpHealthHttpClient(props)) {
-            assertThatThrownBy(() -> client(props, http)).hasMessageContaining("ledger.admin.mcp.health-url")
-                    .hasMessageNotContaining("secret-pw-0123").hasNoCause();
-        }
+        healthCheck(props).run(context -> {
+            assertThat(context).hasFailed();
+            // the failure of the start wraps the refusal of the client: neither may print the address
+            assertThat(context.getStartupFailure()).hasMessageNotContaining("secret-pw-0123")
+                    .cause().hasMessageNotContaining("secret-pw-0123")
+                    .cause().isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("ledger.admin.mcp.health-url").hasMessageNotContaining("secret-pw-0123").hasNoCause();
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0019")
@@ -176,10 +179,8 @@ class McpHealthTest {
         LedgerAdminProperties props = properties(null, Duration.ofSeconds(1));
         int before = mcp.seen().size();
 
-        try (HttpClient http = HttpClientConfiguration.mcpHealthHttpClient(props)) {
-            assertThat(client(props, http).status())
-                    .isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
-        }
+        healthCheck(props).run(context -> assertThat(context.getBean(McpHealthClient.class).status())
+                .isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE)));
         assertThat(mcp.seen()).hasSize(before);
     }
 
