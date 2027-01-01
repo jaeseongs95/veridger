@@ -174,7 +174,7 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
     void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) {
-        List<String> widths = s.ctx().jdbc().sql("""
+        List<@Nullable String> widths = s.ctx().jdbc().sql("""
                 SELECT lower(table_name) || '=' || character_maximum_length FROM information_schema.columns
                 WHERE table_schema = current_schema AND lower(column_name) = 'client_state'
                 """).query(String.class).list();

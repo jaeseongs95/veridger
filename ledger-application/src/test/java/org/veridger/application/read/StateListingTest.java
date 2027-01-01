@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -44,7 +45,7 @@ class StateListingTest {
             StateGroup.MILESTONE_STATUS, MilestoneStatus.values(),
             StateGroup.TEST_CASE_STATE, TestCaseState.values());
 
-    private static List<CatalogService.KindState> states(String group, String cursor) {
+    private static List<CatalogService.KindState> states(@Nullable String group, @Nullable String cursor) {
         CommonCodeRepository codes = mock(CommonCodeRepository.class);
         when(codes.catalog(CodeGroup.ISSUE_CATEGORY))
                 .thenReturn(new CodeCatalog(CodeGroup.ISSUE_CATEGORY, List.of()));

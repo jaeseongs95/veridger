@@ -366,7 +366,6 @@ class ReadServicesBranchTest {
         AttentionQueryRepository attentionRepo = mock(AttentionQueryRepository.class);
         EntityLookupRepository lookupRepo = mock(EntityLookupRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        Cursors cursors = TestBeans.assemble(Cursors.class, List.of());
 
         // hydrates issue, spec, task, ignores unknown entity, and keeps nulls for missing details
         AttentionService service = TestBeans.assemble(AttentionService.class, List.of(attentionRepo, lookupRepo, milestoneRepo));
