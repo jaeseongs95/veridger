@@ -8,12 +8,16 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.ClassPathBeanDefinitionScanner;
 import org.springframework.web.client.RestClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -38,9 +42,7 @@ class ServerClientShutdownTest {
             // what the components take from the rest of the program: the address is made to hear of the end
             program.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
             program.registerBean(CallMemory.class, () -> CallMemory.ofHeap(Runtime.getRuntime().maxMemory(), Duration.ZERO));
-            // every component of this package, which the program finds beside the configuration
-            program.register(McpConfiguration.class, McpAddress.class, ServerConnections.class, ServerCalls.class,
-                    McpFailures.class, FileToolList.class, FileTools.class, ConnectCommand.class);
+            scanAsTheProgram(program);
             program.refresh();
             RestClient server = program.getBean("serverClient", RestClient.class);
             URI uri = new URI("http", null, silent.getInetAddress().getHostAddress(), silent.getLocalPort(), "/", null, null);
@@ -54,5 +56,18 @@ class ServerClientShutdownTest {
                 assertThat(answer).failsWithin(Waits.STUCK);
             }
         }
+    }
+
+    /**
+     * Finds the components of this package as the program does, with their names. The folder of the classes of the program
+     * alone is looked at: the classes of the tests share the package, and some of them are configurations.
+     */
+    private static void scanAsTheProgram(AnnotationConfigApplicationContext program) throws URISyntaxException {
+        Class<?> configuration = McpConfiguration.class;
+        Path product = Path.of(Objects.requireNonNull(configuration.getResource(configuration.getSimpleName() + ".class")).toURI())
+                .getParent();
+        ClassPathBeanDefinitionScanner scanner = new ClassPathBeanDefinitionScanner(program);
+        scanner.addExcludeFilter((type, _) -> !Path.of(type.getResource().getURI()).startsWith(product));
+        scanner.scan(configuration.getPackageName());
     }
 }
