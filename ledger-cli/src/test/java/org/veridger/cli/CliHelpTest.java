@@ -101,7 +101,10 @@ class CliHelpTest {
                 Arguments.of((Object) new String[] { "migrate", "--help=yes" }),
                 Arguments.of((Object) new String[] { "MIGRATE", "--help" }),
                 Arguments.of((Object) new String[] { "--version", "migrate" }),
-                Arguments.of((Object) new String[] { "migrate", "--version" }));
+                Arguments.of((Object) new String[] { "migrate", "--version" }),
+                // after "--" a word is an argument
+                Arguments.of((Object) new String[] { "attachments-prepare", "--", "--help" }),
+                Arguments.of((Object) new String[] { "install-default", "--", "--help" }));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6231")

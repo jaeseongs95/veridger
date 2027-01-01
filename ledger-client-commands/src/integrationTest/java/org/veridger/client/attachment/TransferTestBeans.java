@@ -10,7 +10,6 @@ import lombok.NoArgsConstructor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.util.backoff.BackOff;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,8 +31,8 @@ final class TransferTestBeans {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         List<Object> values = new java.util.ArrayList<>(List.of(doubles));
         for (Object otherwise : List.of(JsonMapper.builder().build(), TransferHttp.busyWaits(), DownloadClient.IDLE,
-                HttpConnections.clientOfThisProcess(), new TransferConfiguration().idleReadExecutor())) {
-            if (List.of(JsonMapper.class, BackOff.class, Duration.class, HttpClient.class, AsyncTaskExecutor.class).stream()
+                new TransferConfiguration().idleReadExecutor())) {
+            if (List.of(JsonMapper.class, BackOff.class, Duration.class, AsyncTaskExecutor.class).stream()
                     .noneMatch(type -> type.isInstance(otherwise) && values.stream().anyMatch(type::isInstance))) {
                 values.add(otherwise);
             }
@@ -43,6 +42,10 @@ final class TransferTestBeans {
         }
         PRODUCT.stream().filter(type -> values.stream().noneMatch(type::isInstance))
                 .forEach(type -> context.registerBean(type, definition -> definition.setLazyInit(true)));
+        // the client of the product, which the container ends when it is closed
+        if (values.stream().noneMatch(HttpClient.class::isInstance)) {
+            context.register(TransferClientConfiguration.class);
+        }
         context.refresh();
         return context;
     }

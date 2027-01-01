@@ -10,7 +10,6 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.springframework.shell.core.command.CommandArgument;
 import org.springframework.shell.core.command.CommandContext;
 import org.springframework.shell.core.command.CommandOption;
 
@@ -26,7 +25,7 @@ public final class CliOptions {
 
     /** The words after the command name. */
     public static List<String> operands(CommandContext context) {
-        return context.parsedInput().arguments().stream().map(CommandArgument::value).toList();
+        return context.parsedInput().arguments().stream().map(argument -> Objects.requireNonNull(argument.value())).toList();
     }
 
     /** The names of the options that the line gives. */

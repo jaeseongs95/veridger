@@ -73,6 +73,23 @@ class AclAccessTest {
     }
 
     @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC04")
+    @DisplayName("keeping out what the folders above give works on an ACL host and does nothing elsewhere, where asking the ACL access for it is an IOException")
+    void inheritanceOnAnyHost(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+
+        PinnedDirectory.keepOutInherited(folder);
+
+        if (FilesFixtures.hostKind() == FileKind.ACL) {
+            assertThat(AclAccess.keepsOutInherited(folder)).isTrue();
+        } else {
+            assertThat(PinnedDirectory.keepsOutInherited(folder)).isFalse();
+            assertThatThrownBy(() -> AclAccess.keepsOutInherited(folder)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("no ACLs");
+        }
+    }
+
+    @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2348")
     @DisplayName("on a host without ACLs reading the ACL of a folder is an IOException that says so, not a null view")
     void onAHostWithoutAcls(@TempDir Path temp) {

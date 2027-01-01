@@ -208,21 +208,21 @@ final class LanguageDiscovery {
         } catch (IOException failed) {
             throw failure(tool, failed, failed.getClass().getSimpleName());
         } finally {
-            if (!deleted(work, END_TIME)) {
+            if (!deleted(work)) {
                 deleteQuietly(work);
             }
         }
     }
 
     /**
-     * Deletes the work folder, trying again for at most {@code patience} while something in it is still held: a process that
+     * Deletes the work folder, trying again for at most {@link #END_TIME} while something in it is still held: a process that
      * was ended may let its files go a moment after its exit code is there ({@code ProcessHandle.onExit} returns then).
      *
      * @return whether the folder is gone; what stays is left for {@link #deleteQuietly} to report
      */
-    private static boolean deleted(Path work, Duration patience) {
+    private static boolean deleted(Path work) {
         RetryTemplate deletions = new RetryTemplate(RetryPolicy.builder()
-                .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), patience.dividedBy(RELEASE_POLL) - 1))
+                .backOff(new FixedBackOff(RELEASE_POLL.toMillis(), END_TIME.dividedBy(RELEASE_POLL) - 1))
                 .includes(IOException.class)
                 .build());
         try {

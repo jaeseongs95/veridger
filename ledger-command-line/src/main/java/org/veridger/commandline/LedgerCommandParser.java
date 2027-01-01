@@ -3,7 +3,6 @@
 package org.veridger.commandline;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,6 +12,7 @@ import org.springframework.shell.core.command.CommandOption;
 import org.springframework.shell.core.command.CommandRegistry;
 import org.springframework.shell.core.command.DefaultCommandParser;
 import org.springframework.shell.core.command.ParsedInput;
+import org.veridger.files.CommandWords;
 
 /**
  * Spring Shell's parser, for the words of a command line as the program got them. It holds the words itself and never puts them
@@ -48,15 +48,12 @@ public class LedgerCommandParser extends DefaultCommandParser {
 
     /** The word that names the command, if there is one. */
     public static Optional<String> commandWord(String... words) {
-        int end = Arrays.asList(words).indexOf(OPTION);
-        return Arrays.stream(words, 0, end < 0 ? words.length : end).filter(word -> !word.startsWith(OPTION)).findFirst()
-                .or(() -> Arrays.stream(words).skip(end < 0 ? words.length : end + 1L).findFirst());
+        return CommandWords.operands(words).stream().findFirst();
     }
 
     /** Whether a word is an option without a name, as {@code --=value}: Spring Boot refuses it with the word in its message. */
     public static boolean hasUnnamedOption(String... words) {
-        return Arrays.stream(words).takeWhile(word -> !OPTION.equals(word))
-                .anyMatch(word -> word.startsWith(OPTION + "="));
+        return CommandWords.beforeEndOfOptions(words).stream().anyMatch(word -> word.startsWith(OPTION + "="));
     }
 
     /** The names of the options that the line gives, each once, in their order. */
@@ -71,11 +68,11 @@ public class LedgerCommandParser extends DefaultCommandParser {
         ParsedInput parsed = super.parse(input);
         ParsedInput.Builder result = ParsedInput.builder().commandName(parsed.commandName());
         // an option without "=" has no value, which is not the same as an empty one; Spring Shell keeps the order of the options
-        List<String> given = Arrays.stream(words).takeWhile(word -> !OPTION.equals(word))
-                .filter(word -> word.startsWith(OPTION)).toList();
+        List<String> given = CommandWords.beforeEndOfOptions(words).stream().filter(word -> word.startsWith(OPTION)).toList();
         for (int index = 0; index < given.size(); index++) {
             CommandOption option = parsed.options().get(index);
-            result.addOption(given.get(index).indexOf('=') < 0 ? CommandOption.with().longName(option.longName()).build()
+            result.addOption(given.get(index).indexOf('=') < 0
+                    ? CommandOption.with().longName(Objects.requireNonNull(option.longName())).build()
                     : option);
         }
         parsed.arguments().forEach(result::addArgument);
