@@ -40,7 +40,6 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.validation.Inconsistencies;
 import org.veridger.domain.validation.SelfConsistent;
-import org.veridger.domain.value.FilterValues;
 
 /**
  * Test runs, their results, per-milestone latest case states, and eager milestone summaries. The files of an open run that hold
@@ -161,8 +160,8 @@ public class TestRunRepository {
             + "WHERE tm.milestone_id = tcm.milestone_id AND tm.case_id = tcm.case_id AND tm.project_id = tcm.project_id)";
 
     /** The rank of the group of a result {@code r}, as {@link ResultGroup} orders them. */
-    private static final String GRAVITY = "CASE WHEN r.outcome = 'ERROR' THEN 0 WHEN r.outcome = 'FAIL' THEN 1 "
-            + "WHEN r.outcome = 'SKIP' THEN 2 WHEN r.flaky_flag = 1 THEN 3 ELSE 4 END";
+    private static final String GRAVITY = "CASE WHEN r.outcome = :errorOutcome THEN 0 WHEN r.outcome = :failOutcome THEN 1 "
+            + "WHEN r.outcome = :skipOutcome THEN 2 WHEN r.flaky_flag = 1 THEN 3 ELSE 4 END";
 
     /**
      * The published runs that count for a linked case, all of them or without the CI runs. The two values are written into the text
@@ -508,6 +507,9 @@ public class TestRunRepository {
             List<TestOutcome> outcomes, @Nullable String containsText, int limit) {
         Map<String, Object> params = new HashMap<>(CaseNumbers.startingAfter(afterCase));
         params.put("afterGroup", afterGroup.ordinal());
+        params.put("errorOutcome", TestOutcome.ERROR.name());
+        params.put("failOutcome", TestOutcome.FAIL.name());
+        params.put("skipOutcome", TestOutcome.SKIP.name());
         String matching = matchingResults(runId, unmetOnly, outcomes, containsText, params);
         return resultRows(matching + "AND (" + GRAVITY + " > :afterGroup OR (" + GRAVITY + " = :afterGroup AND "
                 + CaseNumbers.AFTER + ")) ORDER BY " + GRAVITY + ", c.kind_code, c.kind_seq", params, limit);
@@ -1132,7 +1134,7 @@ public class TestRunRepository {
         List<String> newest = jdbc.sql(sqlBuilder.applyLimit("SELECT id FROM test_run WHERE project_id = :project "
                 + "AND state = :published AND published_at <= :at ORDER BY published_at DESC, run_no DESC", ":row_count"))
                 .param("project", project).param("published", TestRunState.PUBLISHED.name()).param("at", UtcTime.toDb(at))
-                .param("row_count", NEWEST_RUNS).query(String.class).list();
+                .param("row_count", NEWEST_RUNS).query((rs, _) -> rs.getString(1)).list();
         if (newest.isEmpty()) {
             return Map.of();
         }
