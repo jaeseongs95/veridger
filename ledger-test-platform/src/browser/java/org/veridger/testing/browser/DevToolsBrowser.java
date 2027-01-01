@@ -89,8 +89,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** The id of the cookies, storage and cache that the page has for itself; null for the first page of the browser. */
     private final @Nullable String storage;
     private final Map<String, CompletableFuture<JsonNode>> events = new ConcurrentHashMap<>();
-    /** The requests of the scripts of the page that have no end yet: their address by the id of the request. */
-    private final Map<String, String> requests = new ConcurrentHashMap<>();
+    /** The requests of the scripts of the page that have no end yet, by the id of the request. */
+    private final Map<String, ScriptRequest> requests = new ConcurrentHashMap<>();
     private final List<String> logErrors = new CopyOnWriteArrayList<>();
     private final List<String> runtimeExceptions = new CopyOnWriteArrayList<>();
     private final List<String> cspLogViolations = new CopyOnWriteArrayList<>();
@@ -662,6 +662,10 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
     }
 
+    /** A request of a script: its address, and the loader of the document that sent it. */
+    private record ScriptRequest(String address, String loader) {
+    }
+
     private static ObjectNode object() {
         return JSON.createObjectNode();
     }
@@ -689,8 +693,17 @@ public final class DevToolsBrowser implements AutoCloseable {
                     // the requests of the document that is left may never be told to have ended
                     requests.clear();
                 } else if (List.of("XHR", "Fetch").contains(params.path("type").asString(""))) {
-                    requests.put(params.path("requestId").asString(""), params.path("request").path("url").asString(""));
+                    requests.put(params.path("requestId").asString(""),
+                            new ScriptRequest(params.path("request").path("url").asString(""), loader));
                 }
+            }
+            case "Page.frameNavigated" -> {
+                JsonNode frame = params.path("frame");
+                if (pageFrame.equals(frame.path("id").asString(""))) {
+                    // what the document that is left asked for while the new one was on its way may never be told to have ended
+                    requests.values().removeIf(request -> !request.loader().equals(frame.path("loaderId").asString("")));
+                }
+                complete(method, params);
             }
             case "Network.loadingFinished" -> requests.remove(params.path("requestId").asString(""));
             case "Network.responseReceived" -> {
