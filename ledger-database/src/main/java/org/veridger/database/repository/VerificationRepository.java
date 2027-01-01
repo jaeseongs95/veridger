@@ -417,7 +417,7 @@ public class VerificationRepository {
     /** Those of {@code targetIds} whose work a reviewer ever returned, in one statement per chunk of ids. */
     public List<String> returnedAmong(DeliverableTarget entity, Collection<String> targetIds) {
         return InLists.read(List.copyOf(targetIds),
-                chunk -> returns(RETURNED_AMONG, entity).param("ids", chunk).query(String.class).list());
+                chunk -> returns(RETURNED_AMONG, entity).param("ids", chunk).query((rs, _) -> rs.getString(1)).list());
     }
 
     /** A statement over the history rows that are a return of reported work of {@code entity} by a reviewer. */
