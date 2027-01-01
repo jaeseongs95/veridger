@@ -68,6 +68,13 @@ public class TestScopeDropRepository {
             + "JOIN test_case c ON c.project_id = d.project_id AND c.id = d.case_id "
             + "JOIN history h ON h.id = d.history_id ";
 
+    /**
+     * Of a drop {@code d}: its owner does not have the case again, in whatever milestone. A row of a case that the owner has
+     * again can remain, and every read that shows what was taken out leaves it out. A milestone never has members.
+     */
+    private static final String NOT_HELD_AGAIN = "NOT EXISTS (SELECT 1 FROM test_scope_member m "
+            + "WHERE m.owner_entity = d.owner_entity AND m.owner_id = d.owner_id AND m.case_id = d.case_id) ";
+
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
@@ -197,15 +204,15 @@ public class TestScopeDropRepository {
     /** The cases that an issue or a task of the project lost and does not have again, in the order of their id. */
     public List<Drop> ofOwner(Owner owner, String project) {
         return jdbc.sql(DROPS + "WHERE d.owner_entity = :entity AND d.owner_id = :id AND d.project_id = :project "
-                + "AND NOT EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = d.owner_entity "
-                + "AND m.owner_id = d.owner_id AND m.case_id = d.case_id) " + CaseNumbers.ORDER + ", d.history_id")
+                + "AND " + NOT_HELD_AGAIN + CaseNumbers.ORDER + ", d.history_id")
                 .param("entity", owner.entity()).param("id", owner.id()).param("project", project)
                 .query((rs, _) -> row(rs)).list();
     }
 
     /** How many cases a milestone, or work in it, lost. */
     public long countOfMilestone(String milestone) {
-        return jdbc.sql("SELECT COUNT(DISTINCT case_id) FROM test_scope_drop WHERE milestone_id = :milestone")
+        return jdbc.sql("SELECT COUNT(DISTINCT d.case_id) FROM test_scope_drop d WHERE d.milestone_id = :milestone AND "
+                + NOT_HELD_AGAIN)
                 .param("milestone", milestone).query(Long.class).single();
     }
 
@@ -216,7 +223,7 @@ public class TestScopeDropRepository {
     public List<String> casePage(String milestone, @Nullable String contains, String afterCaseId, int limit) {
         String sql = "SELECT DISTINCT c.id, c.kind_code, c.kind_seq FROM test_scope_drop d "
                 + "JOIN test_case c ON c.project_id = d.project_id AND c.id = d.case_id "
-                + "WHERE d.milestone_id = :milestone AND " + CaseNumbers.AFTER + (contains == null ? ""
+                + "WHERE d.milestone_id = :milestone AND " + NOT_HELD_AGAIN + "AND " + CaseNumbers.AFTER + (contains == null ? ""
                 : "AND (LOWER(d.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
                 + CaseNumbers.ORDER;
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("milestone", milestone)
@@ -243,7 +250,8 @@ public class TestScopeDropRepository {
     /** Who in a milestone lost each of the cases, in the order of the case. */
     public List<Drop> ofMilestone(String milestone, Collection<String> caseIds) {
         return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql(DROPS + "WHERE d.milestone_id = :milestone "
-                + "AND d.case_id IN (:ids) ORDER BY c.kind_code, c.kind_seq, d.owner_entity, LENGTH(d.owner_id), d.owner_id")
+                + "AND d.case_id IN (:ids) AND " + NOT_HELD_AGAIN
+                + "ORDER BY c.kind_code, c.kind_seq, d.owner_entity, LENGTH(d.owner_id), d.owner_id")
                 .param("milestone", milestone).param("ids", chunk).query((rs, _) -> row(rs)).list());
     }
 
