@@ -116,6 +116,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0442")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {
