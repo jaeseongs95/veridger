@@ -441,7 +441,8 @@ public final class AotStart {
      */
     private static void takeBack(Path folder, UserPrincipal caller) throws IOException {
         own(folder, caller);
-        FileModes.apply(folder, FileModes.PRIVATE_DIRECTORY);
+        // it is in the folder of the build, which only the caller can change
+        FileModes.reopen(folder);
     }
 
     /**
@@ -562,20 +563,13 @@ public final class AotStart {
                 // the folder before it is listed: a link in its place is refused, not walked
                 if (requireUnchangeable(folder, installers).filter(BasicFileAttributes::isDirectory).isPresent()) {
                     // a configuration tree takes the files of the folders below too
-                    try (Stream<Path> secretFiles = Files.walk(folder)) {
-                        for (Path path : (Iterable<Path>) secretFiles::iterator) {
-                            requireUnchangeable(path, installers);
-                        }
+                    for (Path path : tree(folder)) {
+                        requireUnchangeable(path, installers);
                     }
                 }
             }
         } catch (FileSystemException refused) {
             return Optional.of(describe(refused));
-        } catch (UncheckedIOException unwalked) {
-            if (unwalked.getCause() instanceof FileSystemException refused) {
-                return Optional.of(describe(refused));
-            }
-            throw unwalked.getCause();
         }
         return Optional.empty();
     }
@@ -628,11 +622,18 @@ public final class AotStart {
 
     /** The updater may run with a umask that would keep the services out; with ACLs the folders give what their parent gives. */
     private static void readableByTheServices(Path run) throws IOException {
-        try (Stream<Path> paths = Files.walk(run)) {
-            for (Path path : (Iterable<Path>) paths::iterator) {
-                FileModes.apply(path, Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
-                        ? FileModes.WORLD_EXECUTABLE : FileModes.WORLD_READABLE);
-            }
+        for (Path path : tree(run)) {
+            FileModes.apply(path, Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                    ? FileModes.WORLD_EXECUTABLE : FileModes.WORLD_READABLE);
+        }
+    }
+
+    /** {@code folder} and all below it; a part that cannot be listed fails as every other access does. */
+    private static List<Path> tree(Path folder) throws IOException {
+        try (Stream<Path> paths = Files.walk(folder)) {
+            return paths.toList();
+        } catch (UncheckedIOException unlisted) {
+            throw unlisted.getCause();
         }
     }
 

@@ -173,6 +173,30 @@ class FileModesTest {
     }
 
     @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8888")
+    @DisplayName("reopen gives a folder that lets nobody in its private mode again, and refuses a link and a file")
+    void aClosedFolderIsReopened() throws IOException {
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            Path folder = files.path("/run/closed");
+            Node node = files.add(folder, true);
+            node.permissions = PosixFilePermissions.fromString("---------");
+            Path file = files.path("/run/file");
+            Node fileNode = files.add(file, false);
+            Path link = files.path("/run/link");
+            Node linkNode = files.add(link, true);
+            linkNode.link = true;
+
+            FileModes.reopen(folder);
+
+            assertThat(PosixFilePermissions.toString(node.permissions)).isEqualTo(FileModes.PRIVATE_DIRECTORY);
+            for (Path refused : new Path[] {file, link}) {
+                assertThatThrownBy(() -> FileModes.reopen(refused)).isInstanceOf(FileSystemException.class);
+            }
+            assertThat(fileNode.permissionChanges + linkNode.permissionChanges).isZero();
+        }
+    }
+
+    @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2295")
     @DisplayName("nothing is changed where the file system has neither modes nor the DOS flag, or does not hand out the view it lists")
     void nothingWhereTheViewIsMissing() throws IOException {
