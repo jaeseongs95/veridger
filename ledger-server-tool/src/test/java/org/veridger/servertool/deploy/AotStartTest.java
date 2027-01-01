@@ -409,7 +409,7 @@ class AotStartTest {
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB51")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8887")
     @Test
     @DisplayName("a path that cannot be looked at is not taken for a free one: no service is trained, and the path is named")
     void noServiceIsTrainedPastAPathThatCannotBeLookedAt() throws Exception {
