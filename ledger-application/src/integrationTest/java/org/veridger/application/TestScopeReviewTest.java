@@ -305,7 +305,7 @@ class TestScopeReviewTest {
         completedThenReturned(s, task);
 
         String two = TestRuns.caseId(s, "a::two");
-        int excluded = scope(s, exclude(s, task, "a::two")).linkNo();
+        int excluded = Objects.requireNonNull(scope(s, exclude(s, task, "a::two")).linkNo());
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(two);
         scope(s, remove(s, task, excluded));
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
@@ -363,7 +363,7 @@ class TestScopeReviewTest {
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, s.task(task).version(),
                 "COMPLETED", Scenario.REASON, null, "Temporary waiver pending fixture repair");
 
-        int excluded = scope(s, exclude(s, task, "c::two")).linkNo();
+        int excluded = Objects.requireNonNull(scope(s, exclude(s, task, "c::two")).linkNo());
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(TestRuns.caseId(s, "c::two"));
         scope(s, remove(s, task, excluded));
 

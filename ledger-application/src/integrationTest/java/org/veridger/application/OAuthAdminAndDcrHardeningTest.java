@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -82,8 +83,13 @@ class OAuthAdminAndDcrHardeningTest {
                 OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
     }
 
-    private static void deleteRotationRequests(LedgerAppContext ctx) {
-        ctx.jdbc().sql("DELETE FROM oauth_key_request").update();
+    private static List<String> rotationRequestIds(LedgerAppContext ctx) {
+        return ctx.jdbc().sql("SELECT id FROM oauth_key_request").query(String.class).list().stream()
+                .map(Objects::requireNonNull).toList();
+    }
+
+    private static void deleteRotationRequest(LedgerAppContext ctx, String id) {
+        ctx.jdbc().sql("DELETE FROM oauth_key_request WHERE id = :id").param("id", id).update();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
@@ -276,8 +282,9 @@ class OAuthAdminAndDcrHardeningTest {
         OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
         TestClock clock = ctx.bean(TestClock.class);
 
-        // any earlier request, fulfilled or not, holds back the next rotation
-        deleteRotationRequests(ctx);
+        // any earlier request, fulfilled or not, holds back the next rotation: no other test writes one and this one removes
+        // its own, so every row found at the end is of this test
+        assertThat(rotationRequestIds(ctx)).as("no rotation request is left over").isEmpty();
 
         // Initial startup key
         OAuthSigningKey key1 = OAuthFlows.installKey(ctx, keyDir);
@@ -325,7 +332,7 @@ class OAuthAdminAndDcrHardeningTest {
             assertThat(req2.isPending()).isTrue();
         } finally {
             // the requests are dated by a clock that was moved forward: they would refuse the rotations of later tests
-            deleteRotationRequests(ctx);
+            rotationRequestIds(ctx).forEach(id -> deleteRotationRequest(ctx, id));
         }
     }
 

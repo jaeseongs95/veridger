@@ -8,6 +8,7 @@ import static org.veridger.application.support.LockRow.lockedWhileWaitingFor;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -113,12 +114,12 @@ class TestScopeMoveTest {
 
     private static List<String> linkedMilestones(Scenario s, String task) {
         return s.bean(TestScopeRepository.class).links(s.projectId(), new Owner("TASK", task)).stream()
-                .map(TestScopeRepository.Link::milestoneId).distinct().toList();
+                .map(TestScopeRepository.Link::milestoneId).map(Objects::requireNonNull).distinct().toList();
     }
 
     private static List<String> milestonesOfRow(Scenario s, long historyId) {
         return s.ctx().jdbc().sql("SELECT milestone_name FROM history_milestone WHERE history_id = :id ORDER BY milestone_name")
-                .param("id", historyId).query(String.class).list();
+                .param("id", historyId).query(String.class).list().stream().map(Objects::requireNonNull).toList();
     }
 
     private static void retire(Scenario s, String caseId) {
@@ -362,7 +363,7 @@ class TestScopeMoveTest {
         String task = task(s, OLD, TARGET);
         write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", leaves));
 
-        held(s, unlinkCase(s, leaves, TARGET)).commitBefore(() -> write(s, move(s, "task", task, TARGET)));
+        held(s, unlinkCase(s, leaves)).commitBefore(() -> write(s, move(s, "task", task, TARGET)));
 
         assertThat(members(s, task)).containsExactly(stays);
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(leaves);
@@ -379,7 +380,7 @@ class TestScopeMoveTest {
         String task = task(s, OLD, TARGET);
         write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", leaves));
 
-        held(s, move(s, "task", task, TARGET)).commitBefore(() -> write(s, unlinkCase(s, leaves, TARGET)));
+        held(s, move(s, "task", task, TARGET)).commitBefore(() -> write(s, unlinkCase(s, leaves)));
 
         assertThat(members(s, task)).containsExactly(stays);
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(leaves);
@@ -511,8 +512,8 @@ class TestScopeMoveTest {
         return HeldTransaction.start(s.ctx(), () -> write(s, operation));
     }
 
-    private static BatchOpInput.Link unlinkCase(Scenario s, String caseId, String milestone) {
-        return new BatchOpInput.Link("test_case_milestone", caseId, milestoneId(s, milestone), Scenario.REASON, true);
+    private static BatchOpInput.Link unlinkCase(Scenario s, String caseId) {
+        return new BatchOpInput.Link("test_case_milestone", caseId, milestoneId(s, TARGET), Scenario.REASON, true);
     }
 
     /** A verified task of the old and the target milestone, whose case passed in both, so either milestone can be closed. */
