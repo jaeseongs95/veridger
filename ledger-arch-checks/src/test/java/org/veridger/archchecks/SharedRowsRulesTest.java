@@ -12,7 +12,10 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,16 +49,36 @@ class SharedRowsRulesTest {
                             // the one stored setting and the one token policy of the server
                             + "|new UpdateSettingCommand\\(|\\bupdateSetting\\(|\\.update\\(OAuthOperationalState\\."
                             + "|UPDATE oauth_setting\\b|\"/oauth/settings\"|(?:json|patch)\\([^()]*\"/api/oauth-settings\""
-                            + "|\"/oauth/token-policy(?:/reset)?\"|[tT]okenPolicy\\w*\\.(?:update|reset)Policy\\("
+                            + "|\"/oauth/token-policy(?:/reset)?\""
                             // the same from the command line of the server
                             + "|\\brun\\((?:[^()]|\\(\\))*\"(?:oauth-grant-revoke\", \"--all|oauth-setting\", \"--state=)"),
             List.of(OAUTH),
             Pattern.compile("(?:[sS]essions(?:\\(\\w*\\))?|\\bservice|\\brepo|AdminSessionService\\.class\\))"
-                    + "\\.revokeAll(?:Live)?\\(|/sessions/revoke-all"),
+                    + "\\.revokeAll(?:Live)?\\(|/sessions/revoke-all|\"/sessions/policy\""),
             List.of(ADMIN_SESSIONS),
             // the same words for the cleanup of either kind of row
             Pattern.compile("pruneExpiredAndRevoked\\(|[Pp]runer(?:\\.class\\))?\\.prune\\("),
             List.of(OAUTH, ADMIN_SESSIONS));
+
+    /**
+     * A change of the token policy or of the policy of the admin sessions through the code, with what it is called on where the
+     * line shows it: the class of a bean asked for there, or a name.
+     */
+    private static final Pattern POLICY_CHANGE =
+            Pattern.compile("(?:\\b(\\w+)\\.class\\)|\\b(\\w+))?\\.(update|reset)Policy\\(");
+    /** A field, parameter or variable that holds one of the two policies, with its type. */
+    private static final Pattern POLICY_HOLDER =
+            Pattern.compile("\\b((?:OAuthTokenPolicy|AdminSession)(?:Service|Repository))\\s+(\\w+)");
+
+    /** The resources of which the test of a policy change must hold one. */
+    private static List<String> rowsOfThePolicy(MatchResult change, Map<String, String> holders) {
+        String type = change.group(1) != null ? change.group(1) : holders.get(change.group(2));
+        if (type != null && type.startsWith("AdminSession")) {
+            return List.of(ADMIN_SESSIONS);
+        }
+        // only the token policy can be reset; an update of a receiver of no known type may be of either
+        return type != null || "reset".equals(change.group(3)) ? List.of(OAUTH) : List.of(OAUTH, ADMIN_SESSIONS);
+    }
 
     /** What the scan found: the calls, and those of them whose test does not hold the rows alone, as {@code path:line}. */
     private record Scan(int calls, List<String> unguarded) {
@@ -74,7 +97,10 @@ class SharedRowsRulesTest {
                 continue;
             }
             List<Lock> held = new ArrayList<>();
-            Iterator<String> rest = Files.readAllLines(file).iterator();
+            List<String> lines = Files.readAllLines(file);
+            Map<String, String> holders = POLICY_HOLDER.matcher(String.join("\n", lines)).results()
+                    .collect(Collectors.toMap(found -> found.group(2), found -> found.group(1), (first, _) -> first));
+            Iterator<String> rest = lines.iterator();
             int number = 0;
             while (rest.hasNext()) {
                 String line = rest.next();
@@ -96,12 +122,13 @@ class SharedRowsRulesTest {
                 if (code.startsWith("*") || code.startsWith("/") || code.startsWith("@")) {
                     continue;
                 }
-                for (Map.Entry<Pattern, List<String>> call : CALLS.entrySet()) {
-                    if (call.getKey().matcher(code).find()) {
-                        calls++;
-                        if (held.stream().noneMatch(lock -> call.getValue().stream().anyMatch(lock.annotation()::contains))) {
-                            unguarded.add(path + ":" + number);
-                        }
+                List<List<String>> reached = Stream.concat(
+                        CALLS.entrySet().stream().filter(call -> call.getKey().matcher(code).find()).map(Map.Entry::getValue),
+                        POLICY_CHANGE.matcher(code).results().map(change -> rowsOfThePolicy(change, holders))).toList();
+                for (List<String> rows : reached) {
+                    calls++;
+                    if (held.stream().noneMatch(lock -> rows.stream().anyMatch(lock.annotation()::contains))) {
+                        unguarded.add(path + ":" + number);
                     }
                 }
             }
@@ -154,13 +181,28 @@ class SharedRowsRulesTest {
                         settings.update(new UpdateSettingCommand(state), OWNER);
                         read("/api/oauth-settings");
                     }
+
+                    void policies(OAuthTokenPolicyService tokens, AdminSessionService sessions) {
+                        tokens.updatePolicy("1h", "2d", shown, OWNER);
+                        policy.resetPolicy(shown, OWNER);
+                        ctx.bean(AdminSessionService.class).updatePolicy(15, "minutes", shown, OWNER);
+                        post("/sessions/policy");
+                        screens.updatePolicy(form, OWNER);
+                    }
+
+                    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
+                    void theLockOfTheOtherPolicy() {
+                        sessions.updatePolicy(15, "minutes", shown, OWNER);
+                        tokens.resetPolicy(shown, OWNER);
+                    }
                 }
                 """);
 
         Scan found = scan(root);
 
         String path = "module/src/integrationTest/java/SampleTest.java:";
-        assertThat(found.calls()).isEqualTo(5);
-        assertThat(found.unguarded()).containsExactly(path + 13, path + 20, path + 25);
+        assertThat(found.calls()).isEqualTo(12);
+        assertThat(found.unguarded()).containsExactly(path + 13, path + 20, path + 25, path + 30, path + 31, path + 32,
+                path + 33, path + 34, path + 39);
     }
 }

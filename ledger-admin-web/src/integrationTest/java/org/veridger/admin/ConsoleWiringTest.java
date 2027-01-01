@@ -10,6 +10,8 @@ import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.admin.app.AdminBeansConfiguration;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
@@ -18,6 +20,7 @@ import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
+import org.veridger.testplatform.database.StoredRows;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -55,6 +58,8 @@ class ConsoleWiringTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9523")
     @Test
     @DisplayName("the constraints of what is stored run in the console: a session time below its minimum is refused at the repository")
+    // it asks to change the one session policy of the server, and would change it if it were not refused
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     void theConstraintsRun() {
         AdminSessionRepository sessions = context.getBean(AdminSessionRepository.class);
 

@@ -164,7 +164,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
-// for the class: the token policy is set in a helper, where a method's lock does not reach
+// for the class: the token policy and the session policy are set in a helper, where a method's lock does not reach
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
 @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class TimeZoneTest {
 
