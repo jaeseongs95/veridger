@@ -16,6 +16,7 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -87,6 +88,16 @@ class AotStartTest {
             }
             return new HostCommands.CommandResult(trainingExit, "", "", false);
         };
+    }
+
+    /**
+     * The account that owns what this process makes, which is what the training start of the stand-in leaves. It is not the user
+     * everywhere: an elevated administrator on Windows makes files of the group of the administrators.
+     */
+    private String ownerOfNewFiles() throws IOException {
+        UserPrincipal owner = Files.getOwner(Files.createTempFile(root, "owner", null));
+        assertThat(root.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(owner.getName())).isEqualTo(owner);
+        return owner.getName();
     }
 
     private TrainingDriver driver() {
@@ -282,7 +293,7 @@ class AotStartTest {
     @DisplayName("where the services have an account, their JVMs start as it with the settings of the service, and no JVM of "
             + "the caller takes their cache")
     void theServicesAreTrainedByTheirOwnAccount() throws Exception {
-        List<String> account = List.of("runuser", "-u", System.getProperty("user.name"), "--");
+        List<String> account = List.of("runuser", "-u", ownerOfNewFiles(), "--");
 
         AotStart.buildAs(jvm(), lib, etc, "java", account);
 
@@ -330,7 +341,7 @@ class AotStartTest {
         };
 
         assertThat(AotStart.buildAs(closing, lib, etc, "java",
-                List.of("runuser", "-u", System.getProperty("user.name"), "--"))).isEmpty();
+                List.of("runuser", "-u", ownerOfNewFiles(), "--"))).isEmpty();
 
         Path build = named(AotStart.Program.MCP).getParent();
         assertThat(build.resolve("app.aot")).hasContent("cache");
