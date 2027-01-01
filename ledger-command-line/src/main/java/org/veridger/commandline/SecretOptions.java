@@ -2,8 +2,6 @@
 
 package org.veridger.commandline;
 
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,7 +10,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.boot.context.properties.source.ConfigurationPropertyName.Form;
-import org.veridger.domain.value.JdbcUserInfo;
+import org.veridger.domain.value.JdbcUrlSecrets;
 
 /**
  * What a command line must not carry: a secret of the product given as an option ({@link #refusedOnCommandLine}), and a JDBC URL with
@@ -48,9 +46,6 @@ public final class SecretOptions {
     /** The last element of the key of a client secret, in the uniform form of Spring Boot (lower case, no dash). */
     private static final String OIDC_SECRET_ELEMENT = "clientsecret";
 
-    private static final String JDBC_SCHEME = "jdbc:";
-    private static final String PASSWORD_PARAMETER = "password";
-
     /**
      * The secret that an option of a command line names, or the setting that can carry one, written the way the product names
      * it (the value is never looked at). The option is compared as Spring Boot compares a property name
@@ -81,47 +76,10 @@ public final class SecretOptions {
 
     /**
      * Whether a value is a JDBC URL that holds a password, so that the option it is given as must be refused whatever its name
-     * (the value is only looked at, never kept or reported). A URL is one that starts with {@code jdbc:} in any case, and it holds
-     * a password when
-     *
-     * <ul>
-     * <li>a parameter is named {@code password} (any case, blanks around the name ignored; the name is compared exactly, so
-     *     {@code passwordFile} and {@code passfile} are no password): the parameters of the form {@code ?name=value&name=value}
-     *     (PostgreSQL, <a href="https://jdbc.postgresql.org/documentation/use/">PostgreSQL JDBC documentation</a> "Connecting to the Database": {@code ?user=fred&password=secret}) and
-     *     of the form {@code ;name=value;name=value} (SQL Server, {@code ;user=...;password=...}, and Derby and H2 in the same
-     *     form) are both read, the name is read after URL decoding;
-     * <li>it has user information with a password as {@link JdbcUserInfo} reads it: {@code user:password@host}, where the password
-     *     ends at the last {@code @} of the URL.
-     * </ul>
+     * (the value is only looked at, never kept or reported). What a password is in a URL is read by {@link JdbcUrlSecrets}, which
+     * masks the same parts where a URL is shown.
      */
     public static boolean carriesPassword(String value) {
-        String url = value.strip();
-        return url.regionMatches(true, 0, JDBC_SCHEME, 0, JDBC_SCHEME.length())
-                && (hasPasswordParameter(url) || hasPasswordInUserInfo(url));
-    }
-
-    /** The first part is the URL up to its first parameter; each other part is {@code name=value}. */
-    private static boolean hasPasswordParameter(String url) {
-        String[] parts = url.split("[?&;]");
-        for (int i = 1; i < parts.length; i++) {
-            int equals = parts[i].indexOf('=');
-            if (equals >= 0 && PASSWORD_PARAMETER.equalsIgnoreCase(decoded(parts[i].substring(0, equals)).strip())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String decoded(String name) {
-        try {
-            return URLDecoder.decode(name, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException malformedEscape) {
-            // not a name that a driver can decode either: it is compared as written
-            return name;
-        }
-    }
-
-    private static boolean hasPasswordInUserInfo(String url) {
-        return JdbcUserInfo.password(url).filter(password -> password.from() < password.to()).isPresent();
+        return JdbcUrlSecrets.carriesPassword(value);
     }
 }
