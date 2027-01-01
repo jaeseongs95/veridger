@@ -70,9 +70,9 @@ public sealed interface PinnedDirectory extends AutoCloseable
         return WindowsPinnedDirectory.open(absolute);
     }
 
-    /** Whether the ACL of {@code directory} takes nothing from the folders above. */
+    /** Whether the ACL of {@code directory} takes nothing from the folders above; false on a host without such ACLs. */
     static boolean keepsOutInherited(Path directory) throws IOException {
-        return Objects.equals(directory.getFileSystem(), FileSystems.getDefault())
+        return Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()
                 && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
     }
 
@@ -84,7 +84,7 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * @throws java.nio.file.AccessDeniedException when this account may not change the ACL of the folder
      */
     static void keepOutInherited(Path directory) throws IOException {
-        if (Objects.equals(directory.getFileSystem(), FileSystems.getDefault())) {
+        if (Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()) {
             WindowsPinnedDirectory.keepOutInherited(directory.toAbsolutePath());
         }
     }

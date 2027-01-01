@@ -521,16 +521,17 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         Advapi32 advapi32 = Advapi32.INSTANCE;
         IntByReference length = new IntByReference();
         advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, null, 0, length);
-        Memory descriptor = new Memory(Math.max(1, length.getValue()));
-        if (!advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, descriptor, length.getValue(), length)
-                || !advapi32.SetSecurityDescriptorControl(descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
-                || !advapi32.SetFileSecurityW(name, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                        descriptor)) {
-            int error = Native.getLastError();
-            if (error == ERROR_ACCESS_DENIED) {
-                throw new AccessDeniedException(directory.toString());
+        try (Memory descriptor = new Memory(Math.max(1, length.getValue()))) {
+            if (!advapi32.GetFileSecurityW(name, DACL_SECURITY_INFORMATION, descriptor, length.getValue(), length)
+                    || !advapi32.SetSecurityDescriptorControl(descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
+                    || !advapi32.SetFileSecurityW(name, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                            descriptor)) {
+                int error = Native.getLastError();
+                if (error == ERROR_ACCESS_DENIED) {
+                    throw new AccessDeniedException(directory.toString());
+                }
+                throw failure("protecting the ACL", error, target);
             }
-            throw failure("protecting the ACL", error, target);
         }
     }
 
