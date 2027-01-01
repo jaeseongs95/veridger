@@ -4,13 +4,24 @@ package org.veridger.servertool.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +29,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.AclAccess;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.testing.DirectoryLinks;
 
 /** The argument files through which the server programs start: what they name before, during and after a build of the caches. */
 @VeridgerKind("UNIT")
@@ -286,5 +300,152 @@ class AotStartTest {
         assertThat(AotStart.buildAs(jvm(), lib, etc, "java", List.of())).containsExactly("mcp", "admin");
 
         assertThat(started).noneMatch(command -> command.stream().anyMatch(word -> word.contains("/run/mcp/")));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB01")
+    @Test
+    @DisplayName("the folder that the account of the services had is taken back with its mode, so a closed folder and the folders "
+            + "below it neither lose the cache nor stay behind")
+    void theFolderOfTheAccountIsTakenBack() throws Exception {
+        HostCommands jvm = jvm();
+        HostCommands closing = spec -> {
+            HostCommands.CommandResult result = jvm.run(spec);
+            if ("runuser".equals(spec.arguments().getFirst())
+                    && spec.arguments().contains("-Dspring.context.exit=onRefresh")) {
+                String option = "-Djava.io.tmpdir=";
+                Path output = Path.of(spec.arguments().stream().filter(word -> word.startsWith(option)).findFirst().orElseThrow()
+                        .substring(option.length()));
+                Files.writeString(Files.createDirectories(output.resolve("below").resolve("deeper")).resolve("left"), "left");
+                PosixFileAttributeView posix = Files.getFileAttributeView(output, PosixFileAttributeView.class,
+                        LinkOption.NOFOLLOW_LINKS);
+                if (posix != null) {
+                    posix.setPermissions(Set.of());
+                }
+            }
+            return result;
+        };
+
+        assertThat(AotStart.buildAs(closing, lib, etc, "java",
+                List.of("runuser", "-u", System.getProperty("user.name"), "--"))).isEmpty();
+
+        Path build = named(AotStart.Program.MCP).getParent();
+        assertThat(build.resolve("app.aot")).hasContent("cache");
+        try (Stream<Path> left = Files.list(build)) {
+            assertThat(left).noneMatch(path -> String.valueOf(path.getFileName()).startsWith("tmp"));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB02")
+    @Test
+    @DisplayName("a file that a writer keeps growing is copied no further than it was when asked, and counts as failed")
+    void aGrowingFileIsNotCopiedWithoutEnd() throws Exception {
+        ByteArrayOutputStream copy = new ByteArrayOutputStream();
+
+        assertThat(AotStart.copyAsItStands(new Endless(5), copy)).isFalse();
+
+        assertThat(copy.size()).isEqualTo(5);
+        Path file = Files.writeString(root.resolve("made"), "cache");
+        try (SeekableByteChannel whole = Files.newByteChannel(file)) {
+            copy.reset();
+            assertThat(AotStart.copyAsItStands(whole, copy)).isTrue();
+        }
+        assertThat(copy.toString(StandardCharsets.UTF_8)).isEqualTo("cache");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB03")
+    @Test
+    @DisplayName("no service is trained with a driver or a folder of secrets that is reached through a link")
+    void noServiceIsTrainedThroughALink() throws Exception {
+        Path real = Files.createDirectory(root.resolve("real"));
+        Files.writeString(real.resolve("driver.jar"), "driver");
+        Path linked = root.resolve("linked");
+        DirectoryLinks.createDirectoryLink(linked, real);
+
+        assertThat(AotStart.build(jvm(), lib, etc, "java",
+                new TrainingDriver(linked.resolve("driver.jar"), driver().sha256(), driver().className())))
+                .containsExactly("mcp", "admin");
+
+        Files.createDirectory(etc.resolve("secrets"));
+        DirectoryLinks.createDirectoryLink(etc.resolve("secrets").resolve("common"), real);
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).containsExactly("mcp", "admin");
+
+        assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB04")
+    @Test
+    @DisplayName("services are trained with secrets of the caller, and none with a settings file that another account can change")
+    void noServiceIsTrainedWithSettingsThatOthersChange() throws Exception {
+        Path common = Files.createDirectories(etc.resolve("secrets").resolve("common"));
+        Files.writeString(common.resolve("ledger.jdbc.password"), "test-only");
+        Path local = Files.writeString(etc.resolve("local.yaml"), "a: b\n");
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).isEmpty();
+
+        letAnotherAccountWrite(local);
+        AotStart.reset(lib);
+        started.clear();
+        // the earlier caches are kept without a training start, so they are taken away
+        for (AotStart.Program program : AotStart.Program.values()) {
+            for (Path build : builds(program)) {
+                Files.delete(build.resolve("app.aot"));
+            }
+        }
+
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).containsExactly("mcp", "admin");
+        assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
+    }
+
+    private static void letAnotherAccountWrite(Path file) throws IOException {
+        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (posix != null) {
+            posix.setPermissions(PosixFilePermissions.fromString("rw-rw-rw-"));
+            return;
+        }
+        List<AclEntry> acl = new ArrayList<>(AclAccess.read(file));
+        acl.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW)
+                .setPrincipal(ServicePrincipalAcl.principal(file.getFileSystem()))
+                .setPermissions(AclEntryPermission.WRITE_DATA).build());
+        AclAccess.set(file, acl);
+    }
+
+    /** A file of {@code size} bytes that a writer keeps adding to: every read finds more. */
+    private record Endless(long size) implements SeekableByteChannel {
+
+        @Override
+        public int read(ByteBuffer target) {
+            int count = target.remaining();
+            target.position(target.limit());
+            return count;
+        }
+
+        @Override
+        public int write(ByteBuffer source) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long position() {
+            return 0;
+        }
+
+        @Override
+        public SeekableByteChannel position(long newPosition) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SeekableByteChannel truncate(long newSize) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+            // nothing to close
+        }
     }
 }

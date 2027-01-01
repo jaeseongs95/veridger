@@ -4,7 +4,11 @@ package org.veridger.servertool.deploy;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -13,16 +17,24 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.FileOwnerAttributeView;
+import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -34,9 +46,12 @@ import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
+import org.veridger.files.AclAccess;
+import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 import org.veridger.files.NewFile;
 import org.veridger.files.OwnedPath;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.FolderRemoval;
@@ -68,6 +83,7 @@ public final class AotStart {
     private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}(-earlier)?");
     private static final String CACHE = "app.aot";
     private static final String DRIVER_SETTINGS = "jdbc-driver.yaml";
+    private static final int COPY_BUFFER_BYTES = 64 * 1024;
     /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
     private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
@@ -322,7 +338,8 @@ public final class AotStart {
     /**
      * The training run of a service by its own account. The JVM writes into a folder of that account in the folder of the build,
      * which only the caller can change. The caller takes that folder back before it looks into it, and copies the cache into a
-     * new file of its own, from a plain file that the account made.
+     * new file of its own, from a plain file that the account made. The account's services may run all the while, so nothing in
+     * the folder is looked at before they can no longer reach it.
      */
     private static boolean trainAs(HostCommands commands, Program program, Path lib, Path etc, String java, List<String> options,
             Path folder, List<String> as) throws IOException, InterruptedException {
@@ -344,19 +361,54 @@ public final class AotStart {
             train.add("--ledger.jdbc.pool-size=2");
             DeployLayout layout = layout(lib, etc);
             train.add("--spring.config.import=" + DeployRenderer.configImport(layout, service(program, layout)));
-            boolean succeeded = run(commands, train, folder).succeeded();
-            own(output, caller);
+            boolean succeeded;
+            try {
+                succeeded = run(commands, train, folder).succeeded();
+            } finally {
+                takeBack(output, caller);
+            }
             if (!succeeded || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
                     || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
                 return false;
             }
-            try (InputStream bytes = Files.newInputStream(made, LinkOption.NOFOLLOW_LINKS)) {
-                Files.copy(bytes, folder.resolve(CACHE));
+            try (SeekableByteChannel cache = Files.newByteChannel(made, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+                    OutputStream copy = Files.newOutputStream(folder.resolve(CACHE), StandardOpenOption.CREATE_NEW)) {
+                return copyAsItStands(cache, copy);
             }
-            return true;
         } finally {
             FolderRemoval.remove(output);
         }
+    }
+
+    /**
+     * Makes a folder that another account had the caller's alone. The owner comes first: an account that still owns the folder
+     * could change the mode again.
+     */
+    private static void takeBack(Path folder, UserPrincipal caller) throws IOException {
+        own(folder, caller);
+        FileModes.apply(folder, FileModes.PRIVATE_DIRECTORY);
+    }
+
+    /**
+     * Copies as many bytes as {@code from} has when asked once, so that a writer that still holds the file open cannot make the
+     * copy go on.
+     *
+     * @return whether the file had just these bytes; not when it ended before them or grew meanwhile
+     */
+    static boolean copyAsItStands(SeekableByteChannel from, OutputStream to) throws IOException {
+        long size = from.size();
+        ByteBuffer buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES);
+        long left = size;
+        while (left > 0) {
+            buffer.clear().limit((int) Math.min(buffer.capacity(), left));
+            int read = from.read(buffer);
+            if (read < 0) {
+                return false;
+            }
+            left -= read;
+            to.write(buffer.array(), 0, read);
+        }
+        return from.read(buffer.clear()) <= 0 && from.size() == size;
     }
 
     /** Gives {@code path} itself this owner, never what a link points to. */
@@ -432,23 +484,67 @@ public final class AotStart {
                 .replace(",optional:file:" + layout.driverStateDirectory() + "/" + DRIVER_SETTINGS, "");
     }
 
-    /** Whether nothing that the training start of a service reads can be changed by another account than the caller's. */
+    /**
+     * Whether nothing that the training start of a service reads is reached through a link or can be changed by another account
+     * than the caller's, the administrative ones and those that installed the secrets.
+     */
     private static boolean canTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
         DeployLayout layout = layout(lib, etc);
         Service service = service(program, layout);
-        List<Path> read = new ArrayList<>(List.of(etc, driver.jar()));
+        Path secrets = Path.of(layout.secretDirectory());
+        List<Path> read = new ArrayList<>(List.of(driver.jar()));
         Stream.of("application.yaml", service.settingsFile(), "local.yaml", DRIVER_SETTINGS).map(etc::resolve).forEach(read::add);
-        service.secretFolders().forEach(folder -> read.add(Path.of(layout.secretFolder(folder))));
-        for (Path path : read) {
-            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-                try {
-                    OwnedPath.requireWherePosix(path);
-                } catch (FileSystemException changeable) {
-                    return false;
+        read.add(secrets);
+        try {
+            // first, and with nobody else: only what an administrator alone can change says who installed the secrets
+            requireUnchangeable(etc, Set.of());
+            Set<UserPrincipal> installers = installers(secrets);
+            for (Path path : read) {
+                requireUnchangeable(path, installers);
+            }
+            for (var secretFolder : service.secretFolders()) {
+                Path folder = Path.of(layout.secretFolder(secretFolder));
+                // the folder before it is listed: a link in its place is refused, not walked
+                requireUnchangeable(folder, installers);
+                if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                    // a configuration tree takes the files of the folders below too
+                    try (Stream<Path> secretFiles = Files.walk(folder)) {
+                        for (Path path : (Iterable<Path>) secretFiles::iterator) {
+                            requireUnchangeable(path, installers);
+                        }
+                    }
+                }
+            }
+        } catch (FileSystemException | UncheckedIOException changeable) {
+            return false;
+        }
+        return true;
+    }
+
+    /** Refuses what is there at {@code path} when it is a link, is below one, or can be changed by another account. */
+    private static void requireUnchangeable(Path path, Set<UserPrincipal> alsoOwn) throws IOException {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            PathGuards.requireNoLinkAncestors(path);
+            OwnedPath.require(path, alsoOwn);
+        }
+    }
+
+    /**
+     * The persons that the secret directory lets change its ACL: on a file system with ACLs the installation makes the secrets
+     * the installing user's, who is no one else to the host updater that runs as SYSTEM. A group is never one of them.
+     */
+    private static Set<UserPrincipal> installers(Path secrets) throws IOException {
+        Set<UserPrincipal> installers = new LinkedHashSet<>();
+        if (Files.isDirectory(secrets, LinkOption.NOFOLLOW_LINKS) && FileKind.of(secrets) == FileKind.ACL) {
+            for (AclEntry entry : AclAccess.read(secrets)) {
+                if (entry.type() == AclEntryType.ALLOW && entry.permissions().contains(AclEntryPermission.WRITE_ACL)
+                        && !entry.flags().contains(AclEntryFlag.INHERIT_ONLY)
+                        && !(entry.principal() instanceof GroupPrincipal)) {
+                    installers.add(entry.principal());
                 }
             }
         }
-        return true;
+        return installers;
     }
 
     private static DeployLayout layout(Path lib, Path etc) {

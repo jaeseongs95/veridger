@@ -155,6 +155,16 @@ class OwnedPathTest {
         assertThatThrownBy(() -> OwnedPath.require(posix.path("/absent"), OWNER.name(), HOST)).isInstanceOf(NoSuchFileException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB07")
+    @Test
+    @DisplayName("ACL: a path of an account that the caller counts as its own is accepted, with all that it may do")
+    void anAccountThatCountsAsOnesOwnIsAccepted() {
+        Path path = acl.path("/state");
+        owned(acl, path, OTHER).acl.add(fullControl(OTHER));
+
+        assertThatCode(() -> OwnedPath.require(path, Set.of(OTHER))).doesNotThrowAnyException();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7949")
     @Test
     @DisplayName("on a volume without permissions and ACLs, which answers with made-up ones or none, a path is accepted")
