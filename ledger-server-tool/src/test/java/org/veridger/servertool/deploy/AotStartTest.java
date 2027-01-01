@@ -119,7 +119,7 @@ class AotStartTest {
     @DisplayName("a build switches each argument file to the extracted copy of the installed JAR and its cache, trained with the "
             + "settings of the installation")
     void aBuildStartsTheExtractedProgramWithItsCache() throws Exception {
-        List<String> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
+        List<AotStart.Uncached> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
 
         assertThat(incomplete).isEmpty();
         for (AotStart.Program program : AotStart.Program.values()) {
@@ -146,7 +146,7 @@ class AotStartTest {
         trainingExit = 1;
         cacheMade = false;
 
-        List<String> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
+        List<AotStart.Uncached> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
 
         assertThat(incomplete).extracting(AotStart.Uncached::program)
                 .containsExactly("mcp", "admin", "server-tool");
