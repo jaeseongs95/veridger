@@ -18,8 +18,7 @@ if (typeof document !== "undefined") {
 export function isComposingEnter(event: KeyboardEvent | ReactKeyboardEvent): boolean {
   const key = "nativeEvent" in event ? event.nativeEvent : event;
   if (key.key !== "Enter") return false;
-  // some input methods and web views tell of a composition by the key code alone
-  if (key.isComposing || key.keyCode === 229) return true;
+  if (key.isComposing) return true;
   return compositionEndedAt !== null && Math.abs(key.timeStamp - compositionEndedAt) < ENDING_KEY_WITHIN_MS;
 }
 

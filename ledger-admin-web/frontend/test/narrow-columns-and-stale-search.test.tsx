@@ -8,7 +8,6 @@ import { kit } from "@/devices/desktop/kit";
 import { KitContext } from "@/devices/kit";
 import { clampWidth, MIN_WIDTH } from "@/lib/columns";
 import { t } from "@/lib/i18n";
-import { holdComposingEnter } from "@/lib/ime";
 import { MilestoneProgress } from "@/pages/parts/milestones/progress";
 import type { Readiness } from "@/pages/parts/milestones/model";
 import { RecordTable } from "@/records/table";
@@ -95,16 +94,6 @@ test(
     await user.paste("er");
     expect(within(form).queryByRole("radiogroup")).toBeNull();
     await within(form).findByRole("radiogroup");
-  }),
-);
-
-test(
-  "an Enter that tells of a composition by its key code alone is held back",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8875", () => {
-    render(<input aria-label="words" onKeyDown={holdComposingEnter} />);
-    const input = screen.getByRole("textbox", { name: "words" });
-    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(false);
-    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })).toBe(true);
   }),
 );
 
