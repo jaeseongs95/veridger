@@ -59,6 +59,7 @@ class PageFirstVisitTest {
             givens.registerBean("messageSource", MessageSource.class, () -> {
                 StaticMessageSource messages = new StaticMessageSource();
                 messages.addMessage("app.name", Locale.KOREAN, "Veridger");
+                messages.addMessage("app.name", Locale.ENGLISH, "Veridger");
                 return messages;
             });
             givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
