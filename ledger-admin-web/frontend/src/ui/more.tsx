@@ -72,20 +72,66 @@ function usePages<T>(rows: T[], size: number): { shown: T[]; more: ReactNode } {
   };
   // a list with one or two rows more than a page is shown whole: the pager would take the same room
   if (rows.length <= size + 2) return { shown: rows, more: null };
-  const pages = Math.ceil(rows.length / size);
-  const now = Math.min(page, pages - 1);
+  const now = Math.min(page, Math.ceil(rows.length / size) - 1);
+  const shown = rows.slice(now * size, (now + 1) * size);
+  return { shown, more: <Pager ref={pager} now={now} size={size} shown={shown.length} total={rows.length} turn={turn} /> };
+}
+
+/** The pager under a list: which rows are shown of how many, and the way to the page before and after. */
+function Pager({ ref, now, size, shown, total, turn, waiting }: { ref: RefObject<HTMLElement | null>; now: number; size: number; shown: number; total: number; turn: (to: number) => void; waiting?: boolean }) {
   const first = now * size;
-  const shown = rows.slice(first, first + size);
-  const range = `${count(first + 1)}–${count(first + shown.length)}`;
+  const range = `${count(first + 1)}–${count(first + shown)}`;
+  return (
+    <nav ref={ref} aria-label={t("paging.label")} aria-busy={waiting} className="flex items-center gap-2 text-sm text-muted">
+      <p className="mr-auto tabular-nums">{t("ui.rangeOf", range, total)}</p>
+      <Button label={t("paging.previous")} icon={<ChevronLeft />} disabled={now === 0} onClick={() => turn(now - 1)} />
+      <Button label={t("paging.next")} icon={<ChevronRight />} disabled={waiting || first + shown >= total} onClick={() => turn(now + 1)} />
+    </nav>
+  );
+}
+
+/**
+ * One page of a list of which the page holds only the `first` of `total` rows: turning past what is here asks `fetchFrom` for
+ * the rows after those. The list is `paged`. What was fetched belongs to one `first`: a new answer of the page starts anew.
+ */
+export function useParts<T>(first: T[], total: number, fetchFrom: (from: number) => Promise<T[]>): { shown: T[]; more: ReactNode; failed: boolean } {
+  const size = useContext(PageRows);
+  const [held, setHeld] = useState({ first, rows: first, page: 0 });
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pager = useRef<HTMLElement>(null);
+  if (held.first !== first) setHeld({ first, rows: first, page: 0 });
+  const { rows, page } = held.first === first ? held : { rows: first, page: 0 };
+  // a list with one or two rows more than a page is shown whole, once all of them are here
+  const whole = total <= size + 2 && rows.length >= total;
+  const shown = whole ? rows : rows.slice(page * size, (page + 1) * size);
+  const turn = async (to: number) => {
+    let next = rows;
+    setFailed(false);
+    if (next.length < Math.min((to + 1) * size, total)) {
+      setWaiting(true);
+      try {
+        next = [...next, ...(await fetchFrom(next.length))];
+      } catch (failure) {
+        console.error("the next rows could not be fetched", failure);
+        setFailed(true);
+        return;
+      } finally {
+        setWaiting(false);
+      }
+    }
+    // the scope may have become shorter meanwhile
+    const last = Math.max(0, Math.ceil(next.length / size) - 1);
+    setHeld((now) => (now.first === first ? { first, rows: next, page: Math.min(to, last) } : now));
+    requestAnimationFrame(() => {
+      const list = pager.current?.parentElement;
+      if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
+    });
+  };
   return {
     shown,
-    more: (
-      <nav ref={pager} aria-label={t("paging.label")} className="flex items-center gap-2 text-sm text-muted">
-        <p className="mr-auto tabular-nums">{t("ui.rangeOf", range, rows.length)}</p>
-        <Button label={t("paging.previous")} icon={<ChevronLeft />} disabled={now === 0} onClick={() => turn(now - 1)} />
-        <Button label={t("paging.next")} icon={<ChevronRight />} disabled={now === pages - 1} onClick={() => turn(now + 1)} />
-      </nav>
-    ),
+    failed,
+    more: whole ? null : <Pager ref={pager} now={page} size={size} shown={shown.length} total={total} turn={turn} waiting={waiting} />,
   };
 }
 

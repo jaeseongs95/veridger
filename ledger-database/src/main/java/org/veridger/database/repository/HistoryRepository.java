@@ -20,4 +20,7 @@ public interface HistoryRepository extends Repository<HistoryEntry, Long>, Inser
     List<HistoryEntry> findByIdIn(Collection<Long> ids);
 
     List<HistoryEntry> findByEntityAndEntityIdOrderById(HistoryEntity entity, String entityId);
+
+    /** The history of several records of a kind, all rows oldest first. */
+    List<HistoryEntry> findByEntityAndEntityIdInOrderById(HistoryEntity entity, Collection<String> entityIds);
 }

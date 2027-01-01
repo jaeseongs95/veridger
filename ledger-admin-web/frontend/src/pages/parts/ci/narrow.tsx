@@ -50,6 +50,7 @@ export function useNarrowed<T>(
         <SearchBox live label={find ?? t("ui.findByName")} value={search} onSearch={setSearch} className="w-64 max-w-full" />
         {choice && (
           <SelectPill
+            atOnce
             filter={{
               type: "select",
               multiple: true,

@@ -144,7 +144,7 @@ export default function TestRunPage() {
             ]}
           />
           {resultsPage.items.length === 0 ? <EmptyList filtered={hasFilters} resetHref={resetHref} /> : <RunResults results={resultsPage.items} />}
-          <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} />
+          <Pager paging={paging} shown={resultsPage.items.length} sizes={sizes} total={resultsPage.matchingCount ?? undefined} part />
         </div>
       </PageRows>
     </Page>

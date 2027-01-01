@@ -104,20 +104,13 @@ public class TestGate {
     private final TestCaseDemandRepository demands;
     private final TestScopeDropRepository drops;
 
-    /** The status of the completion of an issue or task of {@code project} as it is now (read-only console display). */
-    public Status status(HistoryEntity entity, String id, ProjectId project) {
-        return status(entity, id, project, false);
-    }
-
-    private Status status(HistoryEntity entity, String id, ProjectId project, boolean pin) {
-        if (entity != HistoryEntity.ISSUE && entity != HistoryEntity.TASK) {
-            return Status.NOT_REQUIRED;
-        }
+    /** The status of the completion of an issue or task as it is now, read with its milestone pinned. */
+    private Status pinnedStatus(HistoryEntity entity, String id, ProjectId project) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         boolean required = attributes.of(project.value()).testGate();
         List<String> askedBack = demands.ofOwner(owner).stream().map(TestCaseDemandRepository.Demand::caseId).toList();
-        // a completion that the gate does not hold reads and pins nothing; a page still shows the lists of the scope
-        if (pin && !required && askedBack.isEmpty()) {
+        // a completion that the gate does not hold reads and pins nothing
+        if (!required && askedBack.isEmpty()) {
             return Status.NOT_REQUIRED;
         }
         List<TestScopeRepository.Link> links = scopes.links(project.value(), owner);
@@ -125,18 +118,53 @@ public class TestGate {
             return new Status(required, null, TestTally.EMPTY, askedBack, List.of(), List.of(), false, false);
         }
         String milestone = Objects.requireNonNull(links.getFirst().milestoneId());
-        if (pin) {
-            milestonePin.pin(project.value(), milestone);
-        }
+        milestonePin.pin(project.value(), milestone);
         Map<String, TestStanding> standing = standingsOf(owner, project.value(), milestone);
         boolean left = left(project.value(), entity, id, milestone);
-        Unheld unheld = unheld(owner, project.value(), milestone, links, standing.keySet());
+        return judged(owner, project.value(), required, askedBack, links, milestone, standing, left);
+    }
+
+    /** The status of a scope that has links, decided on what its caller read of it. */
+    private Status judged(TestScopeRepository.Owner owner, String project, boolean required, List<String> askedBack,
+            List<TestScopeRepository.Link> links, String milestone, Map<String, TestStanding> standing, boolean left) {
+        Unheld unheld = unheld(owner, project, milestone, links, standing.keySet());
         Set<String> retired = new HashSet<>(unheld.retired());
         boolean onlyRetired = onlyRetired(links, retired);
         // a case asked back is met only in the milestone of the work: the results of a milestone it left do not bring it back,
         // whether the test gate of the project is on or off
         return new Status(required, milestone, TestTally.of(standing.values()), unmetAsked(askedBack, left, standing),
                 unheld.outside(), unheld.retired(), left, onlyRetired);
+    }
+
+    /**
+     * What the page of an issue or a task shows of its gate: the status, how each case of the scope stands, and each case that a
+     * reviewer asked back with whether it is met in the scope again.
+     */
+    public record Shown(Status status, Map<String, TestStanding> standings,
+            Map<TestCaseDemandRepository.Demand, Boolean> askedBack) {
+    }
+
+    /**
+     * What the page of an issue or a task shows: as the gate judges it, but without a pin, and with the lists of the scope also
+     * where the gate holds nothing. The standings are read once for the status, the standings and the cases asked back (which
+     * are met as {@link #askedBack} says). {@code links} are those of the record and {@code required} tells whether the test
+     * gate of its project is on, as the caller read them in this transaction. A completion does not go through here: it reads
+     * all of it after it pinned the milestone.
+     */
+    public Shown shown(HistoryEntity entity, String id, ProjectId project, boolean required,
+            List<TestScopeRepository.Link> links) {
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
+        List<TestCaseDemandRepository.Demand> asked = demands.ofOwner(owner);
+        List<String> askedIds = asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList();
+        if (links.isEmpty()) {
+            return new Shown(new Status(required, null, TestTally.EMPTY, askedIds, List.of(), List.of(), false, false), Map.of(),
+                    met(asked, unmetAsked(askedIds, false, Map.of())));
+        }
+        String milestone = Objects.requireNonNull(links.getFirst().milestoneId());
+        Map<String, TestStanding> standing = standingsOf(owner, project.value(), milestone);
+        boolean left = left(project.value(), entity, id, milestone);
+        return new Shown(judged(owner, project.value(), required, askedIds, links, milestone, standing, left), standing,
+                met(asked, unmetAsked(askedIds, left, standing)));
     }
 
     /**
@@ -163,9 +191,11 @@ public class TestGate {
      */
     private Unheld unheld(TestScopeRepository.Owner owner, String project, String milestone,
             List<TestScopeRepository.Link> links, Set<String> members) {
-        List<String> missing = links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
-                .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id))
-                .filter(id -> cases.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, id).isEmpty()).toList();
+        List<String> absent = links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
+                .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id)).toList();
+        Set<String> could = cases.scopeCandidatesAmong(project, milestone, absent).stream()
+                .map(TestCaseRepository.ScopeCandidate::id).collect(Collectors.toSet());
+        List<String> missing = absent.stream().filter(id -> !could.contains(id)).toList();
         if (missing.isEmpty()) {
             return new Unheld(List.of(), List.of());
         }
@@ -202,7 +232,12 @@ public class TestGate {
         String milestone = links.isEmpty() ? null : Objects.requireNonNull(links.getFirst().milestoneId());
         boolean left = milestone != null && left(project, HistoryEntity.valueOf(owner.entity()), owner.id(), milestone);
         Map<String, TestStanding> standing = milestone == null || left ? Map.of() : standingsOf(owner, project, milestone);
-        List<String> missing = unmetAsked(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), left, standing);
+        return met(asked, unmetAsked(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), left, standing));
+    }
+
+    /** Each case asked back with whether it is none of the {@code missing} ones. */
+    private static Map<TestCaseDemandRepository.Demand, Boolean> met(List<TestCaseDemandRepository.Demand> asked,
+            List<String> missing) {
         Map<TestCaseDemandRepository.Demand, Boolean> out = new LinkedHashMap<>();
         asked.forEach(d -> out.put(d, !missing.contains(d.caseId())));
         return out;
@@ -280,7 +315,7 @@ public class TestGate {
         if (VerificationGate.isExempt(entity, to)) {
             return null;
         }
-        Status status = status(entity, id, project, true);
+        Status status = pinnedStatus(entity, id, project);
         if (!status.blocks()) {
             return null;
         }

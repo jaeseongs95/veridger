@@ -19,6 +19,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.support.RequestContextUtils;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.console.OAuthUiProperties;
@@ -74,6 +75,8 @@ public class PageShell {
         shell.put("deviceChosen", device.overridden());
         shell.put("console", console);
         shell.put("signedIn", signedIn);
+        // What the browser may keep and show again: not a failure, and not what a redirect brought along to be shown once
+        shell.put("keep", console && signedIn && !ERROR_PAGE.equals(component) && !flashed(request));
         shell.put("oauthEnabled", console && oauth.enabled());
         shell.put("attachments", console && attachments.stream().anyMatch(AttachmentPanels::configured));
         shell.put("sourceUrl", source.url());
@@ -92,6 +95,11 @@ public class PageShell {
     private static boolean signedIn() {
         Authentication who = SecurityContextHolder.getContext().getAuthentication();
         return who != null && who.isAuthenticated() && !(who instanceof AnonymousAuthenticationToken);
+    }
+
+    private static boolean flashed(HttpServletRequest request) {
+        Map<String, ?> flash = RequestContextUtils.getInputFlashMap(request);
+        return flash != null && !flash.isEmpty();
     }
 
     private static boolean owner() {

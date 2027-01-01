@@ -2,6 +2,8 @@
 
 package org.veridger.database.repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -109,92 +111,145 @@ public class MilestoneRepository {
     private static final String OPEN_ITEM =
             "i.status NOT IN (:closedIssues) OR s.status NOT IN (:closedSpecs) OR t.state NOT IN (:closedTasks)";
 
+    /* How the records of ITEM_JOINS count as a membership: open, done without being verified, or reported done. */
+    private static final String ITEM_FLAGS = """
+            CASE WHEN %1$s
+                THEN 1 ELSE 0 END AS open_flag,
+            CASE WHEN i.status IN (%2$s) OR s.status IN (%3$s) OR t.state IN (%4$s)
+                THEN 1 ELSE 0 END AS unverified_flag,
+            CASE WHEN i.status = %5$s OR s.status = %6$s OR t.state = %7$s
+                THEN 1 ELSE 0 END AS reported_flag""".formatted(OPEN_ITEM,
+            StateParameters.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED), StateParameters.of(SpecStatus.CANCELLED),
+            StateParameters.of(TaskState.CANCELLED),
+            StateParameters.of(IssueStatus.RESOLVED), StateParameters.of(SpecStatus.COMPLETED),
+            StateParameters.of(TaskState.COMPLETED));
+
+    /* The counts of the memberships {@code r} of one milestone. */
+    private static final String ITEM_COUNTS = """
+            COUNT(CASE WHEN r.item_kind = %1$s AND r.open_flag = 1 THEN 1 END) AS open_issues,
+            COUNT(CASE WHEN r.item_kind = %1$s THEN 1 END) AS total_issues,
+            COUNT(CASE WHEN r.item_kind = %1$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_issues,
+            COUNT(CASE WHEN r.item_kind = %2$s AND r.open_flag = 1 THEN 1 END) AS open_specs,
+            COUNT(CASE WHEN r.item_kind = %2$s THEN 1 END) AS total_specs,
+            COUNT(CASE WHEN r.item_kind = %2$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_specs,
+            COUNT(CASE WHEN r.item_kind = %3$s AND r.open_flag = 1 THEN 1 END) AS open_tasks,
+            COUNT(CASE WHEN r.item_kind = %3$s THEN 1 END) AS total_tasks,
+            COUNT(CASE WHEN r.item_kind = %3$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_tasks,
+            COUNT(CASE WHEN r.item_kind = %1$s AND r.reported_flag = 1 THEN 1 END) AS reported_issues,
+            COUNT(CASE WHEN r.item_kind = %2$s AND r.reported_flag = 1 THEN 1 END) AS reported_specs,
+            COUNT(CASE WHEN r.item_kind = %3$s AND r.reported_flag = 1 THEN 1 END) AS reported_tasks""".formatted(
+            StateParameters.token(HistoryEntity.ISSUE), StateParameters.token(HistoryEntity.SPEC),
+            StateParameters.token(HistoryEntity.TASK));
+
+    private static final String ITEM_KINDS = "ref.item_kind IN (%s, %s, %s)".formatted(
+            StateParameters.token(HistoryEntity.ISSUE), StateParameters.token(HistoryEntity.SPEC),
+            StateParameters.token(HistoryEntity.TASK));
+
+    /* The linked test cases of a milestone {@code m} of a project whose test gate is on, and how many are not met. */
+    private static final String TEST_COUNTS = """
+            CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
+                 AND ts.milestone_id IS NOT NULL
+                 THEN ts.member_count - ts.pass_count ELSE 0 END AS tests_unmet,
+            CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
+                 AND ts.milestone_id IS NOT NULL
+                 THEN ts.member_count ELSE 0 END AS tests_total""".formatted(StateParameters.ON);
+
+    private static final String TEST_JOINS = """
+            LEFT JOIN test_ms_summary ts ON ts.project_id = m.project_id AND ts.milestone_id = m.id
+            LEFT JOIN project_attr atc ON atc.project_id = m.project_id AND atc.attr_name = %1$s
+            LEFT JOIN project_attr_def dtc ON dtc.attr_name = %1$s
+            LEFT JOIN project_attr atg ON atg.project_id = m.project_id AND atg.attr_name = %2$s
+            LEFT JOIN project_attr_def dtg ON dtg.attr_name = %2$s
+            """.formatted(StateParameters.flag(ProjectAttrDef.TEST_CASES), StateParameters.flag(ProjectAttrDef.TEST_GATE));
+
+    /* The columns of a readiness row, of a milestone {@code m} and the counts {@code c} of its memberships. */
+    private static final String READINESS_COLUMNS = """
+            SELECT m.project_id, m.id, m.name, m.description, m.status, m.sort_order, m.version,
+                   COALESCE(c.open_issues, 0) AS open_issues, COALESCE(c.total_issues, 0) AS total_issues,
+                   COALESCE(c.open_specs, 0) AS open_specs, COALESCE(c.total_specs, 0) AS total_specs,
+                   COALESCE(c.open_tasks, 0) AS open_tasks, COALESCE(c.total_tasks, 0) AS total_tasks,
+                   COALESCE(c.unverified_issues, 0) AS unverified_issues,
+                   COALESCE(c.unverified_specs, 0) AS unverified_specs,
+                   COALESCE(c.unverified_tasks, 0) AS unverified_tasks,
+                   COALESCE(c.reported_issues, 0) AS reported_issues,
+                   COALESCE(c.reported_specs, 0) AS reported_specs,
+                   COALESCE(c.reported_tasks, 0) AS reported_tasks,
+            """ + TEST_COUNTS;
+
     /*
      * The items of the milestones are read once. open_earlier: an open item is left behind for every milestone after the last one
      * that holds it, so each open item is counted once, at the last milestone that holds it (any status), and these counts are
      * summed over the milestones that come before each one.
      */
-    private static final String READINESS_PREFIX = """
-            SELECT m.project_id, m.id, m.name, m.description, m.status, m.sort_order, m.version,
-                   COALESCE(ik.open_issues, 0) AS open_issues, COALESCE(ik.total_issues, 0) AS total_issues,
-                   COALESCE(ik.open_specs, 0) AS open_specs, COALESCE(ik.total_specs, 0) AS total_specs,
-                   COALESCE(ik.open_tasks, 0) AS open_tasks, COALESCE(ik.total_tasks, 0) AS total_tasks,
-                   CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
-                        AND ts.milestone_id IS NOT NULL
-                        THEN ts.member_count - ts.pass_count ELSE 0 END AS tests_unmet,
-                   CASE WHEN COALESCE(atc.val_text, dtc.default_val) = %1$s AND COALESCE(atg.val_text, dtg.default_val) = %1$s
-                        AND ts.milestone_id IS NOT NULL
-                        THEN ts.member_count ELSE 0 END AS tests_total,
-                   COALESCE(ik.unverified_issues, 0) AS unverified_issues,
-                   COALESCE(ik.unverified_specs, 0) AS unverified_specs,
-                   COALESCE(ik.unverified_tasks, 0) AS unverified_tasks,
-                   COALESCE(ik.open_earlier, 0) AS open_earlier,
-                   COALESCE(ik.reported_issues, 0) AS reported_issues,
-                   COALESCE(ik.reported_specs, 0) AS reported_specs,
-                   COALESCE(ik.reported_tasks, 0) AS reported_tasks
+    private static final String READINESS_PREFIX = READINESS_COLUMNS + """
+            ,
+                   COALESCE(c.open_earlier, 0) AS open_earlier
             FROM milestone m
             LEFT JOIN (
                 SELECT om.project_id, om.id AS milestone_id,
-                       c.open_issues, c.total_issues, c.unverified_issues, c.open_specs, c.total_specs, c.unverified_specs,
-                       c.open_tasks, c.total_tasks, c.unverified_tasks,
-                       c.reported_issues, c.reported_specs, c.reported_tasks,
-                       SUM(c.last_open_n) OVER (PARTITION BY om.project_id ORDER BY om.sort_order
+                       a.open_issues, a.total_issues, a.unverified_issues, a.open_specs, a.total_specs, a.unverified_specs,
+                       a.open_tasks, a.total_tasks, a.unverified_tasks,
+                       a.reported_issues, a.reported_specs, a.reported_tasks,
+                       SUM(a.last_open_n) OVER (PARTITION BY om.project_id ORDER BY om.sort_order
                            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS open_earlier
                 FROM milestone om
                 LEFT JOIN (
                     SELECT r.milestone_id,
-                           COUNT(CASE WHEN r.item_kind = %2$s AND r.open_flag = 1 THEN 1 END) AS open_issues,
-                           COUNT(CASE WHEN r.item_kind = %2$s THEN 1 END) AS total_issues,
-                           COUNT(CASE WHEN r.item_kind = %2$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_issues,
-                           COUNT(CASE WHEN r.item_kind = %3$s AND r.open_flag = 1 THEN 1 END) AS open_specs,
-                           COUNT(CASE WHEN r.item_kind = %3$s THEN 1 END) AS total_specs,
-                           COUNT(CASE WHEN r.item_kind = %3$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_specs,
-                           COUNT(CASE WHEN r.item_kind = %4$s AND r.open_flag = 1 THEN 1 END) AS open_tasks,
-                           COUNT(CASE WHEN r.item_kind = %4$s THEN 1 END) AS total_tasks,
-                           COUNT(CASE WHEN r.item_kind = %4$s AND r.unverified_flag = 1 THEN 1 END) AS unverified_tasks,
-                           COUNT(CASE WHEN r.item_kind = %2$s AND r.reported_flag = 1 THEN 1 END) AS reported_issues,
-                           COUNT(CASE WHEN r.item_kind = %3$s AND r.reported_flag = 1 THEN 1 END) AS reported_specs,
-                           COUNT(CASE WHEN r.item_kind = %4$s AND r.reported_flag = 1 THEN 1 END) AS reported_tasks,
+                           %1$s,
                            COUNT(CASE WHEN r.open_flag = 1 AND r.sort_order = r.last_sort_order THEN 1 END) AS last_open_n
                     FROM (
                         SELECT ref.milestone_id, ref.item_kind, h.sort_order,
-                               CASE WHEN %5$s
-                                   THEN 1 ELSE 0 END AS open_flag,
-                               CASE WHEN i.status IN (%9$s) OR s.status IN (%10$s) OR t.state IN (%11$s)
-                                   THEN 1 ELSE 0 END AS unverified_flag,
-                               CASE WHEN i.status = %12$s OR s.status = %13$s OR t.state = %14$s
-                                   THEN 1 ELSE 0 END AS reported_flag,
+                               %2$s,
                                MAX(h.sort_order) OVER (PARTITION BY ref.project_id, ref.item_kind, ref.item_id)
                                    AS last_sort_order
                         FROM milestone_item ref
                         JOIN milestone h ON h.project_id = ref.project_id AND h.id = ref.milestone_id
-                        %8$s
-                        WHERE ref.project_id IN (:projects) AND ref.item_kind IN (%2$s, %3$s, %4$s)
+                        %3$s
+                        WHERE ref.project_id IN (:projects) AND %4$s
                             AND (i.id IS NOT NULL OR s.id IS NOT NULL OR t.id IS NOT NULL)
                     ) r
                     GROUP BY r.milestone_id
-                ) c ON c.milestone_id = om.id
+                ) a ON a.milestone_id = om.id
                 WHERE om.project_id IN (:projects)
-            ) ik ON ik.project_id = m.project_id AND ik.milestone_id = m.id
-            LEFT JOIN test_ms_summary ts ON ts.project_id = m.project_id AND ts.milestone_id = m.id
-            LEFT JOIN project_attr atc ON atc.project_id = m.project_id AND atc.attr_name = %6$s
-            LEFT JOIN project_attr_def dtc ON dtc.attr_name = %6$s
-            LEFT JOIN project_attr atg ON atg.project_id = m.project_id AND atg.attr_name = %7$s
-            LEFT JOIN project_attr_def dtg ON dtg.attr_name = %7$s
-            WHERE m.project_id IN (:projects)""".formatted(StateParameters.ON,
-            StateParameters.token(HistoryEntity.ISSUE),
-            StateParameters.token(HistoryEntity.SPEC),
-            StateParameters.token(HistoryEntity.TASK),
-            OPEN_ITEM,
-            StateParameters.flag(ProjectAttrDef.TEST_CASES), StateParameters.flag(ProjectAttrDef.TEST_GATE),
-            ITEM_JOINS,
-            StateParameters.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.MERGED), StateParameters.of(SpecStatus.CANCELLED),
-            StateParameters.of(TaskState.CANCELLED),
-            StateParameters.of(IssueStatus.RESOLVED), StateParameters.of(SpecStatus.COMPLETED),
-            StateParameters.of(TaskState.COMPLETED));
+            ) c ON c.project_id = m.project_id AND c.milestone_id = m.id
+            %5$s
+            WHERE m.project_id IN (:projects)""".formatted(ITEM_COUNTS, ITEM_FLAGS, ITEM_JOINS, ITEM_KINDS, TEST_JOINS);
     private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
             + " AND m.status = :active ORDER BY m.project_id, m.sort_order";
+
+    /*
+     * The same row of one milestone. Its counts read its own memberships. open_earlier reads those of the earlier milestones:
+     * an open item is counted at the last of these that holds it, unless a later milestone holds it as well.
+     */
+    private static final String READINESS_ONE_SQL = READINESS_COLUMNS + """
+            ,
+                   (SELECT COUNT(*)
+                    FROM milestone h
+                    JOIN milestone_item ref ON ref.project_id = h.project_id AND ref.milestone_id = h.id
+                    %3$s
+                    WHERE h.project_id = :project AND h.sort_order < m.sort_order AND %4$s
+                        AND (%6$s) AND NOT EXISTS (SELECT 1 FROM milestone_item kept
+                            JOIN milestone k ON k.project_id = kept.project_id AND k.id = kept.milestone_id
+                            WHERE kept.project_id = ref.project_id AND kept.item_kind = ref.item_kind
+                                AND kept.item_id = ref.item_id AND k.sort_order > h.sort_order)) AS open_earlier
+            FROM milestone m
+            LEFT JOIN (
+                SELECT r.milestone_id,
+                       %1$s
+                FROM (
+                    SELECT ref.milestone_id, ref.item_kind,
+                           %2$s
+                    FROM milestone_item ref
+                    %3$s
+                    WHERE ref.project_id = :project AND ref.milestone_id = :milestone AND %4$s
+                        AND (i.id IS NOT NULL OR s.id IS NOT NULL OR t.id IS NOT NULL)
+                ) r
+                GROUP BY r.milestone_id
+            ) c ON c.milestone_id = m.id
+            %5$s
+            WHERE m.project_id = :project AND m.id = :milestone"""
+            .formatted(ITEM_COUNTS, ITEM_FLAGS, ITEM_JOINS, ITEM_KINDS, TEST_JOINS, OPEN_ITEM);
 
     /*
      * The items that open_earlier of one milestone counts, with the oldest holder first. It starts at the earlier milestones,
@@ -250,23 +305,32 @@ public class MilestoneRepository {
         // READINESS_PREFIX binds :projects three times, so chunk size accounts for all three occurrences.
         for (List<String> chunk : InLists.chunks(projects, 3)) {
             ofItems(query).param("projects", chunk).param("active", MilestoneStatus.ACTIVE.token())
-                    .query((rs, _) -> Map.entry(rs.getString("project_id"), new Readiness(
-                            rs.getString("id"), rs.getString("name"), rs.getString("description"),
-                            MilestoneStatus.valueOf(rs.getString("status")),
-                            rs.getLong("open_issues"), rs.getLong("total_issues"),
-                            rs.getLong("open_specs"), rs.getLong("total_specs"),
-                            rs.getLong("open_tasks"), rs.getLong("total_tasks"),
-                            rs.getLong("sort_order"), rs.getLong("tests_unmet"),
-                            rs.getLong("tests_total"), rs.getLong("unverified_issues"),
-                            rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"),
-                            rs.getLong("version"), rs.getLong("open_earlier"), rs.getLong("reported_issues"),
-                            rs.getLong("reported_specs"), rs.getLong("reported_tasks"))))
+                    .query((rs, _) -> Map.entry(rs.getString("project_id"), readinessRow(rs)))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));
         }
         return out.entrySet().stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, e -> List.copyOf(e.getValue())));
+    }
+
+    /** The row of {@link #readiness} of one milestone, without the items of the milestones after it; empty when none. */
+    public Optional<Readiness> readinessOf(String project, String milestoneId) {
+        return ofItems(READINESS_ONE_SQL).param("project", project).param("milestone", milestoneId)
+                .query((rs, _) -> readinessRow(rs)).optional();
+    }
+
+    private static Readiness readinessRow(ResultSet rs) throws SQLException {
+        return new Readiness(rs.getString("id"), rs.getString("name"), rs.getString("description"),
+                MilestoneStatus.valueOf(rs.getString("status")),
+                rs.getLong("open_issues"), rs.getLong("total_issues"),
+                rs.getLong("open_specs"), rs.getLong("total_specs"),
+                rs.getLong("open_tasks"), rs.getLong("total_tasks"),
+                rs.getLong("sort_order"), rs.getLong("tests_unmet"),
+                rs.getLong("tests_total"), rs.getLong("unverified_issues"),
+                rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"),
+                rs.getLong("version"), rs.getLong("open_earlier"), rs.getLong("reported_issues"),
+                rs.getLong("reported_specs"), rs.getLong("reported_tasks"));
     }
 
     /**

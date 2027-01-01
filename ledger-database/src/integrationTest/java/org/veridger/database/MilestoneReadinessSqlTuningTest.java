@@ -81,6 +81,8 @@ class MilestoneReadinessSqlTuningTest {
                 new MilestoneRepository.Readiness(ms + "md", "d-archived", "d", MilestoneStatus.ARCHIVED,
                         0, 0, 0, 0, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 1L, 4L, 0L, 0L, 0L));
 
+        assertReadAlone(milestones, projectId);
+
         assertThat(milestones.readinessForProjects(List.of(projectId, other.id().value()), false))
                 .containsKeys(projectId, other.id().value());
         assertThat(milestones.readinessForProjects(List.of(), false)).isEmpty();
@@ -144,6 +146,9 @@ class MilestoneReadinessSqlTuningTest {
         assertThat(milestones.readiness(otherId, true))
                 .extracting(MilestoneRepository.Readiness::id, MilestoneRepository.Readiness::openEarlier)
                 .containsExactly(tuple(ms + "x", 0L), tuple(ms + "y", 1L));
+        assertReadAlone(milestones, projectId);
+        assertReadAlone(milestones, otherId);
+        assertThat(milestones.readinessOf(otherId, ms + "a")).as("a milestone of another project").isEmpty();
 
         // the list holds what the count counts: the carried task only until the milestone that holds it, finished items never
         var openA = new MilestoneRepository.OpenItem("issue", onlyInA.id().value(), "only in a",
@@ -159,6 +164,12 @@ class MilestoneReadinessSqlTuningTest {
         assertThat(openEarlierItems(milestones, projectId, ms + "d")).containsExactly(openA, openSpec, openCarried, openB);
         assertThat(openEarlierItems(milestones, otherId, ms + "y")).extracting(MilestoneRepository.OpenItem::id)
                 .containsExactly(foreign.id().value());
+    }
+
+    /** One milestone read alone gives the row that it has among all milestones of its project. */
+    private static void assertReadAlone(MilestoneRepository milestones, String project) {
+        assertThat(milestones.readiness(project, true)).isNotEmpty()
+                .allSatisfy(row -> assertThat(milestones.readinessOf(project, row.id())).contains(row));
     }
 
     private static List<MilestoneRepository.OpenItem> openEarlierItems(MilestoneRepository milestones, String project,

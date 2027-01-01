@@ -24,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.TestRunRepository.Result;
+import org.veridger.database.repository.TestRunRepository.ResultGroup;
 import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.repository.TestRunRepository.StateCount;
 import org.veridger.database.support.DatabaseTest;
@@ -302,19 +303,77 @@ class TestRunRepositoryTest {
         assertThat(runs.resultPage(run.id(), "", false, 10)).extracting(Result::caseId).containsExactlyElementsOf(cases);
         assertThat(runs.resultPage(run.id(), cases.get(0), false, 1)).extracting(Result::caseId).containsExactly(cases.get(1));
         assertThat(runs.resultPage(run.id(), "", true, 10)).extracting(Result::caseId).containsExactly(cases.get(1), cases.get(2));
-        assertThat(runs.resultPage(run.id(), "", false, TestOutcome.SKIP, null, 10)).extracting(Result::caseId)
-                .containsExactly(cases.get(2));
-        assertThat(runs.resultPage(run.id(), "", false, null, "LOGIN", 10)).as("title, any case").extracting(Result::caseId)
-                .containsExactly(cases.get(0));
-        assertThat(runs.resultPage(run.id(), "", false, null, "100%", 10)).as("a literal percent sign").extracting(Result::caseId)
-                .containsExactly(cases.get(1));
-        assertThat(runs.resultPage(run.id(), "", false, null, "n%s", 10)).as("a percent sign is no wildcard").isEmpty();
-        assertThat(runs.resultPage(run.id(), "", false, null, "UNIT-0003", 10)).as("number of the case").extracting(Result::caseId)
-                .containsExactly(cases.get(2));
-        assertThat(runs.resultPage(run.id(), "", false, null, "purpose 2", 10)).extracting(Result::caseId)
-                .containsExactly(cases.get(1));
-        assertThat(runs.resultPage(run.id(), "", true, TestOutcome.FAIL, "UNIT-0002", 10)).extracting(Result::caseId)
-                .containsExactly(cases.get(1));
+        assertThat(matching(run, false, List.of(TestOutcome.SKIP), null)).containsExactly(cases.get(2));
+        assertThat(matching(run, false, List.of(), "LOGIN")).as("title, any case").containsExactly(cases.get(0));
+        assertThat(matching(run, false, List.of(), "100%")).as("a literal percent sign").containsExactly(cases.get(1));
+        assertThat(matching(run, false, List.of(), "n%s")).as("a percent sign is no wildcard").isEmpty();
+        assertThat(matching(run, false, List.of(), "UNIT-0003")).as("number of the case").containsExactly(cases.get(2));
+        assertThat(matching(run, false, List.of(), "purpose 2")).containsExactly(cases.get(1));
+        assertThat(matching(run, true, List.of(TestOutcome.FAIL), "UNIT-0002")).containsExactly(cases.get(1));
+    }
+
+    private List<String> matching(Run run, boolean unmetOnly, List<TestOutcome> outcomes, @Nullable String containsText) {
+        return runs.gravestResultPage(run.id(), ResultGroup.ERROR, "", unmetOnly, outcomes, containsText, 10).stream()
+                .map(Result::caseId).toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10815")
+    @Test
+    @DisplayName("the gravest results of a run come first, a pass on a retry before the other passes, each group in case order, and a "
+            + "page goes on after a case of its group into the next groups")
+    void resultsArePagedTheGravestFirst() {
+        Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
+        Result passed = result(0, TestOutcome.PASS);
+        Result retried = new Result(cases.get(1), 1, TestOutcome.PASS, true, 2, 10L, null);
+        Result errored = result(2, TestOutcome.ERROR);
+        ctx.txVoid(() -> StoredResults.insert(ctx, run.id(), List.of(passed, retried, errored)));
+
+        assertThat(runs.gravestResultPage(run.id(), ResultGroup.ERROR, "", false, List.of(), null, 10))
+                .containsExactly(errored, retried, passed);
+        assertThat(runs.gravestResultPage(run.id(), ResultGroup.ERROR, cases.get(2), false, List.of(), null, 1))
+                .containsExactly(retried);
+        assertThat(runs.gravestResultPage(run.id(), ResultGroup.FLAKY, cases.get(1), false, List.of(), null, 10))
+                .containsExactly(passed);
+        assertThat(runs.gravestResultPage(run.id(), ResultGroup.ERROR, "", false, List.of(TestOutcome.PASS), null, 10))
+                .containsExactly(retried, passed);
+        assertThat(runs.gravestResultPage(run.id(), ResultGroup.ERROR, "", true, List.of(), null, 10)).containsExactly(errored);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10816")
+    @Test
+    @DisplayName("results of one group are in case order, and a page starts after the case it is given")
+    void resultsOfOneGroupArePagedInCaseOrder() {
+        Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
+        ctx.txVoid(() -> StoredResults.insert(ctx, run.id(),
+                List.of(result(2, TestOutcome.FAIL), result(0, TestOutcome.FAIL), result(1, TestOutcome.SKIP))));
+
+        assertThat(runs.gravestResultPage(run.id(), ResultGroup.FAIL, cases.get(0), false, List.of(), null, 10))
+                .extracting(Result::caseId).containsExactly(cases.get(2), cases.get(1));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10817")
+    @Test
+    @DisplayName("the last result of a case up to a time is that of the newest run with one; a case that the newest runs skipped or "
+            + "did not hold has it from an older run, and one without a result is left out")
+    void theLastResultsComeFromOlderRunsToo() {
+        Run oldest = published(1, milestone, List.of(result(0, TestOutcome.FAIL), result(1, TestOutcome.PASS)));
+        published(2, later, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.SKIP)));
+        published(3, milestone, List.of(result(0, TestOutcome.PASS)));
+        Run newest = published(4, milestone, List.of(result(0, TestOutcome.ERROR)));
+        published(5, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL)));
+
+        Map<String, Map.Entry<Run, Result>> last = runs.lastResultsUpTo(project, cases, T0.plusSeconds(104));
+
+        assertThat(last).containsOnlyKeys(cases.get(0), cases.get(1));
+        assertThat(last.get(cases.get(0))).satisfies(entry -> {
+            assertThat(entry.getKey().id()).isEqualTo(newest.id());
+            assertThat(entry.getValue().outcome()).isEqualTo(TestOutcome.ERROR);
+        });
+        assertThat(last.get(cases.get(1))).satisfies(entry -> {
+            assertThat(entry.getKey().id()).isEqualTo(oldest.id());
+            assertThat(entry.getValue().outcome()).isEqualTo(TestOutcome.PASS);
+        });
+        assertThat(runs.lastResultsUpTo(project, cases, T0)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7473")

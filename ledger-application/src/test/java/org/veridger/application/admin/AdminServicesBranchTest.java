@@ -322,8 +322,7 @@ class AdminServicesBranchTest {
         org.veridger.database.repository.TestRunRepository testRuns = mock(
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = TestBeans.assemble(MilestoneService.class, List.of(projectPinner, milestones, lookup, saves,
-                audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), uncoveredVerdicts(),
-                mock(org.veridger.application.tests.MilestoneItemTests.class)));
+                audit, mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), uncoveredVerdicts()));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -523,8 +522,7 @@ class AdminServicesBranchTest {
         MilestoneService service = TestBeans.assemble(MilestoneService.class, List.of(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class), uncoveredVerdicts(),
-                mock(org.veridger.application.tests.MilestoneItemTests.class)));
+                mock(ReopenedMilestones.class), uncoveredVerdicts()));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());

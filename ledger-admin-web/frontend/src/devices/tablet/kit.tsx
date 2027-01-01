@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link, usePage } from "@inertiajs/react";
+import { usePage } from "@inertiajs/react";
 import { ChevronsUpDown, Menu as MenuIcon, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -17,6 +17,7 @@ import type { Kit, PageProps, RecordsProps } from "../kit";
 import { NavPanel } from "../nav-panel";
 import { groupLabel, navHref, navLabel } from "../nav";
 import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+import { Link } from "@/ui/link";
 
 /** The places of the daily work as icons with their names; the rest opens from the button above them. */
 function Rail({ openMenu }: { openMenu: () => void }) {

@@ -353,6 +353,11 @@ whose files it compared, with the GitHub Actions token of that job, the only job
 `develop` has moved in the meantime, the existing badges are kept. The badges therefore reach `main` with the next
 release, which is cut from `develop`; until then the README of `main` shows the analysis of the release before it.
 
+A hotfix (a patch release that branches as `hotfix/*` from `main`) is the exception: it is released and deployed without waiting for the
+independent verification of the work or of the release note. Everything else stays: the author reads the whole change, the tests on both
+systems, the purpose tests and the SonarQube criteria pass, and no blocking issue of its milestone is open. The ledger is written on time
+and records this as the author's check, never as independent verification.
+
 1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `gradle.properties`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. The release verification test fails when the scripts and the build disagree.
@@ -360,7 +365,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    Have the release note independently verified for public security hygiene and factual accuracy before tagging or publishing.
    The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
    SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).
-2. Merge the independently verified and CI-verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit only after both gates pass. No commit is added to
+2. Merge the independently verified and CI-verified release candidate to `main` and push the tag `vX.Y.Z` on the merge commit only after both gates pass. A hotfix follows the exception above. No commit is added to
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release

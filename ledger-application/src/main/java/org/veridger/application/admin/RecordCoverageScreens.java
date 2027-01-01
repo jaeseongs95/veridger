@@ -61,6 +61,36 @@ public class RecordCoverageScreens {
             @Nullable String standing, boolean withoutRegression, @Nullable String list, @Nullable String record) {
     }
 
+    /** One record as the page shows it: how many cases, results and items stand behind it, which a list of its own opens. */
+    record Line(HistoryEntity kind, String id, String title, RecordChecks.Standing standing, @Nullable Boolean regression,
+            @Nullable String waiverReason, int cases, int casesLeftOut, int returnedResults, int itemsWithoutCase,
+            int recheck, int droppedItems) {
+
+        static Line of(RecordChecks.Row row) {
+            return new Line(row.kind(), row.id(), row.title(), row.standing(), row.regression(), row.waiverReason(),
+                    row.cases(), row.casesLeftOut(), row.returnedResults(), row.itemsWithoutCase(), row.recheck(),
+                    row.droppedItems());
+        }
+    }
+
+    /** The records of one kind with how many stand how. */
+    record KindLines(HistoryEntity kind, List<Line> rows, Map<RecordChecks.Standing, Integer> counts, int leftOut,
+            int returnedResults) {
+
+        static KindLines of(RecordChecks.OfKind of) {
+            return new KindLines(of.kind(), of.rows().stream().map(Line::of).toList(), of.counts(), of.leftOut(),
+                    of.returnedResults());
+        }
+    }
+
+    /** The records of every kind that the coverage counts. */
+    record Counted(List<KindLines> kinds) {
+    }
+
+    /** One of the records that the narrowed list shows. */
+    record Shown(HistoryEntity kind, String id) {
+    }
+
     private final ChoiceLists choices;
     private final RecordChecks checks;
     private final TestMilestones milestones;
@@ -86,11 +116,12 @@ public class RecordCoverageScreens {
         model.put("listedRecord", record);
         RecordChecks.Coverage coverage = project == null || !asked.listed() ? null : milestone == null ? checks.project(project)
                 : checks.milestone(project, milestones.milestone(project, null, milestone).id());
-        model.put("coverage", coverage);
+        model.put("coverage", coverage == null ? null : new Counted(coverage.kinds().stream().map(KindLines::of).toList()));
         model.put("standings", List.of(RecordChecks.Standing.values()));
         model.put("rows", coverage == null ? List.of() : coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                 .flatMap(k -> k.rows().stream()).filter(r -> standing == null || r.standing() == standing)
-                .filter(r -> !request.withoutRegression() || Boolean.FALSE.equals(r.regression())).toList());
+                .filter(r -> !request.withoutRegression() || Boolean.FALSE.equals(r.regression()))
+                .map(r -> new Shown(r.kind(), r.id())).toList());
         model.put("entries", coverage == null || listing == null ? List.of()
                 : withLastResults(project, coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                         .flatMap(k -> entries(k, listing, record)).toList()));

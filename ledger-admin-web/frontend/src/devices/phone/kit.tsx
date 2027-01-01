@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Head, Link, usePage } from "@inertiajs/react";
+import { Head, usePage } from "@inertiajs/react";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -25,6 +25,7 @@ import type { Filter, FiltersProps, Kit, PageProps, RecordsProps } from "../kit"
 import { type NavItem, navHref, navLabel } from "../nav";
 import { NavPanel } from "../nav-panel";
 import { Flash, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+import { Link } from "@/ui/link";
 
 const BAR = ["overview", "issues", "tasks", "milestones"];
 

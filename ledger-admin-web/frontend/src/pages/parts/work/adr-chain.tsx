@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { RecordLink } from "@/records/item/sections";
+import { RecordLink } from "@/records/item/references";
 import { Disclosure, Section } from "@/ui/layout";
 import { useFew } from "@/ui/more";
 import { Badge, Status } from "@/ui/status";

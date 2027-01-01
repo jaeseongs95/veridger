@@ -39,6 +39,14 @@ public class PageRenderer {
     /** What an answer of a page depends on: the protocol and the build of the asking page, and the kind of its device. */
     static final String VARY = "X-Inertia, X-Inertia-Version, User-Agent, Sec-CH-UA-Mobile";
 
+    /** The component of the sign-in page (src/pages/shared/login.tsx). */
+    private static final String SIGN_IN_PAGE = "login";
+    /**
+     * A browser sends the Fetch Metadata headers only to an address that it trusts (HTTPS, or the machine itself), which is also
+     * where it can encrypt. Where it cannot, a page that asks for an encrypted history is never shown.
+     */
+    private static final String TRUSTED_ADDRESS_SIGN = "Sec-Fetch-Mode";
+
     private static final MediaType JSON_TYPE = new MediaType(MediaType.APPLICATION_JSON, StandardCharsets.UTF_8);
     private static final MediaType HTML_TYPE = new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8);
 
@@ -81,12 +89,14 @@ public class PageRenderer {
         });
         JsonNode own = json.valueToTree(properties);
         properties.put("errors", model.get("fieldErrors") == null ? Map.of() : model.get("fieldErrors"));
-        properties.put("app", shell.of(component, own, request, locale));
+        Map<String, @Nullable Object> app = shell.of(component, own, request, locale);
+        properties.put("app", app);
         Map<String, Object> page = new LinkedHashMap<>();
         page.put("component", component);
         page.put("props", properties);
         page.put("url", shownAddress(request));
         page.put("version", assets.version());
+        protectHistory(page, component, app, request);
         String data = json.writeValueAsString(page);
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.VARY, VARY);
@@ -95,7 +105,22 @@ public class PageRenderer {
             return new Rendered(JSON_TYPE, headers, data);
         }
         String title = HtmlUtils.htmlEscape(messages.getMessage("app.name", null, locale));
-        return new Rendered(HTML_TYPE, headers, assets.document(locale.toLanguageTag(), title, data));
+        String device = String.valueOf(app.get("device"));
+        return new Rendered(HTML_TYPE, headers, assets.document(locale, title, data, component, device));
+    }
+
+    /**
+     * Has the browser keep the pages of a signed-in console encrypted in its history, and forget the key of that when the sign-in
+     * page arrives, so that going back after a sign-out shows none of them.
+     */
+    private static void protectHistory(Map<String, Object> page, String component, Map<String, @Nullable Object> app,
+            HttpServletRequest request) {
+        if (SIGN_IN_PAGE.equals(component)) {
+            page.put("clearHistory", true);
+        } else if (Boolean.TRUE.equals(app.get("console")) && Boolean.TRUE.equals(app.get("signedIn"))
+                && request.getHeader(TRUSTED_ADDRESS_SIGN) != null) {
+            page.put("encryptHistory", true);
+        }
     }
 
     /** The address the browser shows: that of the page, also when the page came as the answer to one of its forms. */

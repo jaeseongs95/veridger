@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
 import { Check, Copy } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
@@ -8,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { isHttp } from "@/lib/links";
 import { Button } from "./button";
 import { cx } from "./cx";
+import { Link } from "@/ui/link";
 
 /** A time of the server in the time zone of the browser; `full` with the time of day. */
 export function Time({ at, full, className }: { at: string | null | undefined; full?: boolean; className?: string }) {
@@ -131,14 +131,17 @@ export function TextLink({
   children,
   className,
   inText,
+  samePage,
 }: {
   href: string;
   children: ReactNode;
   className?: string;
   inText?: boolean;
+  /** Leads to the page it stands on with other data: the page keeps its place and what is open on it. */
+  samePage?: boolean;
 }) {
   return (
-    <Link href={href} className={cx(useLinkLook(), inText && "underline", className)}>
+    <Link href={href} preserveState={samePage} preserveScroll={samePage} className={cx(useLinkLook(), inText && "underline", className)}>
       {children}
     </Link>
   );

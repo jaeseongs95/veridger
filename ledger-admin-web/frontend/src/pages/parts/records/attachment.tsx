@@ -125,20 +125,31 @@ async function fileAt(address: string, version: string | null, signal: AbortSign
   return file;
 }
 
-/** A file opened from the list. The list carries no text, so the text is read now; closing the file gives up the reading. */
-function OpenedFile({ attachment, file, preview }: { attachment: Panel; file: FilePanel; preview: boolean }) {
+/** The texts that were read, by the SHA-256 of their file, which fixes the content. */
+type Texts = Map<string, Pick<FilePanel, "text" | "truncated">>;
+
+/**
+ * A file opened from the list. The list carries no text, so the text is read now and kept in `texts` for its next opening; closing
+ * the file gives up the reading.
+ */
+function OpenedFile({ attachment, file, preview, texts }: { attachment: Panel; file: FilePanel; preview: boolean; texts: Texts }) {
   const { version } = usePage();
   const unread = preview && file.state === "TEXT" && !file.text && file.sizeBytes > 0;
-  const [read, setRead] = useState<FilePanel | "failed" | "signedOut" | null>(null);
+  const [read, setRead] = useState<FilePanel | "failed" | "signedOut" | null>(() => {
+    const kept = unread ? texts.get(file.sha256) : undefined;
+    return kept ? { ...file, ...kept } : null;
+  });
   const [attempt, setAttempt] = useState(0);
   const late = useLate(unread && read === null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!unread) return undefined;
+    if (!unread || read !== null) return undefined;
     const request = new AbortController();
     fileAt(`${attachmentBase(attachment.id)}/view?seq=${file.seq}`, version, request.signal).then(
       (answered) => {
-        if (!request.signal.aborted) setRead(answered);
+        if (request.signal.aborted) return;
+        if (answered !== "signedOut" && answered.state === "TEXT" && answered.sha256 === file.sha256) texts.set(file.sha256, { text: answered.text, truncated: answered.truncated });
+        setRead(answered);
       },
       (failure: unknown) => {
         if (request.signal.aborted) return;
@@ -247,6 +258,8 @@ function useFound(files: FilePanel[]) {
 /** The files of one attachment: one file as it is, several as a list whose rows open them. */
 export function AttachmentPanel({ attachment, preview }: { attachment: Panel; preview: boolean }) {
   const [opened, setOpened] = useState<number | null>(null);
+  // in the memory of this page only, so that nothing of a file stays in the browser
+  const [texts] = useState<Texts>(() => new Map());
   const { found, controls, none } = useFound(attachment.files);
   const base = attachmentBase(attachment.id);
   const [first, second] = attachment.files;
@@ -287,7 +300,7 @@ export function AttachmentPanel({ attachment, preview }: { attachment: Panel; pr
                 <CopyText text={file.fileName} />
               </Disclosure>
             )}
-            <OpenedFile key={file.seq} attachment={attachment} file={file} preview={preview} />
+            <OpenedFile key={file.seq} attachment={attachment} file={file} preview={preview} texts={texts} />
           </div>
         )}
       </Dialog>

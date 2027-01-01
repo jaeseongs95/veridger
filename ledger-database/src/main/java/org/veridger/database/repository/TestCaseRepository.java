@@ -15,11 +15,13 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -219,11 +221,40 @@ public class TestCaseRepository {
      */
     public Map<String, TestCaseState> states(String project, Collection<String> ids) {
         Map<String, TestCaseState> out = new LinkedHashMap<>();
-        for (List<String> chunk : InLists.chunks(ids)) {
+        List<List<String>> chunks = InLists.chunks(ids);
+        if (chunks.size() > 1) {
+            // more than one chunk of ids: the cases of the project are read once and the asked ones kept
+            Set<String> asked = new HashSet<>(ids);
+            jdbc.sql("SELECT id, state FROM test_case WHERE project_id = :project").param("project", project)
+                    .query(rs -> {
+                        if (asked.contains(rs.getString("id"))) {
+                            out.put(rs.getString("id"), TestCaseState.valueOf(rs.getString("state")));
+                        }
+                    });
+            return out;
+        }
+        for (List<String> chunk : chunks) {
             jdbc.sql("SELECT id, project_id, state FROM test_case WHERE id IN (:ids)").param("ids", chunk)
                     .query(rs -> {
                         if (Objects.equals(rs.getString("project_id"), project)) {
                             out.put(rs.getString("id"), TestCaseState.valueOf(rs.getString("state")));
+                        }
+                    });
+        }
+        return out;
+    }
+
+    /**
+     * The title of each case of a project among {@code ids}, by id, without the long texts of a case: a case of another project is
+     * left out like an unknown one.
+     */
+    public Map<String, String> titlesOfProject(String project, Collection<String> ids) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(ids)) {
+            jdbc.sql("SELECT id, project_id, title FROM test_case WHERE id IN (:ids)").param("ids", chunk)
+                    .query(rs -> {
+                        if (Objects.equals(rs.getString("project_id"), project)) {
+                            out.put(rs.getString("id"), rs.getString("title"));
                         }
                     });
         }
@@ -523,8 +554,19 @@ public class TestCaseRepository {
     /** The links of the given cases in any of {@code milestoneIds}. */
     public List<MilestoneLink> milestoneLinksAmong(String project, Collection<String> milestoneIds, Collection<String> caseIds) {
         List<MilestoneLink> out = new ArrayList<>();
+        List<List<String>> chunks = InLists.chunks(caseIds, 2);
         for (List<String> milestones : InLists.chunks(milestoneIds, 2)) {
-            for (List<String> chunk : InLists.chunks(caseIds, 2)) {
+            if (chunks.size() > 1) {
+                // more than one chunk of ids: the links of the milestones are read once and those of the asked cases kept
+                Set<String> asked = new HashSet<>(caseIds);
+                jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
+                        + "FROM test_case_milestone WHERE project_id = :project AND milestone_id IN (:milestones)")
+                        .param("project", project).param("milestones", milestones)
+                        .query((rs, _) -> linkRow(rs)).list().stream()
+                        .filter(l -> asked.contains(l.caseId())).forEach(out::add);
+                continue;
+            }
+            for (List<String> chunk : chunks) {
                 out.addAll(jdbc.sql("SELECT project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, linked_at "
                         + "FROM test_case_milestone WHERE project_id = :project AND milestone_id IN (:milestones) "
                         + "AND case_id IN (:ids)")
@@ -590,6 +632,11 @@ public class TestCaseRepository {
                     .query((rs, _) -> rs.getString(1)).list(), 2).stream()
                     .flatMap(chunk -> candidatesAmong(project, milestoneId, chunk).stream()).toList();
         };
+    }
+
+    /** Those of {@link #scopeCandidatesOfMilestone} that are among {@code ids}. */
+    public List<ScopeCandidate> scopeCandidatesAmong(String project, String milestoneId, Collection<String> ids) {
+        return InLists.chunks(ids).stream().flatMap(chunk -> candidatesAmong(project, milestoneId, chunk).stream()).toList();
     }
 
     private List<ScopeCandidate> candidatesAmong(String project, String milestoneId, List<String> ids) {

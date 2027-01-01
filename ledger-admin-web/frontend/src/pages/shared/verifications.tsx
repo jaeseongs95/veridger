@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { asAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
@@ -116,7 +117,7 @@ export default function VerificationsPage() {
   const limit = useLimit();
   const [open, setOpen] = useState<Row | null>(null);
   const tabHref = (show: string | null) =>
-    href("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, show, limit });
+    href("/verifications", { ...asAsked("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, limit }), show });
   const tabs = [
     { show: null, text: t("common.any"), count: undefined },
     { show: "PASS", text: t("verifications.show.PASS"), count: counts.passed },

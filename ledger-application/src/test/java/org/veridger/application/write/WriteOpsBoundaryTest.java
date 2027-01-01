@@ -178,7 +178,7 @@ class WriteOpsBoundaryTest {
                 reversals, ruleCheckGate, audit, mock(CompletionGates.class)));
 
         // SPEC has no rule check warning -> returns empty RuleCheckStatus
-        var specStatus = service.rulesCheckStatus("spec", "P1-S-1");
+        var specStatus = service.rulesCheckStatus("spec", "P1-S-1", "P1", null);
         assertThat(specStatus.hasMissing()).isFalse();
 
         // Unknown entity in change() passes null warning and delegates to TransitionOperation.answerAsConsole

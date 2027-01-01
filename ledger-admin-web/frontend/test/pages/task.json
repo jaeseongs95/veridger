@@ -112,7 +112,7 @@
    "outside": [],
    "retired": [],
    "milestoneLeft": false,
-   "unmetPreview": [
+   "unmetCases": [
     {
      "caseId": "STUDIO-TC-CLI-0002",
      "title": "키보드만으로 레이어 순서를 바꾼다",
@@ -129,8 +129,12 @@
      "standing": "NOT_RUN"
     }
    ],
-   "unmetRest": [],
    "metCases": [],
+   "linkStandings": {
+     "STUDIO-TC-CLI-0002": "NOT_RUN",
+     "STUDIO-TC-UNIT-0003": "NOT_RUN",
+     "STUDIO-TC-UI-0002": "NOT_RUN"
+   },
    "completionWaivers": [],
    "dropped": [],
    "asked": [],
@@ -149,7 +153,6 @@
     }
    ],
    "droppedItems": [],
-   "hasMoreUnmet": false,
    "owes": false
   },
   "linkedMilestones": [

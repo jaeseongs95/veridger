@@ -6,6 +6,7 @@ import { deviceOf } from "@/lib/device";
 import { bytes, count, fullTime, shortTime, timeZone } from "@/lib/format";
 import { hasText, loadMessages, locale, t } from "@/lib/i18n";
 import { label, localName, namesOf, stateLabel } from "@/lib/labels";
+import { dateFormat, numberFormat } from "@/lib/intl";
 import { href, isHttp, recordHref } from "@/lib/links";
 import { formEncoded } from "@/lib/requests";
 import { setTheme } from "@/lib/theme";
@@ -171,4 +172,16 @@ test("a message bundle is read with its comments, continued lines and escapes", 
   const text = "# c\n! c\n\nplain=one\nspaced : two\r\njoined=a\\\n   b\nescaped\\ key=x\\ny\\u0041\\t";
 
   expect(parseProperties(text)).toEqual({ plain: "one", spaced: "two", joined: "ab", "escaped key": "x\nyA\t" });
+}));
+
+test("a formatter of dates or numbers is made once for a language and its options", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8940", () => {
+  const day = dateFormat("en", { month: "short", day: "numeric" });
+  expect(dateFormat("en", { month: "short", day: "numeric" })).toBe(day);
+  expect(dateFormat("ko", { month: "short", day: "numeric" })).not.toBe(day);
+  expect(dateFormat("en", { timeStyle: "short" })).not.toBe(day);
+
+  const whole = numberFormat("en");
+  expect(numberFormat("en")).toBe(whole);
+  expect(numberFormat("en", { maximumFractionDigits: 1 })).not.toBe(whole);
+  expect(whole.format(1234.5678)).toBe((1234.5678).toLocaleString("en"));
 }));

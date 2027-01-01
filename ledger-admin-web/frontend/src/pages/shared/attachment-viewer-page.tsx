@@ -25,7 +25,8 @@ function Content({ id, file }: { id: string; file: FilePanel }) {
         <TextBox label={file.fileName}>
           <Markdown text={file.text} under={1} className={HEADINGS} />
         </TextBox>
-        <Disclosure title={t("attachment.viewer.source")}>
+        {/* the text above holds the same words, so the source, which can be very long, waits until it is asked for */}
+        <Disclosure later title={t("attachment.viewer.source")}>
           <NumberedText text={file.text} label={t("attachment.viewer.source")} wrapped={sheet} find />
         </Disclosure>
       </>

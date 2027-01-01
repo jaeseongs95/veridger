@@ -142,7 +142,7 @@ export interface Kit {
   Page: ComponentType<PageProps>;
   Filters: ComponentType<FiltersProps>;
   Records: <T>(props: RecordsProps<T>) => ReactNode;
-  Pager: ComponentType<{ paging: Paging; total?: number | null; shown: number; /** The choices for the rows of a page. */ sizes?: number[] }>;
+  Pager: ComponentType<{ paging: Paging; total?: number | null; shown: number; /** The choices for the rows of a page. */ sizes?: number[]; /** The list is a part of the page of a record or a milestone. */ part?: boolean }>;
   Detail: ComponentType<DetailProps>;
 }
 

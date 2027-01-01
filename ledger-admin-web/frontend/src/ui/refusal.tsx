@@ -9,8 +9,8 @@ import { TextLink } from "./text";
 
 // whether the form that was sent last shows its refusal itself; every new request starts without a claim
 let claimed = false;
-router.on("before", () => {
-  claimed = false;
+router.on("before", ({ detail: { visit } }) => {
+  if (!visit.prefetch) claimed = false;
 });
 
 /** Called right after a form was sent: it shows a refusal beside its fields, so the page does not. */

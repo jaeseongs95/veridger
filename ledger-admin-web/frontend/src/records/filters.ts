@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { router, usePage } from "@inertiajs/react";
 import type { Filter, FiltersProps } from "@/devices/kit";
+import { asAsked, askedFor, useAsked } from "@/lib/asked";
 import { timeZone } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { href, type Query } from "@/lib/links";
@@ -21,6 +22,9 @@ export function parametersOf(filter: Filter): Query {
       return { [filter.name]: filter.type === "select" && filter.multiple ? chosenOf(filter.value) : filter.value };
   }
 }
+
+/** The names of the parameters that a filter can put into the address. */
+const namesOf = (filter: Filter): string[] => (filter.type === "dates" ? ["dateField", "dateFrom", "dateTo", "dateZone"] : [filter.name]);
 
 /** True for a filter that narrows the list now. */
 export function isActive(filter: Filter): boolean {
@@ -44,23 +48,29 @@ export function valueText(filter: Filter): string {
 
 /** The number of rows that the address gives: a choice of the person, not a filter, so a link within a list keeps it. */
 export function useLimit(): string | null {
-  return new URLSearchParams(usePage().url.split("?", 2)[1]).get("limit");
+  const [path = "", query] = usePage().url.split("?", 2);
+  useAsked();
+  return (askedFor(path) ?? new URLSearchParams(query)).get("limit");
 }
 
 export function useFilters({ path, filters, search, keep, own = {} }: FiltersProps) {
   const all: Filter[] = search ? [{ type: "text", ...search }, ...filters] : filters;
   const limit = useLimit();
+  // built on what was asked for last while it is on its way, and on the properties of the page otherwise
   const address = (changed: Query) => {
     const query: Query = { ...keep, ...own, limit };
-    for (const filter of all) Object.assign(query, parametersOf(filter));
-    return href(path, { ...query, ...changed });
+    for (const filter of all) Object.assign(query, Object.fromEntries(namesOf(filter).map((name) => [name, null])), parametersOf(filter));
+    return href(path, { ...asAsked(path, query), ...changed });
   };
-  const open = (changed: Query) => router.get(address(changed), {}, { preserveState: true, preserveScroll: true });
+  const open = (changed: Query) => {
+    const next = address(changed);
+    // such as an "apply" without a change or a search for the same words
+    if (next !== address({})) router.get(next, {}, { preserveState: true, preserveScroll: true });
+  };
   const cleared = () => {
     const none: Query = Object.fromEntries(Object.keys(own).map((name) => [name, null]));
     for (const filter of all) {
-      if (filter.type === "dates") Object.assign(none, { dateField: null, dateFrom: null, dateTo: null, dateZone: null });
-      else if (!(filter.type === "select" && filter.required)) none[filter.name] = null;
+      if (!(filter.type === "select" && filter.required)) for (const name of namesOf(filter)) none[name] = null;
     }
     return none;
   };

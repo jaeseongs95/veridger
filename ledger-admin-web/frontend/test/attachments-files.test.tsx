@@ -143,6 +143,34 @@ test("a text that could not be read is asked for again, with the focus left in t
   expect(popup.contains(document.activeElement)).toBe(true);
 
   await closeDialog(user);
+  // a file that was not read yet, as the one that was is kept
+  const other = await openRow(user, /^재현-기록\.md/);
+  expect(await within(other).findByText(/Your session has expired/)).toBeDefined();
+}));
+
+test("a text that was read is shown again without asking for it", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8921", async () => {
+  const { page, viewed } = await listed();
+  const fetched = vi.spyOn(globalThis, "fetch");
+  fetched.mockResolvedValueOnce(viewed(1, "read once"));
+  const { user } = await openPage(page);
+
+  const popup = await openRow(user, /^render\.log/);
+  expect((await within(popup).findByRole("region", { name: "render.log" })).textContent).toContain("read once");
+  await closeDialog(user);
   const again = await openRow(user, /^render\.log/);
-  expect(await within(again).findByText(/Your session has expired/)).toBeDefined();
+
+  expect(within(again).getByRole("region", { name: "render.log" }).textContent).toContain("read once");
+  expect(fetched).toHaveBeenCalledOnce();
+}));
+
+test("the source of a file that is shown drawn is drawn when it is first opened, and kept then", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8922", async () => {
+  const { user } = await openPage(await panel("attachment-view-md", {}, { text: "# Result\n\nthe words of the file" }));
+  const summary = within(screen.getByRole("main")).getByText("Source").closest("summary")!;
+  const part = summary.closest("details")!;
+  expect(part.textContent).toBe("Source");
+
+  await user.click(summary);
+  expect(part.textContent).toContain("# Result");
+  await user.click(summary);
+  expect(part.textContent).toContain("# Result");
 }));

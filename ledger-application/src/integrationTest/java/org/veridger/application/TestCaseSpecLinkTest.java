@@ -227,4 +227,29 @@ class TestCaseSpecLinkTest {
         console.changeCaseSpec(TestOwners.OWNER, planned, specId, 3, true, Scenario.uuid());
         assertThat(casesOf(s, specId)).extracting(SpecCase::caseId).containsExactly(met, failed, retired);
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10810")
+    @Test
+    @DisplayName("a case of two milestones stands in each by the results of that milestone, and a case of one of them only in that one")
+    void aSpecificationShowsEachMilestoneByItsOwnResults(Scenario s) {
+        String next = "99.0.0";
+        TestRuns.enable(s, MILESTONE);
+        s.ensureMilestone(next);
+        String specId = s.newSpec("the cart adds").id();
+        TestRuns.sync(s, MILESTONE, "a::both", "a::first");
+        TestRuns.sync(s, next, "a::both");
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+        for (String title : List.of("a::both", "a::first")) {
+            console.changeCaseSpec(TestOwners.OWNER, TestRuns.caseId(s, title), specId, null, false, Scenario.uuid());
+        }
+        TestRuns.publish(s, MILESTONE, "PASS", "a::both", "a::first");
+        TestRuns.publish(s, next, "FAIL", "a::both");
+
+        List<SpecCase> cases = casesOf(s, specId);
+
+        assertThat(cases.get(0).standings()).extracting(CaseStanding::milestone, CaseStanding::standing)
+                .containsExactlyInAnyOrder(tuple(MILESTONE, "MET"), tuple(next, "FAIL"));
+        assertThat(cases.get(1).standings()).extracting(CaseStanding::milestone, CaseStanding::standing)
+                .containsExactly(tuple(MILESTONE, "MET"));
+    }
 }

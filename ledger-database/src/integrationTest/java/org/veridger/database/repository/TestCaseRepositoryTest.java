@@ -193,6 +193,21 @@ class TestCaseRepositoryTest {
         assertThat(catalog.casesOfProject(project, List.of())).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10814")
+    @Test
+    @DisplayName("the titles of cases are read by their numbers in one project: a case of another project is left out like an unknown "
+            + "number")
+    void titlesOfOneProject() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.RETIRED, null));
+        String first = stored.get(0).id();
+        String second = stored.get(1).id();
+
+        assertThat(catalog.titlesOfProject(project, List.of(first, second, "none"))).containsOnly(
+                Map.entry(first, stored.get(0).title()), Map.entry(second, stored.get(1).title()));
+        assertThat(catalog.titlesOfProject(new Seed(ctx).project().id().value(), List.of(first, second))).isEmpty();
+        assertThat(catalog.titlesOfProject(project, List.of())).isEmpty();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9975")
     @Test
     @DisplayName("the cases that no test checks are paged in case order, in the whole project or in one milestone")

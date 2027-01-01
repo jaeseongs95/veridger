@@ -70,6 +70,15 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** The lowest HTTP status of a refused request, and of a fault of the server. */
     private static final int REFUSAL = 400;
     private static final int SERVER_FAULT = 500;
+    /**
+     * Keeps the document that is left from asking for more: the browser takes the emulated device away from it before its scripts
+     * end, so the server would see the request of another browser and end the session.
+     */
+    private static final String ASK_NO_MORE = """
+            (() => {
+              XMLHttpRequest.prototype.send = () => {};
+              window.fetch = () => new Promise(() => {});
+            })()""";
     private static final String CSP_CAPTURE_INIT_SCRIPT = """
             (() => {
               if (window.__veridgerCspInstalled) { return; }
@@ -89,8 +98,8 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** The id of the cookies, storage and cache that the page has for itself; null for the first page of the browser. */
     private final @Nullable String storage;
     private final Map<String, CompletableFuture<JsonNode>> events = new ConcurrentHashMap<>();
-    /** The requests of the scripts of the page that have no end yet: their address by the id of the request. */
-    private final Map<String, String> requests = new ConcurrentHashMap<>();
+    /** The requests of the scripts of the page that have no end yet, by the id of the request. */
+    private final Map<String, ScriptRequest> requests = new ConcurrentHashMap<>();
     private final List<String> logErrors = new CopyOnWriteArrayList<>();
     private final List<String> runtimeExceptions = new CopyOnWriteArrayList<>();
     private final List<String> cspLogViolations = new CopyOnWriteArrayList<>();
@@ -132,6 +141,8 @@ public final class DevToolsBrowser implements AutoCloseable {
                 // Windows gives the process of a page that is not in view the lowest priority: on a busy machine it does not get to end
                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
+                // what the emulation of a page does not reach, such as a worker, has the name of a desktop too
+                "--user-agent=" + Device.DESKTOP.userAgent(),
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"));
         // A thread of its own waits for the end of the browser. A thread of the common pool would be taken from the HTTP client,
@@ -364,6 +375,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     private void load(String url) {
+        evaluate(ASK_NO_MORE);
         CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
         call("Page.navigate", object().put("url", url));
         await(loaded);
@@ -662,6 +674,10 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
     }
 
+    /** A request of a script: its address, and the loader of the document that sent it. */
+    private record ScriptRequest(String address, String loader) {
+    }
+
     private static ObjectNode object() {
         return JSON.createObjectNode();
     }
@@ -689,8 +705,17 @@ public final class DevToolsBrowser implements AutoCloseable {
                     // the requests of the document that is left may never be told to have ended
                     requests.clear();
                 } else if (List.of("XHR", "Fetch").contains(params.path("type").asString(""))) {
-                    requests.put(params.path("requestId").asString(""), params.path("request").path("url").asString(""));
+                    requests.put(params.path("requestId").asString(""),
+                            new ScriptRequest(params.path("request").path("url").asString(""), loader));
                 }
+            }
+            case "Page.frameNavigated" -> {
+                JsonNode frame = params.path("frame");
+                if (pageFrame.equals(frame.path("id").asString(""))) {
+                    // what the document that is left asked for while the new one was on its way may never be told to have ended
+                    requests.values().removeIf(request -> !request.loader().equals(frame.path("loaderId").asString("")));
+                }
+                complete(method, params);
             }
             case "Network.loadingFinished" -> requests.remove(params.path("requestId").asString(""));
             case "Network.responseReceived" -> {

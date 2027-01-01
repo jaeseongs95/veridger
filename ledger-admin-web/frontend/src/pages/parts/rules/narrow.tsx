@@ -22,7 +22,7 @@ export function useNarrow<T>(rows: T[], text: (row: T) => string, choice?: { lab
     search && (
       <div className="flex flex-wrap items-center gap-2">
         {search}
-        {choice && <SelectPill filter={{ type: "select", multiple: true, name: "shown", label: choice.label, value: chosen, options: [{ value: "", label: t("rules.search.all") }, ...choice.options] }} open={({ shown }) => setChosen(chosenOf(shown as string[]))} />}
+        {choice && <SelectPill atOnce filter={{ type: "select", multiple: true, name: "shown", label: choice.label, value: chosen, options: [{ value: "", label: t("rules.search.all") }, ...choice.options] }} open={({ shown }) => setChosen(chosenOf(shown as string[]))} />}
       </div>
     );
   /** `key` starts a list at its first page again when what it shows changes. */

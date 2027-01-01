@@ -4,6 +4,7 @@ import { useForm } from "@inertiajs/react";
 import { type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { usePageState } from "@/lib/page-state";
 import { useTrouble } from "@/lib/trouble";
 import type { Refusal } from "@/lib/types";
 import { holdComposingEnter } from "@/lib/ime";
@@ -11,6 +12,7 @@ import { Button, type Look } from "./button";
 import { cx } from "./cx";
 import { DialogFooter } from "./dialog-footer";
 import { DialogForms, type FormState, useDialogForm } from "./dialog-state";
+import { Lock } from "./lock";
 import { claimRefusal, RefusalNotice } from "./refusal";
 
 type Data = Record<string, string | number | boolean | string[] | null>;
@@ -20,13 +22,21 @@ interface Options<T extends Data> {
   onSaved?: (props: Record<string, unknown>) => void;
   /** Changes what is sent, for example to add the button that was pressed. */
   send?: (data: T) => Data;
-  /** Fields that the person does not see. They are read when the form is sent, so a page that was shown again gives its new ones. */
+  /**
+   * Fields that the person does not see. They are read when the form is sent, so a page that was shown again gives its new ones,
+   * except those that say which version was seen: they stay as they were when the form was filled, until a write succeeds.
+   */
   hidden?: Data;
   /** The page shows the refusal of another form of it, so this one stays quiet. */
   quiet?: boolean;
   /** The form holds input beside its fields, such as a choice that is kept in a state of its own, that differs from the start. */
   edited?: boolean;
 }
+
+/** Says which state of a record the form was filled from: `version`, `expected…` and `shown…`. */
+const saysWhatWasSeen = (name: string) => name === "version" || name.startsWith("expected") || name.startsWith("shown");
+
+const seenIn = (hidden: Data = {}): Data => Object.fromEntries(Object.entries(hidden).filter(([name]) => saysWhatWasSeen(name)));
 
 /**
  * A form of a page. It posts to `action` as the browser would, keeps what was typed when the server refuses it, marks the
@@ -38,6 +48,10 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
   const element = useRef<HTMLFormElement>(null);
   // a refusal belongs to the form that was sent, not to every form of the page
   const sent = useRef(false);
+  // read with the first values of the fields, and anew after a write of this document, never because a page was fetched again
+  const { written } = usePageState();
+  const [seen, setSeen] = useState(() => ({ at: written, values: seenIn(hidden) }));
+  if (seen.at !== written) setSeen({ at: written, values: seenIn(hidden) });
   const refused = sent.current && !quiet;
   const trouble = useTrouble();
   // a request that failed says nothing about the fields
@@ -47,7 +61,7 @@ export function usePageForm<T extends Data>(action: string, initial: T, { onSave
   const submit = (event?: SubmitEvent) => {
     event?.preventDefault();
     sent.current = true;
-    form.transform((data) => ({ ...hidden, ...(send ? send(data as T) : data) }));
+    form.transform((data) => ({ ...hidden, ...seen.values, ...(send ? send(data as T) : data) }));
     form.post(action, {
       preserveScroll: true,
       preserveState: true,
@@ -174,7 +188,7 @@ export function Form({
     <Around value={state}>
       <form id={id} ref={form.element} onSubmit={form.submit} onKeyDown={holdComposingEnter} noValidate className={cx("grid max-w-160 gap-5", className)}>
         {form.refusal && <RefusalNotice detail={form.refusal} outdated={form.outdated} />}
-        {children}
+        <Lock className="contents">{children}</Lock>
         {/* as in every question, the way back comes first and the way forward last */}
         <DialogFooter>
           {others && (
@@ -182,9 +196,11 @@ export function Form({
               {others}
             </span>
           )}
-          <Button type="submit" form={id} look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
-            {save}
-          </Button>
+          <Lock className="contents">
+            <Button type="submit" form={id} look={look} disabled={form.busy || blocked} aria-busy={form.busy}>
+              {save}
+            </Button>
+          </Lock>
         </DialogFooter>
       </form>
     </Around>

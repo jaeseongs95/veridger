@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link, usePage } from "@inertiajs/react";
+import { usePage } from "@inertiajs/react";
 import { ChevronsUpDown, Menu as MenuIcon, Monitor, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
@@ -19,6 +19,7 @@ import type { Kit, PageProps, RecordsProps } from "../kit";
 import { groupLabel, navHref, navLabel } from "../nav";
 import { NavPanel } from "../nav-panel";
 import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
+import { Link } from "@/ui/link";
 
 function ProjectSwitch() {
   const shown = useProjectSwitch();

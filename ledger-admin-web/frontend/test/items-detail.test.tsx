@@ -136,7 +136,7 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-INT-10405", async () => {
     const page = await sample("task");
     const { sent, answer, user } = await openPage(page);
-    const unmet = (page.props.testsCard as { unmetPreview: { caseId: string }[] }).unmetPreview;
+    const unmet = (page.props.testsCard as { unmetCases: { caseId: string }[] }).unmetCases;
     answer(() => ({
       status: 409,
       page: {
@@ -301,9 +301,9 @@ const CARD = {
   links: [{ linkNo: 1, mode: "INCLUDE", kind: "CASE", pattern: "STUDIO-TC-UI-0001", itemText: "keeps the original", recheck: true }],
   outside: ["STUDIO-TC-UI-0002"],
   retired: ["STUDIO-TC-UI-0003"],
-  metCases: ["STUDIO-TC-UI-0004"],
-  unmetPreview: [{ caseId: "STUDIO-TC-UI-0005", title: "unmet one", standing: "FAIL" }],
-  unmetRest: [],
+  metCases: [{ caseId: "STUDIO-TC-UI-0004", title: "STUDIO-TC-UI-0004", standing: "MET" }],
+  unmetCases: [{ caseId: "STUDIO-TC-UI-0005", title: "unmet one", standing: "FAIL" }],
+  linkStandings: {},
   completionWaivers: [{ reason: "no bench", waivedAt: "2026-11-01T00:00:00Z" }],
   dropped: [
     {

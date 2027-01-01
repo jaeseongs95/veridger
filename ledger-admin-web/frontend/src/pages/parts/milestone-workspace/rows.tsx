@@ -2,6 +2,7 @@
 // The rows of the tab of the milestone that is open.
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { askedFor } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
@@ -19,9 +20,11 @@ import { type Case, isItemKind, type Item, type WorkspaceProps } from "./types";
 export function NoRows() {
   const { milestone, project, kind, q, shown, view, views = [] } = useProps<WorkspaceProps>();
   const base = { kind, limit: useLimit() };
+  // useLimit draws this again when something is asked for
+  const chosenView = askedFor("/milestones/workspace")?.get("view") ?? view;
   // an address with an empty choice arrives as an empty list, which narrows nothing
   if (q || chosenOf(shown.runState).length > 0 || chosenOf(shown.runSource).length > 0) {
-    return <Empty title={t("milestones.none.match")} action={<ButtonLink href={workspaceHref(project, milestone.id, { ...base, view })}>{t("milestones.none.reset")}</ButtonLink>} />;
+    return <Empty title={t("milestones.none.match")} action={<ButtonLink href={workspaceHref(project, milestone.id, { ...base, view: chosenView })}>{t("milestones.none.reset")}</ButtonLink>} />;
   }
   if (kind === "test_run") return <Empty title={t("milestones.none.runs")} />;
   const all = views.at(-1)?.count ?? 0;

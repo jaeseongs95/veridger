@@ -2,6 +2,9 @@
 // The passkey ceremonies, with the WebAuthn API of the browser. The options and the answers travel as JSON in which every byte
 // string is base64url text, as the WebAuthn support of Spring Security reads them.
 
+import { forgetPages } from "./page-cache";
+import { isOld } from "./page-state";
+
 /** A request of a ceremony that the server refused. */
 class RefusedRequest extends Error {
   constructor(readonly status: number) {
@@ -26,7 +29,11 @@ const descriptors = (list: Descriptor[] | undefined): PublicKeyCredentialDescrip
 async function post<T>(path: string, csrf: string | null, body?: Json): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" };
   if (csrf) headers["X-CSRF-TOKEN"] = csrf;
-  const response = await fetch(path, { method: "POST", headers, body: body && JSON.stringify(body) });
+  // nothing is written from an old page, and this request does not pass the guard of the pages
+  if (isOld()) throw new Error("the page has not been checked");
+  // a write that does not pass through the pages: what was kept before it, or during it, may say something else now
+  forgetPages();
+  const response = await fetch(path, { method: "POST", headers, body: body && JSON.stringify(body) }).finally(forgetPages);
   if (!response.ok) throw new RefusedRequest(response.status);
   return (await response.json()) as T;
 }
