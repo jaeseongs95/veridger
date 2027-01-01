@@ -4,6 +4,7 @@ package org.veridger.servertool.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -11,6 +12,8 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -443,6 +446,7 @@ class AotStartTest {
         Path ofTheSecrets = Files.createDirectories(etc.resolve("secrets").resolve("mcp").resolve("closed"));
         Runnable reopen = closeToThisProcess(ofTheSecrets);
         try {
+            assumeFalse(canList(ofTheSecrets), "the process can list the folder anyway (a privileged user)");
             List<AotStart.Uncached> uncached = AotStart.build(jvm(), lib, etc, "java", driver());
 
             assertThat(uncached).singleElement().satisfies(each -> {
@@ -466,7 +470,18 @@ class AotStartTest {
         }
     }
 
-    /** Makes the folder one that this process cannot list, unless it is root; what is returned lets it again. */
+    private static boolean canList(Path folder) throws IOException {
+        try (DirectoryStream<Path> _ = Files.newDirectoryStream(folder)) {
+            return true;
+        } catch (AccessDeniedException closed) {
+            return false;
+        }
+    }
+
+    /**
+     * Takes from the folder what lets this process list it, which a privileged user does not need; what is returned puts it
+     * back.
+     */
     private static Runnable closeToThisProcess(Path folder) throws IOException {
         if (Files.getFileStore(folder).supportsFileAttributeView(PosixFileAttributeView.class)) {
             Set<PosixFilePermission> mode = Files.getPosixFilePermissions(folder);
