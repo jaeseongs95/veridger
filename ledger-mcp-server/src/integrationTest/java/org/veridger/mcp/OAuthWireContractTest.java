@@ -10,15 +10,18 @@ import static org.veridger.mcp.support.OAuthWire.noStore;
 import static org.veridger.mcp.support.OAuthWire.uncached;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.time.Clock;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -26,12 +29,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import org.veridger.mcp.support.McpOAuthContractTest;
-import org.veridger.mcp.support.MutableTestClock;
 import org.veridger.mcp.support.OAuthContractInfrastructure;
 import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.OAuthWire;
 import org.veridger.mcp.support.OAuthWire.Answer;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @McpOAuthContractTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthWireContractTest {
 
     private static final String ISSUER = "http://127.0.0.1:8765";
@@ -79,14 +84,16 @@ class OAuthWireContractTest {
 
     private final JsonMapper json;
     private final TestSql jdbc;
-    private final MutableTestClock clock;
+    private final Clock clock;
     private final OAuthRows rows;
+    private final OAuthEndpointPolicy policy;
 
-    OAuthWireContractTest(JsonMapper json, TestSql jdbc, MutableTestClock clock) {
+    OAuthWireContractTest(JsonMapper json, TestSql jdbc, Clock clock, OAuthEndpointPolicy policy) {
         this.json = json;
         this.jdbc = jdbc;
         this.clock = clock;
         this.rows = new OAuthRows(jdbc, clock);
+        this.policy = policy;
     }
 
     private OAuthWire wire() {
@@ -174,6 +181,7 @@ class OAuthWireContractTest {
         assertThat(answer.headers()).isEqualTo(noStore("content-type", JSON));
         Map<String, Object> body = new LinkedHashMap<>();
         wire.tree(answer).properties().forEach(member -> body.put(member.getKey(), member.getValue()));
+        forget(wire, answer);
         assertThat(((JsonNode) body.remove("client_id")).stringValue()).matches("oc_[A-Za-z0-9_-]{24}");
         if (!"none".equals(method)) {
             assertThat(((JsonNode) body.remove("client_secret")).stringValue()).matches("ocs_[A-Za-z0-9_-]{43}");
@@ -201,7 +209,7 @@ class OAuthWireContractTest {
 
     private static Function<Map<String, String>, Map<String, String>> without(String... names) {
         return form -> {
-            form.keySet().removeAll(List.of(names));
+            List.of(names).forEach(form.keySet()::remove);
             return form;
         };
     }
@@ -263,7 +271,7 @@ class OAuthWireContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10725")
     @ParameterizedTest
-    @ValueSource(strings = {"http://127.0.0.1:54390/caf\u00e9", "http://127.0.0.1:54390/콜백",
+    @ValueSource(strings = {"http://127.0.0.1:54390/café", "http://127.0.0.1:54390/콜백",
             "http://127.0.0.1:54390/cb?from=한글", "http://127.0.0.1:54390/%ED%95%9C/글"})
     @DisplayName("A redirect URI outside ASCII or with percent-encoded parts is registered and answered as it was sent")
     void registrationKeepsTheRedirectUri(String redirectUri) {
@@ -272,6 +280,7 @@ class OAuthWireContractTest {
         Answer answer = wire.send("POST", "/oauth/register", JSON, "{\"redirect_uris\":[\"" + redirectUri + "\"]}");
 
         assertThat(answer.status()).as(answer.body()).isEqualTo(201);
+        forget(wire, answer);
         assertThat(wire.tree(answer).get("redirect_uris").get(0).stringValue()).isEqualTo(redirectUri);
     }
 
@@ -400,7 +409,8 @@ class OAuthWireContractTest {
         wire.expectForbidden(wire.send("POST", DOCUMENTS.get(3), FORM, "a=b"), DOCUMENTS.get(3));
     }
 
-    private static void unsupported(OAuthWire wire, String path, String contentType, String named, String accepted) {
+    private static void unsupported(OAuthWire wire, String path, @Nullable String contentType, String named,
+            String accepted) {
         wire.expect(wire.send("POST", path, contentType, "a=b"), 415,
                 uncached("content-type", "application/problem+json", "accept", accepted),
                 "{\"detail\":\"Content-Type " + named + " is not supported.\",\"instance\":\"" + path
@@ -468,6 +478,7 @@ class OAuthWireContractTest {
         }
         Answer registered = wire.send("POST", "/oauth/register", JSON, REGISTRATION, "Authorization", "Bearer x");
         assertThat(registered.status()).as(registered.body()).isEqualTo(201);
+        forget(wire, registered);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10710")
@@ -522,10 +533,15 @@ class OAuthWireContractTest {
         assertThat(rows.used(code)).isFalse();
     }
 
-    /** Sets the state as the owner's console does, and lets the few seconds pass that the server keeps the old one. */
+    /** Removes the client that the answer registered; the answer is what it was. */
+    private void forget(OAuthWire wire, Answer registered) {
+        OAuthRows.forget(jdbc, wire.tree(registered).get("client_id").stringValue());
+    }
+
+    /** Sets the state as the owner's console does, and drops what the server keeps of the old one. */
     private void state(String state) {
         jdbc.sql("UPDATE oauth_setting SET op_state = :state").param("state", state).update();
-        clock.advance(Duration.ofSeconds(6));
+        policy.invalidateCache();
     }
 
     private long clients() {

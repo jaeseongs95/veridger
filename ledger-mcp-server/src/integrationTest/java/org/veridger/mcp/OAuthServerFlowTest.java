@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -32,6 +33,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -65,6 +67,7 @@ import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.ProtectedResourceMetadata;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
@@ -76,6 +79,7 @@ import org.veridger.mcp.tool.WorkRuleOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.upload.TransferHeaders;
 import org.veridger.testing.TestHttp;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -93,6 +97,14 @@ class OAuthServerFlowTest {
     private final JsonMapper json;
     private final OAuthConsentService consent;
     private final KeyRing keys;
+    private final TestSql jdbc;
+
+    private final List<String> registeredClients = new ArrayList<>();
+
+    @AfterEach
+    void forgetTheClients() {
+        registeredClients.forEach(clientId -> OAuthRows.forget(jdbc, clientId));
+    }
 
     private final TestHttp httpClient = new TestHttp(Duration.ofSeconds(30));
 
@@ -130,7 +142,9 @@ class OAuthServerFlowTest {
                         + "\"token_endpoint_auth_method\":\"none\"}");
         HttpAnswer<String> response = HttpAnswer.text(httpClient.send(request));
         assertThat(response.statusCode()).isEqualTo(201);
-        return json.readValue(response.body(), RegistrationResponseBody.class).clientId();
+        String clientId = json.readValue(response.body(), RegistrationResponseBody.class).clientId();
+        registeredClients.add(clientId);
+        return clientId;
     }
 
     /** The code that the client gets once the owner approved its request for the author with the grants. */
@@ -229,6 +243,7 @@ class OAuthServerFlowTest {
         assertThat(dcrReply.status()).isEqualTo(201);
         RegistrationResponseBody registered = json.readValue(dcrReply.body(), RegistrationResponseBody.class);
         String clientId = registered.clientId();
+        registeredClients.add(clientId);
         assertThat(clientId).startsWith("oc_");
 
         // 5. Consent + handoff + token exchange for OAuth author 1 & OAuth author 2

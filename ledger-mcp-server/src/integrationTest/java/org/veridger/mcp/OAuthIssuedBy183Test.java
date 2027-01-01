@@ -6,16 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.mcp.support.OAuthWire.noStore;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Properties;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpOAuthContractTest;
-import org.veridger.mcp.support.MutableTestClock;
 import org.veridger.mcp.support.OAuthContractInfrastructure;
 import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.OAuthWire;
@@ -29,8 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An upgrade keeps the clients connected: the access token, the refresh tokens, the client secret and the unused code
- * that release 18.3.0 gave out work on this server with the rows and the key file that release left. Each test has rows
- * of its own among them.
+ * that release 18.3.0 gave out work on this server with the rows and the key file that release left. Every test starts
+ * from those rows as the release left them.
  */
 @VeridgerKind("INT")
 @McpOAuthContractTest
@@ -42,12 +43,20 @@ class OAuthIssuedBy183Test {
     private int port;
 
     private final JsonMapper json;
+    private final TestSql jdbc;
     private final OAuthRows rows;
     private final Properties issued = OAuthContractInfrastructure.issued();
 
-    OAuthIssuedBy183Test(JsonMapper json, TestSql jdbc, MutableTestClock clock) {
+    OAuthIssuedBy183Test(JsonMapper json, TestSql jdbc, Clock clock) {
         this.json = json;
+        this.jdbc = jdbc;
         this.rows = new OAuthRows(jdbc, clock);
+    }
+
+    // every test spends what it reads: a token rotates, a connection is revoked, a code is used
+    @BeforeEach
+    void asTheEarlierReleaseLeftThem() {
+        OAuthContractInfrastructure.putClientsBack(jdbc);
     }
 
     private OAuthWire wire() {
@@ -79,9 +88,13 @@ class OAuthIssuedBy183Test {
         Header bearer = Header.bearer(issued("live.access-token"));
 
         String session = http.openSession(bearer);
-        Reply whoami = http.callTool(session, "ledger_whoami", Map.of(), bearer);
-        assertThat(whoami.status()).isEqualTo(200);
-        assertThat(whoami.payload()).contains("oauth:fixture-live");
+        try {
+            Reply whoami = http.callTool(session, "ledger_whoami", Map.of(), bearer);
+            assertThat(whoami.status()).isEqualTo(200);
+            assertThat(whoami.payload()).contains("oauth:fixture-live");
+        } finally {
+            http.delete("/mcp", bearer, Header.session(session));
+        }
 
         JsonNode next = tokens(wire().post("/oauth/token", Map.of("grant_type", "refresh_token", "client_id", clientId,
                 "refresh_token", issued("live.refresh-token"))));

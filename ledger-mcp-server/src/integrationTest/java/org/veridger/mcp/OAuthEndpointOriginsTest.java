@@ -4,20 +4,26 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.mcp.oauth.RegistrationResponseBody;
 import org.veridger.mcp.support.BrowserHttp;
 import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
+import org.veridger.testplatform.database.TestSql;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The browser rules of the OAuth endpoints when an origin is configured ({@code ledger.mcp.allowed-origins}, the setting
@@ -39,6 +45,20 @@ class OAuthEndpointOriginsTest {
     private int port;
 
     private final OAuthAdminService admin;
+    private final JsonMapper json;
+    private final TestSql jdbc;
+
+    private final List<String> registered = new ArrayList<>();
+
+    @AfterEach
+    void forgetTheClients() {
+        registered.forEach(clientId -> OAuthRows.forget(jdbc, clientId));
+    }
+
+    private void registered(Reply answer) {
+        assertThat(answer.status()).isEqualTo(201);
+        registered.add(json.readValue(answer.body(), RegistrationResponseBody.class).clientId());
+    }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0896")
     @Test
@@ -68,7 +88,7 @@ class OAuthEndpointOriginsTest {
 
         Reply allowedRegistration = http.post("/oauth/register", JSON, REGISTRATION,
                 Header.origin(McpTestSettings.ALLOWED_ORIGIN));
-        assertThat(allowedRegistration.status()).isEqualTo(201);
+        registered(allowedRegistration);
         assertThat(allowedRegistration.header("Access-Control-Allow-Origin")).contains(McpTestSettings.ALLOWED_ORIGIN);
         assertThat(admin.listClients()).hasSize(clientsBefore + 1);
     }
@@ -126,7 +146,7 @@ class OAuthEndpointOriginsTest {
             assertThat(revoke.status()).isIn(200, 400, 401);
             assertThat(revoke.body()).doesNotContain("Forbidden");
             Reply register = http.post("/oauth/register", JSON, REGISTRATION, headers);
-            assertThat(register.status()).isEqualTo(201);
+            registered(register);
             Reply discovery = http.get("/.well-known/oauth-authorization-server", headers);
             assertThat(discovery.status()).isEqualTo(200);
             assertThat(discovery.header("Access-Control-Allow-Origin")).isEmpty();
