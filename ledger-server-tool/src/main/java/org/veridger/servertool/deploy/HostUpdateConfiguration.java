@@ -32,8 +32,7 @@ public class HostUpdateConfiguration {
 
     /** {@code sc.exe} of the Windows folder that the environment names; null on a host that names none. */
     private static @Nullable Path serviceControlTool(Environment environment) {
-        String systemRoot = environment.getProperty("SystemRoot");
-        return systemRoot == null ? null : Path.of(systemRoot, "System32", "sc.exe");
+        return WindowsTools.systemDirectory(environment).map(folder -> folder.resolve("sc.exe")).orElse(null);
     }
 
     /** A {@code @Bean} method because it is a method of another class: the input of the process, read when a command asks. */
