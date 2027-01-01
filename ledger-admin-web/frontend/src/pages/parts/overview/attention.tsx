@@ -78,7 +78,7 @@ function KindTabs({
         <div className={group}>
           <h3 id="attention-hygiene" className={name}>
             {t("overview.tile.hygiene")}{" "}
-            <span className="tabular-nums">{amount(counts.hygieneAnomalies.count, counts.hygieneAnomalies.atLeast)}</span>
+            <span className="shrink-0 tabular-nums">{amount(counts.hygieneAnomalies.count, counts.hygieneAnomalies.atLeast)}</span>
           </h3>
           <ul aria-labelledby="attention-hygiene" className="flex flex-wrap gap-2">
             {anomalies.map(chip)}

@@ -221,7 +221,12 @@ public class TestRunRepository {
             + "r.duration_ms, r.message, ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.published_at DESC, "
             + "u.run_no DESC) AS place_n FROM test_result r JOIN test_run u ON u.id = r.run_id "
             + "WHERE u.project_id = :project AND u.state = :published AND u.published_at <= :at "
-            + "AND r.case_id IN (:ids) AND r.outcome <> :skipped) p WHERE p.place_n = 1";
+            + "AND r.case_id IN (:ids) AND r.outcome <> :skipped%s) p WHERE p.place_n = 1";
+    /**
+     * The runs that are looked through first for the last results: a run holds most cases of its project, so the results of all
+     * the runs before are read for the few cases only that the newest runs leave open.
+     */
+    private static final int NEWEST_RUNS = 3;
 
     private static final int BATCH = 1000;
 
@@ -1121,15 +1126,34 @@ public class TestRunRepository {
      * skipped result says nothing about its case and does not take the place of the result before it.
      */
     public Map<String, Map.Entry<Run, Result>> lastResultsUpTo(String project, Collection<String> caseIds, Instant at) {
+        if (caseIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> newest = jdbc.sql(sqlBuilder.applyLimit("SELECT id FROM test_run WHERE project_id = :project "
+                + "AND state = :published AND published_at <= :at ORDER BY published_at DESC, run_no DESC", ":row_count"))
+                .param("project", project).param("published", TestRunState.PUBLISHED.name()).param("at", UtcTime.toDb(at))
+                .param("row_count", NEWEST_RUNS).query(String.class).list();
+        if (newest.isEmpty()) {
+            return Map.of();
+        }
         Map<String, Map.Entry<Run, Result>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
-            jdbc.sql(LAST_RESULTS)
-                    .param("project", project).param("published", TestRunState.PUBLISHED.name())
-                    .param("at", UtcTime.toDb(at)).param("ids", chunk).param("skipped", TestOutcome.SKIP.name())
+            lastResults(LAST_RESULTS.formatted(" AND r.run_id IN (:runs)"), project, chunk, at).param("runs", newest)
+                    .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list()
+                    .forEach(e -> out.put(e.getValue().caseId(), e));
+        }
+        List<String> open = caseIds.stream().filter(id -> !out.containsKey(id)).toList();
+        for (List<String> chunk : InLists.chunks(open)) {
+            lastResults(LAST_RESULTS.formatted(""), project, chunk, at)
                     .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list()
                     .forEach(e -> out.put(e.getValue().caseId(), e));
         }
         return out;
+    }
+
+    private JdbcClient.StatementSpec lastResults(String sql, String project, List<String> caseIds, Instant at) {
+        return jdbc.sql(sql).param("project", project).param("published", TestRunState.PUBLISHED.name())
+                .param("at", UtcTime.toDb(at)).param("ids", caseIds).param("skipped", TestOutcome.SKIP.name());
     }
 
     private static Run runRow(ResultSet rs) throws SQLException {

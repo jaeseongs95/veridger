@@ -351,6 +351,31 @@ class TestRunRepositoryTest {
                 .extracting(Result::caseId).containsExactly(cases.get(2), cases.get(1));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10817")
+    @Test
+    @DisplayName("the last result of a case up to a time is that of the newest run with one; a case that the newest runs skipped or "
+            + "did not hold has it from an older run, and one without a result is left out")
+    void theLastResultsComeFromOlderRunsToo() {
+        Run oldest = published(1, milestone, List.of(result(0, TestOutcome.FAIL), result(1, TestOutcome.PASS)));
+        published(2, later, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.SKIP)));
+        published(3, milestone, List.of(result(0, TestOutcome.PASS)));
+        Run newest = published(4, milestone, List.of(result(0, TestOutcome.ERROR)));
+        published(5, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL)));
+
+        Map<String, Map.Entry<Run, Result>> last = runs.lastResultsUpTo(project, cases, T0.plusSeconds(104));
+
+        assertThat(last).containsOnlyKeys(cases.get(0), cases.get(1));
+        assertThat(last.get(cases.get(0))).satisfies(entry -> {
+            assertThat(entry.getKey().id()).isEqualTo(newest.id());
+            assertThat(entry.getValue().outcome()).isEqualTo(TestOutcome.ERROR);
+        });
+        assertThat(last.get(cases.get(1))).satisfies(entry -> {
+            assertThat(entry.getKey().id()).isEqualTo(oldest.id());
+            assertThat(entry.getValue().outcome()).isEqualTo(TestOutcome.PASS);
+        });
+        assertThat(runs.lastResultsUpTo(project, cases, T0)).isEmpty();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7473")
     @Test
     @DisplayName("the published results of a case across the milestones of a project are the newest run first, before a run number; "
