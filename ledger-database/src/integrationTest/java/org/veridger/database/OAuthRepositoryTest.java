@@ -277,36 +277,40 @@ class OAuthRepositoryTest {
     @Test
     @DisplayName("MSC-10: the live families without an unused refresh token are the unrevoked, unexpired ones with no refresh token or only used ones, the latest expiry first and at most the limit; a family holds an unused refresh token only while one is not rotated")
     void liveFamiliesWithoutAnUnusedRefreshToken() {
-        String clientId = "cid-" + UUID.randomUUID();
-        AuthorId author = AuthorId.of("oauth:n-" + UUID.randomUUID().toString().substring(0, 8));
-        Instant far = START.plus(Duration.ofDays(36500));
-        String none = UUID.randomUUID().toString();
-        String usedOnly = UUID.randomUUID().toString();
-        String unused = UUID.randomUUID().toString();
-        String revoked = UUID.randomUUID().toString();
-        String expired = UUID.randomUUID().toString();
-        ctx.txVoid(() -> {
-            clients.insert(new ClientRow(clientId, null, "Unused", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
-                    OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
-            tokens.insertFamily(family(none, clientId, author, far.plusSeconds(1), null));
-            tokens.insertFamily(family(usedOnly, clientId, author, far, null));
-            tokens.insertFamily(family(unused, clientId, author, far.plusSeconds(2), null));
-            tokens.insertFamily(family(revoked, clientId, author, far.plusSeconds(3), START.plusSeconds(5)));
-            tokens.insertFamily(family(expired, clientId, author, START.plusSeconds(30), null));
-            tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("used-" + UUID.randomUUID()).hex(), usedOnly,
-                    START, START.plusSeconds(10)));
-            tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(), unused,
-                    START, null));
-        });
+        // the first rows of a list of every connection: a database of its own
+        try (LedgerTestContext own = LedgerTestContext.create()) {
+            setUp(own);
+            String clientId = "cid-" + UUID.randomUUID();
+            AuthorId author = AuthorId.of("oauth:n-" + UUID.randomUUID().toString().substring(0, 8));
+            Instant far = START.plus(Duration.ofDays(36500));
+            String none = UUID.randomUUID().toString();
+            String usedOnly = UUID.randomUUID().toString();
+            String unused = UUID.randomUUID().toString();
+            String revoked = UUID.randomUUID().toString();
+            String expired = UUID.randomUUID().toString();
+            ctx.txVoid(() -> {
+                clients.insert(new ClientRow(clientId, null, "Unused", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
+                        OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
+                tokens.insertFamily(family(none, clientId, author, far.plusSeconds(1), null));
+                tokens.insertFamily(family(usedOnly, clientId, author, far, null));
+                tokens.insertFamily(family(unused, clientId, author, far.plusSeconds(2), null));
+                tokens.insertFamily(family(revoked, clientId, author, far.plusSeconds(3), START.plusSeconds(5)));
+                tokens.insertFamily(family(expired, clientId, author, START.plusSeconds(30), null));
+                tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("used-" + UUID.randomUUID()).hex(), usedOnly,
+                        START, START.plusSeconds(10)));
+                tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(), unused,
+                        START, null));
+            });
 
-        assertThat(tokens.findFamiliesOfLiveClients(List.of(none, usedOnly, unused)))
-                .extracting(row -> row.family().familyId(), FamilyOfLiveClient::refreshable)
-                .containsExactlyInAnyOrder(tuple(none, false), tuple(usedOnly, false), tuple(unused, true));
-        assertThat(tokens.findLiveFamiliesWithoutRefreshToken(START.plusSeconds(60), 1000))
-                .extracting(OAuthTokenFamily::familyId).contains(none, usedOnly)
-                .doesNotContain(unused, revoked, expired);
-        assertThat(tokens.findLiveFamiliesWithoutRefreshToken(START.plusSeconds(60), 2))
-                .extracting(OAuthTokenFamily::familyId).containsExactly(none, usedOnly);
+            assertThat(tokens.findFamiliesOfLiveClients(List.of(none, usedOnly, unused)))
+                    .extracting(row -> row.family().familyId(), FamilyOfLiveClient::refreshable)
+                    .containsExactlyInAnyOrder(tuple(none, false), tuple(usedOnly, false), tuple(unused, true));
+            assertThat(tokens.findLiveFamiliesWithoutRefreshToken(START.plusSeconds(60), 1000))
+                    .extracting(OAuthTokenFamily::familyId).contains(none, usedOnly)
+                    .doesNotContain(unused, revoked, expired);
+            assertThat(tokens.findLiveFamiliesWithoutRefreshToken(START.plusSeconds(60), 2))
+                    .extracting(OAuthTokenFamily::familyId).containsExactly(none, usedOnly);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0160")

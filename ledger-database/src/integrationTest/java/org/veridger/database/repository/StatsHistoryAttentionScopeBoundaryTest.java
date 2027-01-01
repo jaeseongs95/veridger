@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -66,8 +67,10 @@ class StatsHistoryAttentionScopeBoundaryTest {
         seed = new Seed(ctx);
     }
 
-    private Project seedNamedProject(String id, String code, String title) {
-        Project p = Project.open(ProjectId.of(id), ProjectCode.of(code), title);
+    /** A new project whose id starts with {@code idPrefix}: the prefix places it before or after the ids of a wide scope. */
+    private Project seedNamedProject(String idPrefix, String codePrefix, String title) {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        Project p = Project.open(ProjectId.of(idPrefix + "-" + suffix), ProjectCode.of(codePrefix + suffix), title);
         return LedgerTestContext.as(AuthorId.OWNER,
                 () -> ctx.tx(() -> ctx.bean(ProjectRepository.class).insert(p)));
     }
@@ -96,8 +99,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
     @DisplayName("StatsQueryRepository covers empty scopes, disallowed single project, milestone count overloads, and multi-chunk "
             + "allowedProjects")
     void statsQueryCoversEmptyScopesMilestoneOverloadsAndMultiChunkAllowed() {
-        Project p1 = seedNamedProject("a-stat-1", "AST1", "Stats One");
-        Project p2 = seedNamedProject("z-stat-2", "ZST2", "Stats Two");
+        Project p1 = seedNamedProject("a-stat", "AST", "Stats One");
+        Project p2 = seedNamedProject("z-stat", "ZST", "Stats Two");
         Issue i1 = seed.issue(p1, 1, "stat issue 1", T0);
         seed.issue(p2, 1, "stat issue 2", T0.plusSeconds(3600));
         Spec s1 = seed.spec(p1, 1, "stat spec 1", T0);
@@ -152,8 +155,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
     @DisplayName("HistoryQueryRepository covers empty scopes, multi-chunk positions sorting/truncation and counts, and a row without a "
             + "project is in no allowed project")
     void historyQueryCoversMultiChunkAllowedProjects() {
-        Project p1 = seedNamedProject("a-hist-1", "AHS1", "Hist One");
-        Project p2 = seedNamedProject("z-hist-2", "ZHS2", "Hist Two");
+        Project p1 = seedNamedProject("a-hist", "AHS", "Hist One");
+        Project p2 = seedNamedProject("z-hist", "ZHS", "Hist Two");
         Issue i1 = seed.issue(p1, 1, "hist issue 1", T0);
         Issue i2 = seed.issue(p2, 1, "hist issue 2", T0.plusSeconds(10));
         Issue i3 = seed.issue(p2, 2, "hist issue 3", T0.plusSeconds(20));
@@ -219,8 +222,8 @@ class StatsHistoryAttentionScopeBoundaryTest {
     @Test
     @DisplayName("AttentionQueryRepository, SearchQueryRepository, and VerificationQueryRepository cover scope and multi-chunk edges")
     void attentionSearchAndVerificationCoverScopeAndMultiChunkEdges() {
-        Project p1 = seedNamedProject("a-att-1", "AAT1", "Att One");
-        Project p2 = seedNamedProject("z-att-2", "ZAT2", "Att Two");
+        Project p1 = seedNamedProject("a-att", "AAT", "Att One");
+        Project p2 = seedNamedProject("z-att", "ZAT", "Att Two");
         seed.issue(p1, 1, "needle alpha", T0);
         seed.issue(p1, 2, "needle beta", T0.plusSeconds(1));
         seed.issue(p2, 1, "needle gamma", T0.plusSeconds(2));
@@ -286,51 +289,55 @@ class StatsHistoryAttentionScopeBoundaryTest {
     @Test
     @DisplayName("OwnerAuditQueryRepository, LinkRepository and IdAllocator cover remaining edges")
     void miscDatabaseRepositoriesCoverRemainingBranches() {
-        Project project = seed.project();
-        Issue issue = seed.issue(project, 1, "link rule issue", T0);
+        // the newest audit row of the whole database and the rules of a fixed namespace: a database of its own
+        try (LedgerTestContext own = LedgerTestContext.create()) {
+            setUp(own);
+            Project project = seed.project();
+            Issue issue = seed.issue(project, 1, "link rule issue", T0);
 
-        // OwnerAuditQueryRepository: null/empty actions, limit <= 0, and keyset afterId pagination
-        IdAllocator ids = ctx.bean(IdAllocator.class);
-        OwnerAuditRepository auditRepo = ctx.bean(OwnerAuditRepository.class);
-        OwnerAuditEntry first = ctx.tx(() -> auditRepo.insert(new OwnerAuditEntry(
-                ids.next(Counter.OWNER_AUDIT), T0, "token:owner", OwnerAction.PROJECT_ADDED, project.id().value(), "one")));
-        OwnerAuditEntry second = ctx.tx(() -> auditRepo.insert(new OwnerAuditEntry(
-                ids.next(Counter.OWNER_AUDIT), T0.plusSeconds(1), "token:owner", OwnerAction.PROJECT_ADDED,
-                project.id().value(), "two")));
+            // OwnerAuditQueryRepository: null/empty actions, limit <= 0, and keyset afterId pagination
+            IdAllocator ids = ctx.bean(IdAllocator.class);
+            OwnerAuditRepository auditRepo = ctx.bean(OwnerAuditRepository.class);
+            OwnerAuditEntry first = ctx.tx(() -> auditRepo.insert(new OwnerAuditEntry(
+                    ids.next(Counter.OWNER_AUDIT), T0, "token:owner", OwnerAction.PROJECT_ADDED, project.id().value(), "one")));
+            OwnerAuditEntry second = ctx.tx(() -> auditRepo.insert(new OwnerAuditEntry(
+                    ids.next(Counter.OWNER_AUDIT), T0.plusSeconds(1), "token:owner", OwnerAction.PROJECT_ADDED,
+                    project.id().value(), "two")));
 
-        OwnerAuditQueryRepository auditQuery = ctx.bean(OwnerAuditQueryRepository.class);
-        assertThat(auditQuery.pageByActions(null, null, null, 10)).isEmpty();
-        assertThat(auditQuery.pageByActions(List.of(), null, null, 10)).isEmpty();
-        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 0)).isEmpty();
+            OwnerAuditQueryRepository auditQuery = ctx.bean(OwnerAuditQueryRepository.class);
+            assertThat(auditQuery.pageByActions(null, null, null, 10)).isEmpty();
+            assertThat(auditQuery.pageByActions(List.of(), null, null, 10)).isEmpty();
+            assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 0)).isEmpty();
 
-        List<OwnerAuditEntry> page1 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 1);
-        assertThat(page1).singleElement().extracting(OwnerAuditEntry::id).isEqualTo(second.id());
-        List<OwnerAuditEntry> page2 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), second.id(), null, 5);
-        assertThat(page2).extracting(OwnerAuditEntry::id).contains(first.id()).doesNotContain(second.id());
-        // a period leaves out what happened before it, the second of the start included
-        assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, T0.plusSeconds(1), 5))
-                .extracting(OwnerAuditEntry::id).contains(second.id()).doesNotContain(first.id());
+            List<OwnerAuditEntry> page1 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, null, 1);
+            assertThat(page1).singleElement().extracting(OwnerAuditEntry::id).isEqualTo(second.id());
+            List<OwnerAuditEntry> page2 = auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), second.id(), null, 5);
+            assertThat(page2).extracting(OwnerAuditEntry::id).contains(first.id()).doesNotContain(second.id());
+            // a period leaves out what happened before it, the second of the start included
+            assertThat(auditQuery.pageByActions(List.of(OwnerAction.PROJECT_ADDED), null, T0.plusSeconds(1), 5))
+                    .extracting(OwnerAuditEntry::id).contains(second.id()).doesNotContain(first.id());
 
-        // LinkRepository issue_rule_link add (true/false), issuesOfRule, remove (true/false)
-        WorkRuleMutationRepository workRuleMut = ctx.bean(WorkRuleMutationRepository.class);
-        LinkRepository links = ctx.bean(LinkRepository.class);
-        WorkRuleId ruleId = WorkRuleId.of("CORE-R-0001");
-        ctx.txVoid(() -> {
-            workRuleMut.insertNamespace("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED);
-            workRuleMut.insertSharedSet("CORE", "Core Rules");
-            workRuleMut.insertRule(ruleId.value(), "CORE", 1L, org.veridger.domain.workrule.WorkRuleSetState.ACTIVE);
-        });
-        IssueRuleLink link = new IssueRuleLink(issue.id(), ruleId, Seed.ALICE);
-        assertThat(ctx.tx(() -> links.add(link))).isTrue();
-        assertThat(ctx.tx(() -> links.add(link))).isFalse();
-        assertThat(links.issuesOfRule(ruleId)).containsExactly(issue.id().value());
-        assertThat(ctx.tx(() -> links.remove(issue.id(), ruleId))).isTrue();
-        assertThat(ctx.tx(() -> links.remove(issue.id(), ruleId))).isFalse();
+            // LinkRepository issue_rule_link add (true/false), issuesOfRule, remove (true/false)
+            WorkRuleMutationRepository workRuleMut = ctx.bean(WorkRuleMutationRepository.class);
+            LinkRepository links = ctx.bean(LinkRepository.class);
+            WorkRuleId ruleId = WorkRuleId.of("CORE-R-0001");
+            ctx.txVoid(() -> {
+                workRuleMut.insertNamespace("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED);
+                workRuleMut.insertSharedSet("CORE", "Core Rules");
+                workRuleMut.insertRule(ruleId.value(), "CORE", 1L, org.veridger.domain.workrule.WorkRuleSetState.ACTIVE);
+            });
+            IssueRuleLink link = new IssueRuleLink(issue.id(), ruleId, Seed.ALICE);
+            assertThat(ctx.tx(() -> links.add(link))).isTrue();
+            assertThat(ctx.tx(() -> links.add(link))).isFalse();
+            assertThat(links.issuesOfRule(ruleId)).containsExactly(issue.id().value());
+            assertThat(ctx.tx(() -> links.remove(issue.id(), ruleId))).isTrue();
+            assertThat(ctx.tx(() -> links.remove(issue.id(), ruleId))).isFalse();
 
-        // IdAllocator.nextTestCaseNos validation & missing project
-        assertThatThrownBy(() -> ctx.tx(() -> ids.nextTestCaseNos(ProjectCode.of("NOPE99"), 1)))
-                .isInstanceOf(LookupException.class)
-                .extracting(ex -> ((LookupException) ex).code())
-                .isEqualTo(LookupCode.NOT_FOUND);
+            // IdAllocator.nextTestCaseNos validation & missing project
+            assertThatThrownBy(() -> ctx.tx(() -> ids.nextTestCaseNos(ProjectCode.of("NOPE99"), 1)))
+                    .isInstanceOf(LookupException.class)
+                    .extracting(ex -> ((LookupException) ex).code())
+                    .isEqualTo(LookupCode.NOT_FOUND);
+        }
     }
 }

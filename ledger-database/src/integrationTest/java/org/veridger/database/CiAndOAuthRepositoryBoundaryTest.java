@@ -28,14 +28,13 @@ import org.veridger.database.repository.OAuthTokenRepository.FamilyFilter;
 import org.veridger.database.repository.OidcJtiRepository;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.OidcTrustRepository.PolicyRow;
-import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.Seed;
 import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OAuthTokenFamily;
-import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRegistrationKind;
@@ -44,7 +43,6 @@ import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
-import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testplatform.database.StoredRows;
@@ -61,7 +59,6 @@ class CiAndOAuthRepositoryBoundaryTest {
     private static final Instant START = Instant.parse("2026-12-10T10:00:00Z");
 
     private LedgerTestContext ctx;
-    private ProjectRepository projects;
     private OidcTrustRepository trusts;
     private OidcJtiRepository jtis;
     private CiExchangeTokenRepository exchanges;
@@ -75,7 +72,6 @@ class CiAndOAuthRepositoryBoundaryTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
-        projects = ctx.bean(ProjectRepository.class);
         trusts = ctx.bean(OidcTrustRepository.class);
         jtis = ctx.bean(OidcJtiRepository.class);
         exchanges = ctx.bean(CiExchangeTokenRepository.class);
@@ -87,13 +83,6 @@ class CiAndOAuthRepositoryBoundaryTest {
         ids = ctx.bean(IdAllocator.class);
     }
 
-    private ProjectId createProject(String suffix) {
-        ProjectId pid = ProjectId.of("CI_" + suffix);
-        LedgerTestContext.asVoid(AuthorId.OWNER, () -> ctx.txVoid(() ->
-                projects.insert(Project.open(pid, ProjectCode.of("C" + suffix), "Project " + suffix))));
-        return pid;
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0366")
     @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
@@ -102,7 +91,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         // the pruning counts span every trust policy: a database of its own
         try (LedgerTestContext own = LedgerTestContext.create()) {
             setUp(own);
-            ProjectId pid = createProject("OIDC");
+            ProjectId pid = new Seed(ctx).project().id();
             String issuer = "https://idp-" + UUID.randomUUID() + ".example";
             String policyId = "tp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 
@@ -185,7 +174,7 @@ class CiAndOAuthRepositoryBoundaryTest {
     @Test
     @DisplayName("OAuthTokenRepository and OAuthClientRepository cover project filters, zero-batch guards, and revoked-DCR immediate pruning")
     void oauthRepositoriesBoundaryPaths() {
-        ProjectId pid = createProject("OAUTH");
+        ProjectId pid = new Seed(ctx).project().id();
         String cidLiveDcr = "oc_live_" + UUID.randomUUID().toString().substring(0, 8);
         String cidRevDcr = "oc_rev_" + UUID.randomUUID().toString().substring(0, 8);
         String cidManual = "oc_man_" + UUID.randomUUID().toString().substring(0, 8);
@@ -240,7 +229,7 @@ class CiAndOAuthRepositoryBoundaryTest {
     @DisplayName("every choice of the live, client, author, project and refresh filters pages and counts exactly the "
             + "connections that meet it")
     void everyChoiceOfFamilyFiltersReadsItsConnections() {
-        ProjectId pid = createProject("FAMF");
+        ProjectId pid = new Seed(ctx).project().id();
         String stem = "ffc-" + UUID.randomUUID().toString().substring(0, 8);
         String clientA = stem + "-a";
         String clientB = stem + "-b";

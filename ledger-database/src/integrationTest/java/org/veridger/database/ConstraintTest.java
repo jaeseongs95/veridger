@@ -61,8 +61,11 @@ class ConstraintTest {
     @Test
     void repo021_aPipeInAnIdNeverMakesTwoDifferentPairsCollide() {
         Project project = seed.project();
-        seed.task(project, TaskId.of("A|T"), "pipe task");
-        seed.task(project, TaskId.of("T"), "plain task");
+        // a task id is unique in the whole database; the piped id still ends with the whole plain one
+        String code = project.code().value();
+        String plain = code + "-T";
+        seed.task(project, TaskId.of(code + "-A|" + plain), "pipe task");
+        seed.task(project, TaskId.of(plain), "plain task");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0187")

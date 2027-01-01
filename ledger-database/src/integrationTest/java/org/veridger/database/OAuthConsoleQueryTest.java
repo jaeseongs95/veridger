@@ -10,11 +10,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceAccessMode;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CreatedKey;
@@ -22,7 +21,6 @@ import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.repository.OAuthClientRepository.Totals;
 import org.veridger.database.repository.OAuthTokenRepository;
-import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -30,19 +28,16 @@ import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.JsonDocument;
-import org.veridger.testplatform.database.StoredRows;
 
 /**
  * GRX-05: the lists of the OAuth console are read a page at a time, newest first and by id at the same time: every page size
  * reads each row exactly once; the active lists leave out a revoked client, and a connection that is revoked, expired or of a
- * revoked client; the totals count every row and the active ones; the active connections are counted per client.
+ * revoked client; the totals count every row and the active ones; the active connections are counted per client. The lists and
+ * the totals take every row of the database, so each test has a database of its own.
  */
 @VeridgerKind("INT")
-@DatabaseTest
-@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
 class OAuthConsoleQueryTest {
 
-    /** Later than every row the other tests write, so the rows of this test are the first of the lists. */
     private static final Instant LATE = Instant.parse("2099-06-01T00:00:00Z");
     private static final Instant NOW = Instant.parse("2099-06-02T00:00:00Z");
 
@@ -51,17 +46,21 @@ class OAuthConsoleQueryTest {
     private OAuthTokenRepository tokens;
 
     @BeforeEach
-    void setUp(LedgerTestContext context) {
-        ctx = context;
+    void setUp() {
+        ctx = LedgerTestContext.create();
         clients = ctx.bean(OAuthClientRepository.class);
         tokens = ctx.bean(OAuthTokenRepository.class);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ctx.close();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0244")
     @Test
     @DisplayName("GRX-05: the clients page newest first, equal times by id; every page size reads each client once; the active list leaves out the revoked one; the totals count all and the active ones; the clients of ids leave out an unknown id")
     void grx05_clientPages() {
-        Totals before = clients.totals();
         String stem = "cq-" + UUID.randomUUID().toString().substring(0, 8);
         String newest = stem + "-a";
         String tieFirst = stem + "-b";
@@ -83,7 +82,7 @@ class OAuthConsoleQueryTest {
                     row -> new CreatedKey(row.createdAt(), row.clientId())))
                     .as("active, %d a page", limit).containsExactly(newest, tieFirst, tieSecond);
         }
-        assertThat(clients.totals()).isEqualTo(new Totals(before.total() + 4, before.live() + 3));
+        assertThat(clients.totals()).isEqualTo(new Totals(4, 3));
         assertThat(clients.findByClientIds(List.of(newest, revoked, stem + "-none"))).extracting(ClientRow::clientId)
                 .containsExactlyInAnyOrder(newest, revoked);
         assertThat(clients.findByClientIds(List.of())).isEmpty();
@@ -93,7 +92,6 @@ class OAuthConsoleQueryTest {
     @Test
     @DisplayName("GRX-05: the connections page newest first, equal times by id; every page size reads each once; the active list leaves out a revoked or expired connection and one of a revoked client; the totals and the active connections per client agree")
     void grx05_familyPages() {
-        Totals before = tokens.familyTotals(NOW);
         String stem = "fq-" + UUID.randomUUID().toString().substring(0, 8);
         String live = stem + "-client";
         String gone = stem + "-revoked-client";
@@ -126,7 +124,7 @@ class OAuthConsoleQueryTest {
                     OAuthTokenFamily::familyId, family -> new CreatedKey(family.createdAt(), family.familyId())))
                     .as("active, %d a page", limit).containsExactly(a, b, c);
         }
-        assertThat(tokens.familyTotals(NOW)).isEqualTo(new Totals(before.total() + 6, before.live() + 3));
+        assertThat(tokens.familyTotals(NOW)).isEqualTo(new Totals(6, 3));
         assertThat(tokens.countLiveFamiliesByClient(List.of(live, gone, stem + "-none"), NOW))
                 .as("an active connection of a revoked client still counts for that client; none: absent")
                 .containsOnlyKeys(live, gone).containsEntry(live, 3L).containsEntry(gone, 1L);
