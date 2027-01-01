@@ -160,7 +160,7 @@ public final class MavenDiscovery implements Runnable {
         Process discovery = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + file)
                 .inheritIO().start();
         // read while it runs: what is listed as its descendant is judged by this moment
-        @Nullable Instant started = discovery.info().startInstant().orElse(null);
+        Instant started = discovery.info().startInstant().orElse(null);
         try {
             if (discovery.waitFor() != 0) {
                 throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
