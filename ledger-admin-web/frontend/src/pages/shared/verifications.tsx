@@ -5,6 +5,7 @@ import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, stateLabel, useNames } from "@/lib/labels";
 import { href } from "@/lib/links";
+import { useLimit } from "@/records/filters";
 import { EmptyList, type ListProps, valueOptions } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
 import { Empty, Tabs } from "@/ui/layout";
@@ -112,9 +113,10 @@ export default function VerificationsPage() {
   const { filter, page, paging, counts } = props;
   const { Page, Filters, Records, Pager, touch } = useKit();
   const names = useNames();
+  const limit = useLimit();
   const [open, setOpen] = useState<Row | null>(null);
   const tabHref = (show: string | null) =>
-    href("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, show });
+    href("/verifications", { project: filter.project, period: filter.period, latest: filter.latest, show, limit });
   const tabs = [
     { show: null, text: t("common.any"), count: undefined },
     { show: "PASS", text: t("verifications.show.PASS"), count: counts.passed },

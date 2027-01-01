@@ -42,6 +42,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0444")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("admin session policy reads default 1440 minutes and updates atomically")
     void policyReadsAndUpdates() {
@@ -60,6 +61,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0445")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
     void capExpiryOnlyLowers() {
@@ -87,6 +89,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0441")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("ASB-KDF-03: the salt of the installation is empty until it is set, is set only while it is empty, and is then kept; a full token digest fits the binding of a family")
     void credentialSaltIsSetOnce() {
@@ -113,6 +116,7 @@ class AdminSessionRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0442")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("admin session family and token rotation enforce single winner, touch, and method/all revocation")
     void familyTokenLifecycleAndRevocations() {

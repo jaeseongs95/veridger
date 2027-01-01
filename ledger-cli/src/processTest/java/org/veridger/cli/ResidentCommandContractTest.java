@@ -8,13 +8,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.MessageFormat;
-import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.InstalledCli.Run;
-import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The command lines that the resident program of the PC runs, as {@code ledger-cli.jar} hands them over. */
@@ -39,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 class ResidentCommandContractTest {
 
     /** A text beyond ASCII that a command line of this machine can hold (ClientCommandProgramTest says why). */
-    private static final String BEYOND_ASCII = List.of("결과", "résultat").stream()
+    private static final String BEYOND_ASCII = Stream.of("결과", "résultat")
             .filter(Charset.forName(System.getProperty("sun.jnu.encoding")).newEncoder()::canEncode).findFirst().orElseThrow();
 
     private final Path directory;
@@ -50,24 +48,9 @@ class ResidentCommandContractTest {
         this.cli = InstalledCli.in(directory);
     }
 
-    /** The program answers {@code stop} before its JVM is gone, and until then the folder of the test cannot be removed. */
     @AfterAll
     void endTheProgram() throws Exception {
         cli.endTheProgram();
-        // on Windows a process that ended holds its files a moment longer, so only the files tell when they are free
-        Path copies = directory.resolve("home").resolve(".veridger").resolve("resident-runtime");
-        Waits.untilOrFail("the copy of the resident program is free", Duration.ofSeconds(30), () -> deletedFiles(copies));
-    }
-
-    private static boolean deletedFiles(Path folder) throws IOException {
-        try (Stream<Path> paths = Files.walk(folder)) {
-            for (Path file : paths.filter(Files::isRegularFile).toList()) {
-                Files.deleteIfExists(file);
-            }
-            return true;
-        } catch (IOException inUse) {
-            return false;
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1741")
@@ -109,7 +92,8 @@ class ResidentCommandContractTest {
 
                 staging(korean, "1f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11");
                 staging(english, "2f5f1d3a-7a64-4a7e-9d53-2f0f6a3f7c11");
-                String address = "http://" + server.getAddress().getAddress().getHostAddress() + ":" + server.getAddress().getPort();
+                String address = new URI("http", null, server.getAddress().getAddress().getHostAddress(),
+                        server.getAddress().getPort(), null, null, null).toString();
                 Status first = start(cli, korean, "ko", address);
                 Status second = start(new InstalledCli(cli.home(), cli.keys(), english), english, "en", address);
 

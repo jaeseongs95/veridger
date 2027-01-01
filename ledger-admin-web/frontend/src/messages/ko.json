@@ -126,7 +126,7 @@
   "overview.empty.createProject": "프로젝트 만들기",
   "overview.empty.manageGrants": "세션 권한 관리",
   "overview.empty.noItemsTitle": "아직 기록된 장부 항목이 없습니다",
-  "overview.empty.noItemsHelp": "프로젝트가 준비되었습니다. AI 세션에 쓰기 권한을 부여해 작업을 기록하거나 왼쪽 메뉴에서 각 화면을 살펴보세요.",
+  "overview.empty.noItemsHelp": "프로젝트가 준비되었습니다. AI 세션에 쓰기 권한을 부여해 작업을 기록하거나 메뉴에서 각 화면을 살펴보세요.",
   "overview.stats": "작업 분포",
   "overview.stats.open": "{0} 목록 열기",
   "overview.kpi.issues": "이슈",

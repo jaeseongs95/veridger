@@ -266,13 +266,13 @@ input:placeholder-shown {
 
 /* a high contrast theme takes backgrounds and shadows away: what is current or chosen has the color of a selection there */
 @media (forced-colors: active) {
-  :is(a, button):is([aria-current], [aria-pressed="true"]),
+  :is(a, button):is([aria-current], [aria-pressed="true"], [aria-selected="true"]),
   [data-highlighted] {
     forced-color-adjust: none;
     background: Highlight !important;
     color: HighlightText !important;
   }
-  :is(a, button):is([aria-current], [aria-pressed="true"]) * {
+  :is(a, button):is([aria-current], [aria-pressed="true"], [aria-selected="true"]) * {
     color: inherit !important;
   }
   /* the waiting bar and a progress bar are only backgrounds and fills, which such a theme takes away or does not follow */

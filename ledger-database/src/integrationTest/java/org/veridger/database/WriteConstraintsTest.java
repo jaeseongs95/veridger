@@ -160,7 +160,8 @@ import org.veridger.testplatform.database.StoredRows;
  */
 @VeridgerKind("INT")
 @DatabaseTest
-@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+// for the class: the writes of the setting of the server stand in the tables of the cases, outside a test method
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class WriteConstraintsTest {
 
     private static final Instant T = Instant.parse("2026-11-05T10:00:00Z");

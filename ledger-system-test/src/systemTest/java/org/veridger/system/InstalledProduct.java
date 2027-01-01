@@ -72,10 +72,13 @@ public final class InstalledProduct implements AutoCloseable {
     /** The token that every agent of this computer reaches the MCP server with. */
     @Getter
     private String agentToken = "";
+    /** The computer that the product is installed for; it is stopped with the product. */
+    private final Computer own;
     private final StepFact<McpConnection> client = new StepFact<>("the start of the MCP server");
 
     private InstalledProduct(Path work) throws IOException {
         this.work = work;
+        own = new Computer(work.resolve("hook-home"), work.resolve("keys"));
         runs = Files.createDirectories(work.resolve("runs"));
         instance = InstalledInstance.on(work);
     }
@@ -185,7 +188,7 @@ public final class InstalledProduct implements AutoCloseable {
      * host starts it for each call. A session of {@link #OAUTH} needs none of that, so tests in which the hook is not the subject use one.
      */
     public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
-        return computer().signed(vendor, sessionId, tool, input);
+        return own.signed(vendor, sessionId, tool, input);
     }
 
     /** Sends a tool call with exactly this input, signed or not, as any program on this computer can that holds the agent token. */
@@ -206,12 +209,12 @@ public final class InstalledProduct implements AutoCloseable {
      * printed for the agents, as an agent starts it. The agent does not have the token of the server.
      */
     public McpConnection connectThroughTheHook() {
-        return computer().connect(mcpAddress());
+        return own.connect(mcpAddress());
     }
 
     /** The computer that the product is installed for: its hook signs the calls of its sessions. */
     public Computer computer() {
-        return new Computer(work.resolve("hook-home"), work.resolve("keys"));
+        return own;
     }
 
     /** One more computer, with a hook and keys of its own; it is stopped by the one who asked for it. */
@@ -343,7 +346,7 @@ public final class InstalledProduct implements AutoCloseable {
                 () -> client.take().ifPresent(McpConnection::close),
                 () -> servers.reversed().forEach(JavaProcess::stop),
                 // always: a call of the hook starts the resident program when none runs; with none running, stop does nothing
-                () -> succeeded(hook("stop")),
+                own::close,
                 this::checkLogs,
                 () -> new OwnerDatabase(database).dropSchemaIfExists(schema),
                 () -> FolderTree.delete(work));
@@ -376,12 +379,8 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     private JavaProcess.Result hook(String... arguments) {
-        return hookWithInput("", arguments);
-    }
-
-    private JavaProcess.Result hookWithInput(String stdin, String... arguments) {
         try {
-            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin, PROCESS_SECONDS,
+            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), "", PROCESS_SECONDS,
                     jar("ledger.hook.jar"), arguments);
         } catch (IOException failure) {
             throw new IllegalStateException("the process of the hook could not be run", failure);

@@ -48,28 +48,31 @@ class MissedListChangeTest {
                 .getBean(BoundedStreamableServerTransportProvider.class);
         int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
         String sessionId = rawHttp.openSession(Header.bearer(McpTestSettings.TOKEN));
-        assertThat(transport.hasListeningStream(sessionId)).isFalse();
+        try {
+            assertThat(transport.hasListeningStream(sessionId)).isFalse();
 
-        context.getBean(McpSyncServer.class).notifyToolsListChanged();
+            context.getBean(McpSyncServer.class).notifyToolsListChanged();
 
-        BlockingQueue<String> lines = listen(port, sessionId);
-        Awaitility.await("the listening stream of the session").atMost(DEADLINE).pollInterval(Duration.ofMillis(10))
-                .until(() -> transport.hasListeningStream(sessionId));
-        transport.notifyClients(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("marker", "after-open")).block();
+            BlockingQueue<String> lines = listen(port, sessionId);
+            Awaitility.await("the listening stream of the session").atMost(DEADLINE).pollInterval(Duration.ofMillis(10))
+                    .until(() -> transport.hasListeningStream(sessionId));
+            transport.notifyClients(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("marker", "after-open")).block();
 
-        List<String> before = new ArrayList<>();
-        String line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
-        while (line != null && !END.equals(line) && !line.contains("after-open")) {
-            if (line.startsWith("data:")) {
-                before.add(line);
+            List<String> before = new ArrayList<>();
+            String line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+            while (line != null && !END.equals(line) && !line.contains("after-open")) {
+                if (line.startsWith("data:")) {
+                    before.add(line);
+                }
+                line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
             }
-            line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+            assertThat(line).as("the notification sent after the stream opened").isNotNull().contains("after-open");
+            assertThat(before).as("the data sent on the stream before it")
+                    .anySatisfy(data -> assertThat(data).contains(McpSchema.METHOD_NOTIFICATION_TOOLS_LIST_CHANGED));
+        } finally {
+            // ends the session and its stream, so the reading thread ends with it
+            rawHttp.delete("/mcp", Header.bearer(McpTestSettings.TOKEN), Header.session(sessionId));
         }
-        assertThat(line).as("the notification sent after the stream opened").isNotNull().contains("after-open");
-        assertThat(before).as("the data sent on the stream before it")
-                .anySatisfy(data -> assertThat(data).contains(McpSchema.METHOD_NOTIFICATION_TOOLS_LIST_CHANGED));
-        // ends the session and its stream, so the reading thread ends with it
-        rawHttp.delete("/mcp", Header.bearer(McpTestSettings.TOKEN), Header.session(sessionId));
     }
 
     /** The lines of the listening SSE stream of the session, read on their own thread; {@link #END} after the last. */

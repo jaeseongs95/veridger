@@ -65,7 +65,8 @@ import org.veridger.testplatform.database.StoredRows;
 /** A save of the owner that was decided on values which another request has changed since the page showed them. */
 @VeridgerKind("INT")
 @AttachmentContext
-@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ)
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class ChangedSinceReadTest {
 
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, Duration.ofDays(30));

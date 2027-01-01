@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
@@ -46,6 +45,7 @@ import org.veridger.servertool.deploy.JvmPreset;
 import org.veridger.servertool.deploy.ServiceAccess;
 import org.veridger.servertool.deploy.ServiceStartHold;
 import org.veridger.servertool.deploy.SideBySide;
+import org.veridger.servertool.deploy.WindowsTools;
 
 /**
  * Default {@link InstallPlatform} implementation backed solely by {@link HostCommands} and capability-aware
@@ -75,7 +75,6 @@ final class SystemInstallPlatform implements InstallPlatform {
     /** What {@code veridger-updater.cmd} refuses in a path: characters that {@code cmd.exe} reads, and a last backslash. */
     private static final Pattern REFUSED_BY_UPDATER_SCRIPT = Pattern.compile("\\\\$|[&|<>^%!*?;`'\"]");
     private static final String PRIVATE_DIR_MODE = "rwx------";
-    private static final String SYSTEM_ROOT = "SystemRoot";
     private static final List<Path> LINUX_SYSTEM_DIRS = List.of(
             Path.of("/bin"), Path.of("/usr/bin"), Path.of("/sbin"), Path.of("/usr/sbin"));
     private static final byte[] UTF16LE_BOM = { (byte) 0xFF, (byte) 0xFE };
@@ -125,18 +124,9 @@ final class SystemInstallPlatform implements InstallPlatform {
     }
 
     private static Path windowsSystemDirectory(PropertyResolver environment) {
-        String systemRoot = environment.getProperty(SYSTEM_ROOT);
-        try {
-            Path windows = PathGuards.userPath(systemRoot);
-            if (windows.isAbsolute()) {
-                return windows.resolve("System32");
-            }
-        } catch (InvalidPathException refused) {
-            throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, refused,
-                    "the environment variable " + SYSTEM_ROOT + " names no Windows folder");
-        }
-        throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED,
-                "the environment variable " + SYSTEM_ROOT + " is not an absolute path: " + systemRoot);
+        return WindowsTools.systemDirectory(environment).orElseThrow(() -> new FailureException(
+                ServerErrorCode.HOST_UPDATE_FAILED, "the environment variable SystemRoot names no absolute Windows folder: "
+                        + environment.getProperty("SystemRoot")));
     }
 
     /** Whether this platform creates a dedicated OS service user and runs secret/DB steps under it. */
@@ -227,7 +217,7 @@ final class SystemInstallPlatform implements InstallPlatform {
 
     @Override
     public void endHold(InstallPlan plan) throws IOException {
-        startHold.end();
+        startHold.end(plan.lib());
     }
 
     private ServiceStartHold.ServiceControl serviceControl(InstallPlan plan) {

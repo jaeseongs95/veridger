@@ -2,7 +2,6 @@
 
 package org.veridger.client.attachment;
 
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -53,12 +52,9 @@ class AttachmentsDownloadIdleTest {
                 "fileName", "unexpected.txt", "downloadTicket", TICKET, "size", ORIGINAL.length,
                 "sha256", Sha256.ofBytes(ORIGINAL).hex())));
         Path target = directory.resolve("agent copy.txt");
-        AttachmentsDownloadCommand command;
-        try (var context = TransferTestBeans.context(mapper, Duration.ofMillis(200))) {
-            command = context.getBean(AttachmentsDownloadCommand.class);
-        }
-
-        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
+        try (var context = TransferTestBeans.context(mapper, Duration.ofMillis(200));
+                TransferTestServer server = TransferTestServer.start(_ -> Reply.stalled(ORIGINAL))) {
+            AttachmentsDownloadCommand command = context.getBean(AttachmentsDownloadCommand.class);
             DefaultApplicationArguments arguments = new DefaultApplicationArguments("--plan=" + plan, "--out=" + target,
                     "--url=" + server.url());
             assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> CommandLines.run(command, List.of(), arguments, Calls.silent()))

@@ -19,6 +19,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,6 +32,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.domain.rule.OwnerAction;
 
@@ -54,7 +56,7 @@ class OAuthDynamicRequestTest {
         return settings;
     }
 
-    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), mock(LedgerJson.class), audit, Clock.systemUTC(), settingsOn(), mock(OwnerAuditQueryRepository.class),
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), mock(LedgerJson.class), audit, Clock.fixed(TestClock.START, ZoneOffset.UTC), settingsOn(), mock(OwnerAuditQueryRepository.class),
                 new SecureRandom());
 
     private static DcrRequest request(@Nullable String name, @Nullable List<@Nullable String> redirects,

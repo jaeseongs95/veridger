@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // How far a milestone is: the same bar and the same words on every screen that shows one.
-import { Fragment } from "react";
 import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
 import type { Readiness } from "./model";
@@ -16,16 +15,22 @@ function Phrases({ phrases, className }: { phrases: (Phrase | false)[]; classNam
   const shown = phrases.filter((phrase) => phrase !== false);
   if (shown.length === 0) return null;
   return (
-    <span className={cx("flex flex-wrap gap-x-1 tabular-nums", className)}>
-      {shown.map(({ text, dot }, index) => (
-        <Fragment key={text}>
-          {index > 0 && <span aria-hidden="true">·</span>}
-          <span className="min-w-0">
+    // each phrase has the room of its dot before it, and that room of the first one of a line is cut off: no line ends or
+    // starts with a dot
+    <span className={cx("block overflow-hidden", className)}>
+      <span className="-ml-3 flex flex-wrap tabular-nums">
+        {shown.map(({ text, dot }, index) => (
+          <span key={text} className="relative min-w-0 pl-3">
+            {index > 0 && (
+              <span aria-hidden="true" className="absolute left-1">
+                ·
+              </span>
+            )}
             {dot && <span aria-hidden="true" className={cx("mr-1 inline-block size-2 rounded-full forced-color-adjust-none", dot)} />}
             {text}
           </span>
-        </Fragment>
-      ))}
+        ))}
+      </span>
     </span>
   );
 }

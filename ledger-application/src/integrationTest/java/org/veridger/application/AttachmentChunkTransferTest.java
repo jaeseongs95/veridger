@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Base64;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -18,6 +19,7 @@ import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.Uploads;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
@@ -70,7 +72,8 @@ class AttachmentChunkTransferTest {
     void onReceivesAsBefore(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
-        AttachmentChunkTransfer transfer = new AttachmentChunkTransfer(flow, new AttachmentTransferProperties(null, true));
+        AttachmentChunkTransfer transfer = TestBeans.assemble(AttachmentChunkTransfer.class,
+                List.of(flow, new AttachmentTransferProperties(null, true)));
         byte[] body = Uploads.body(300, 35);
         String uploadId = flow.begin(actor, Uploads.begin(body)).files().getFirst().uploadId();
 

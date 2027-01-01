@@ -59,7 +59,7 @@ public class SecretStore {
      */
     private final @Nullable Path floor;
     private final ProcessUser processUser;
-    /** The services that read what is stored here ({@link SecretFolder#readers}). */
+    /** The services that read what is stored here ({@code SecretFolder.readers()}). */
     private final Set<ServiceRole> readers;
 
     /**

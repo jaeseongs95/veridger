@@ -30,8 +30,6 @@ import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.rule.CompletionStates;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.MilestoneItemView;
-import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;

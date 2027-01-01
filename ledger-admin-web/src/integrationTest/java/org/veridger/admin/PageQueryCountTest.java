@@ -54,8 +54,8 @@ class PageQueryCountTest {
 
         Map<String, Integer> before = statementsOf(browser, screens);
         for (int number = 1; number <= 3; number++) {
-            seeds.project();
-            codes.set(CodeCommand.of("ISSUE_CATEGORY", "COUNTED" + number, "센 것", "Counted", null, null, 90 + number,
+            Seeded added = seeds.project();
+            codes.set(CodeCommand.of("ISSUE_CATEGORY", "COUNTED_" + added.code(), "센 것", "Counted", null, null, 90 + number,
                     "ACTIVE"), TestOwners.OWNER);
         }
         Map<String, Integer> after = statementsOf(browser, screens);

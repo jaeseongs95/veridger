@@ -311,6 +311,9 @@ PUBLISHED_AT = {
     "v18.0.0": "2026-12-23T19:48:34Z",
     "v18.1.0": "2026-12-26T10:01:56Z",
     "v18.1.1": "2026-12-27T00:59:21Z",
+    "v18.2.0": "2026-12-29T01:58:13Z",
+    "v18.3.0": "2026-12-30T14:36:10Z",
+    "v18.3.1": "2026-12-31T06:12:29Z",
 }
 
 
@@ -358,6 +361,11 @@ class PublishedDateTest(unittest.TestCase):
     @veridger_case("PG_LEDGER_MCP-TC-UNIT-8215")
     def test_every_published_note_has_the_utc_date_of_its_release(self):
         notes = REPOSITORY_ROOT / FOLDER
+        properties = (REPOSITORY_ROOT / "gradle.properties").read_text(encoding="utf-8")
+        # the version of the build may not be published yet; every other note is that of a published release
+        current = re.search(r"^version=(\S+)$", properties, re.MULTILINE).group(1)
+        listed = {tag[1:] for tag in PUBLISHED_AT}
+        self.assertEqual(set(), {note.stem for note in notes.glob("*.md")} - listed - {current})
         for tag, published_at in PUBLISHED_AT.items():
             with self.subTest(tag=tag):
                 links.check_published_date((notes / f"{tag[1:]}.md").read_text(encoding="utf-8"), published_at)

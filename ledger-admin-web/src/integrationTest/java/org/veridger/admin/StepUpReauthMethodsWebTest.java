@@ -12,6 +12,8 @@ import lombok.RequiredArgsConstructor;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -27,6 +29,7 @@ import org.veridger.admin.support.Page;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.testing.SoftwarePasskey;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Verifies passkey WebAuthn assertion step-up re-authentication, including method-downgrade refusal and bad-assertion
@@ -35,6 +38,8 @@ import org.veridger.testing.SoftwarePasskey;
 @VeridgerKind("INT")
 @AdminTest
 @RequiredArgsConstructor
+// alone: every connection is revoked, and the token policy of the server is reset
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class StepUpReauthMethodsWebTest {
 
     private final MockMvc mvc;

@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.admin.AuditDetail;
@@ -125,6 +126,8 @@ public class OAuthConsentService {
     }
 
     /** Generates a fresh default {@code oauth:<12-hex>} session identifier for the consent form. */
+    // reads nothing of the database, so it opens no transaction of its own
+    @Transactional(propagation = Propagation.SUPPORTS)
     public AuthorId suggestDefaultAuthor() {
         byte[] bytes = new byte[6];
         random.nextBytes(bytes);

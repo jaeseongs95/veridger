@@ -43,17 +43,15 @@ public final class OwnedPath {
      * @throws java.nio.file.NoSuchFileException when there is nothing at the path
      */
     public static void require(Path path) throws IOException {
-        require(path, ProcessAccount.name().orElse(null), null);
+        require(path, Set.of());
     }
 
     /**
-     * As {@link #require(Path)} where files have an owner and POSIX permissions; where they have ACLs only, nothing is judged here
-     * and the caller relies on what it set on them.
+     * As {@link #require(Path)}, and where there are ACLs the accounts of {@code alsoOwn} count as the account itself too. With
+     * POSIX permissions they count for nothing.
      */
-    public static void requireWherePosix(Path path) throws IOException {
-        if (posixView(path) != null) {
-            require(path);
-        }
+    public static void require(Path path, Set<UserPrincipal> alsoOwn) throws IOException {
+        require(path, ProcessAccount.name().orElse(null), alsoOwn, null);
     }
 
     /**
@@ -61,10 +59,15 @@ public final class OwnedPath {
      * accounts ({@code null}: the ones of this host, which are asked for only when another account has a right).
      */
     static void require(Path path, @Nullable String account, @Nullable WellKnownAccounts accounts) throws IOException {
+        require(path, account, Set.of(), accounts);
+    }
+
+    private static void require(Path path, @Nullable String account, Set<UserPrincipal> alsoOwn,
+            @Nullable WellKnownAccounts accounts) throws IOException {
         PathGuards.requireNotLink(path);
         // the views are asked first: the volume, which costs more to look up, is of interest only when something speaks against
         // the path (a volume without permissions and ACLs answers with made-up ones)
-        String reason = refusal(path, account, accounts);
+        String reason = refusal(path, account, alsoOwn, accounts);
         if (reason != null && FileKind.of(path) != FileKind.OTHER) {
             throw new FileSystemException(path.toString(), null, reason);
         }
@@ -79,13 +82,13 @@ public final class OwnedPath {
         PosixFileAttributeView posix = posixView(path);
         AclFileAttributeView acl = posix == null ? aclView(path) : null;
         if (posix != null && !Objects.equals(account, posix.readAttributes().owner().getName())
-                || acl != null && !new Changers(account, accounts).include(acl.getOwner())) {
+                || acl != null && !new Changers(account, Set.of(), accounts).include(acl.getOwner())) {
             throw new FileSystemException(path.toString(), null, FOREIGN);
         }
     }
 
-    private static @Nullable String refusal(Path path, @Nullable String account, @Nullable WellKnownAccounts accounts)
-            throws IOException {
+    private static @Nullable String refusal(Path path, @Nullable String account, Set<UserPrincipal> alsoOwn,
+            @Nullable WellKnownAccounts accounts) throws IOException {
         PosixFileAttributeView posix = posixView(path);
         if (posix != null) {
             PosixFileAttributes attributes = posix.readAttributes();
@@ -99,7 +102,7 @@ public final class OwnedPath {
         if (acl == null) {
             return null;
         }
-        Changers changers = new Changers(account, accounts);
+        Changers changers = new Changers(account, alsoOwn, accounts);
         if (!changers.include(acl.getOwner())) {
             return FOREIGN;
         }
@@ -110,10 +113,11 @@ public final class OwnedPath {
      * The accounts that may change the path; every other one may read it. (A record and no lambda, because the light hook client
      * comes through here on every call of a host and a lambda costs its bootstrap.)
      */
-    private record Changers(@Nullable String account, @Nullable WellKnownAccounts accounts) implements FileProtection.Allowance {
+    private record Changers(@Nullable String account, Set<UserPrincipal> alsoOwn, @Nullable WellKnownAccounts accounts)
+            implements FileProtection.Allowance {
 
         boolean include(UserPrincipal principal) throws IOException {
-            return Objects.equals(account, principal.getName()) || (accounts == null
+            return Objects.equals(account, principal.getName()) || alsoOwn.contains(principal) || (accounts == null
                     ? ServicePrincipalAcl.isAdministrative(principal)
                     : ServicePrincipalAcl.isAdministrative(principal, accounts));
         }

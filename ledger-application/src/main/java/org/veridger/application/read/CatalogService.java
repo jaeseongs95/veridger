@@ -324,6 +324,8 @@ public class CatalogService {
     public Page<CodeView> codes(CodesQuery q) {
         // A group of record states holds no common code; the caller lists the states from their enumeration.
         if (Tokens.find(q.group(), StateGroup.values()).isPresent()) {
+            // no page of such a group gives a cursor, so one that is sent is refused here as it is for the other groups
+            cursors.decode(q.cursor(), PageCursor.Kind.CODES, String.valueOf(q.group()));
             return Page.of(List.of(), false, null);
         }
         CodeGroup group = VisibleText.isBlank("group", q.group()) ? null

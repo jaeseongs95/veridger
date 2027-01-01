@@ -19,6 +19,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
@@ -27,6 +28,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -229,7 +232,7 @@ class ServiceAccountSystemTest {
         }
 
         /** Runs the installer, with {@code --service-account} where one is given, and returns what it printed. */
-        String install(String account) throws IOException {
+        String install(@Nullable String account) throws IOException {
             List<String> arguments = new ArrayList<>(List.of("install", "--platform=windows", "--name=" + name,
                     "--jars=" + slash(jars), "--winsw=" + slash(winsw), "--driver-jar=" + slash(driver),
                     "--driver-class=org.postgresql.Driver", "--java=" + slash(JavaProcess.java()),
@@ -463,8 +466,8 @@ class ServiceAccountSystemTest {
 
         private List<String> allowed(Path file) throws IOException {
             AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
-            return view.getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW)
-                    .map(AclEntry::principal).map(principal -> principal.getName()).toList();
+            return Objects.requireNonNull(view, "a file system with ACLs").getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW)
+                    .map(AclEntry::principal).map(UserPrincipal::getName).toList();
         }
 
         private void awaitHealthy(int port) throws Exception {

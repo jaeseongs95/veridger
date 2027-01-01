@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,7 @@ import org.veridger.testplatform.database.StoredRows;
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class OAuthAdminAndDcrHardeningTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -81,8 +83,16 @@ class OAuthAdminAndDcrHardeningTest {
                 OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
     }
 
+    private static List<String> rotationRequestIds(LedgerAppContext ctx) {
+        return ctx.jdbc().sql("SELECT id FROM oauth_key_request").query(String.class).list().stream()
+                .<String>map(Objects::requireNonNull).toList();
+    }
+
+    private static void deleteRotationRequest(LedgerAppContext ctx, String id) {
+        ctx.jdbc().sql("DELETE FROM oauth_key_request WHERE id = :id").param("id", id).update();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(LedgerAppContext ctx) {
@@ -150,7 +160,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(LedgerAppContext ctx) {
@@ -202,7 +211,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
     void pendingConsentBindingAndClear(LedgerAppContext ctx) {
@@ -265,7 +273,6 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(LedgerAppContext ctx, @TempDir Path keyDir) {
@@ -274,6 +281,10 @@ class OAuthAdminAndDcrHardeningTest {
         OAuthKeyAdminService keyAdmin = ctx.bean(OAuthKeyAdminService.class);
         OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
         TestClock clock = ctx.bean(TestClock.class);
+
+        // any earlier request, fulfilled or not, holds back the next rotation: no other test writes one and this one removes
+        // its own, so every row found at the end is of this test
+        assertThat(rotationRequestIds(ctx)).as("no rotation request is left over").isEmpty();
 
         // Initial startup key
         OAuthSigningKey key1 = OAuthFlows.installKey(ctx, keyDir);
@@ -320,17 +331,12 @@ class OAuthAdminAndDcrHardeningTest {
             OAuthKeyRequest req2 = keyAdmin.requestRotation("after cooldown", OWNER);
             assertThat(req2.isPending()).isTrue();
         } finally {
-            // a request left pending would be seen by the other tests of the shared context
-            if (bootstrap.hasPendingRotationRequest()) {
-                PreparedKeys cleanupPrepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(), true);
-                OAuthSigningKey key3 = bootstrap.reconcileDatabase(cleanupPrepared.keys(), cleanupPrepared.newlyGeneratedKeyId());
-                keyStore.selectActiveKey(key3.keyId());
-            }
+            // the requests are dated by a clock that was moved forward: they would refuse the rotations of later tests
+            rotationRequestIds(ctx).forEach(id -> deleteRotationRequest(ctx, id));
         }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Unused DCR clients are pruned when the retention has passed and not before, immediate prune works, and revoke-all/filters/audit work")
     void unusedDcrPruneBulkRevokeAndAudit(LedgerAppContext ctx, @TempDir Path keyDir) {

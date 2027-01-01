@@ -492,11 +492,23 @@ public final class HostUpdateApplyService {
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
-        String successDetail = "Updated and verified both /healthz endpoints";
+        String successDetail = successDetail(mcpService, adminService);
         finalizeQueueSuccess(updPin, stagedPin, targetVersion, successDetail);
         // the update has succeeded and says so: what follows only makes later starts faster
         makeAotCaches(options, lib, etc);
         return HostUpdateApplyResult.succeeded(targetVersion, successDetail);
+    }
+
+    /** Tells of each service whether its health was checked: one that the operator had disabled was not started. */
+    private String successDetail(String mcpService, String adminService) {
+        List<String> off = Stream.of(mcpService, adminService).filter(serviceControl::keptOff).toList();
+        if (off.isEmpty()) {
+            return "Updated and verified both /healthz endpoints";
+        }
+        String left = "left disabled and did not check " + String.join(" and ", off);
+        return Stream.of(mcpService, adminService).filter(service -> !off.contains(service)).findFirst()
+                .map(checked -> "Updated, verified /healthz of " + checked + ", and " + left)
+                .orElse("Updated, and " + left);
     }
 
     private HostUpdateApplyResult handleFailure(
@@ -578,14 +590,12 @@ public final class HostUpdateApplyService {
         String java = pinned != null ? pinned.toString() : ProcessHandle.current().info().command().orElse("java");
         try {
             List<String> account = serviceControl.serviceAccountCommand(options.mcpServiceName());
-            List<String> missing = account == null
+            List<AotStart.Uncached> missing = account == null
                     ? AotStart.build(commands, lib, etc, java, databaseOperations.trainingDriver(lib))
                     : AotStart.buildAs(commands, lib, etc, java, account);
             if (!missing.isEmpty()) {
-                output.warn("No AOT cache for " + String.join(", ", missing) + ": the training start did not succeed, or the host "
-                        + "keeps no driver, settings and secrets for it that only an administrator can change. It runs as the "
-                        + "account of the updater. The new JARs start without a cache, more slowly. Run the installer of this "
-                        + "release to make the caches.");
+                output.warn(AotStart.explain(missing) + " The training runs as the account of the updater. The new JARs start "
+                        + "without a cache, more slowly.");
             }
             AotStart.removeUnused(lib);
         } catch (InterruptedException interrupted) {

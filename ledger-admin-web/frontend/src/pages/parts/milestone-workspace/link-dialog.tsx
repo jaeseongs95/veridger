@@ -73,8 +73,10 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
     }, 300);
   };
   const title = t("milestones.link.title", label("entity", kind));
-  const answered =
-    found === null
+  // the answer of older words is neither told nor offered while the typed ones are being looked for
+  const answered = waiting
+    ? ""
+    : found === null
       ? t("milestones.link.start")
       : found === "signedOut"
         ? ""
@@ -120,7 +122,7 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
             {t("navigation.sessionExpired")}
           </Notice>
         )}
-        {Array.isArray(found) && found.length > 0 && (
+        {!waiting && Array.isArray(found) && found.length > 0 && (
           <div role="radiogroup" aria-label={title} className="divide-y">
             {found.map((one) => (
               <Choice

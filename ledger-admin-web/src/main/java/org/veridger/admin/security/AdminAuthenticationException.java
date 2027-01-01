@@ -19,7 +19,11 @@ public final class AdminAuthenticationException extends AuthenticationException 
 
     /** {@code cause} is what failed underneath, {@code null} when the refusal is the failure itself. */
     public AdminAuthenticationException(AdminCode code, @Nullable Throwable cause) {
-        super(code.token(), cause);
+        super(code.token());
+        // the constructor of the framework that takes a cause does not take none
+        if (cause != null) {
+            initCause(cause);
+        }
         this.code = code;
     }
 }

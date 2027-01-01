@@ -33,7 +33,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
     private final AttestationVerifier attestationVerifier;
 
     @Override
-    public Proof prove(@Nullable String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         Optional<AuthorId> oauthCaller = CallerScope.currentAuthor();
         if (oauthCaller.isPresent()) {
             rejectAttestationInOAuthSession(presented);
@@ -46,12 +46,13 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
     }
 
     @Override
-    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return writer(presented, () -> attestationVerifier.verifyForWrite(presented, call, operationKey));
     }
 
     @Override
-    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey, HostKeyReads keys) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey,
+            HostKeyReads keys) {
         return writer(presented, () -> attestationVerifier.verifyForWrite(presented, call, operationKey, keys));
     }
 

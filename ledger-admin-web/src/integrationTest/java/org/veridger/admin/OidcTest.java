@@ -38,6 +38,8 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MockOidcProvider;
 import org.veridger.admin.support.MutableClock;
 import org.veridger.admin.support.Page;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
@@ -86,6 +88,8 @@ class OidcTest {
     private final MockMvc mvc;
 
     private final TestSql jdbc;
+
+    private final Seeds seeds;
 
     private final org.veridger.application.admin.AdminSessionService sessions;
 
@@ -379,16 +383,17 @@ class OidcTest {
     @Test
     @DisplayName("ADM-067: an owner operation of an OIDC session is recorded with the issuer and the subject of the sign-in")
     void adm067_auditActorOfAnOidcSession() throws Exception {
+        String audience = "OIDCAUD_" + seeds.project().code();
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
         callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().isOk());
 
-        browser.perform(browser.form("/codes", Browser.Form.of("group", "ISSUE_CATEGORY", "code", "OIDCAUD", "nameKo",
+        browser.perform(browser.form("/codes", Browser.Form.of("group", "ISSUE_CATEGORY", "code", audience, "nameKo",
                 "감사", "nameEn", "Audit", "state", "ACTIVE"), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
 
         assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'CODE_SET' AND subject = :subject")
-                .param("subject", "ISSUE_CATEGORY/OIDCAUD").query(String.class).list())
+                .param("subject", "ISSUE_CATEGORY/" + audience).query(String.class).list())
                 .containsExactly("oidc:" + PROVIDER.issuer() + "#" + MockOidcProvider.SUBJECT);
     }
 
@@ -396,14 +401,18 @@ class OidcTest {
     @Test
     @DisplayName("ADM-032: an OIDC session needs the CSRF token and ends with the logout, like a token session")
     void adm032_sameRulesAsTokenSessions() throws Exception {
+        // a project of its own beside the one of the seeds, which makes the name unique
+        Seeded seed = seeds.project();
+        String id = seed.project() + "-oidc";
+        String code = seed.code() + "_OIDC";
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
         callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().isOk());
 
-        browser.perform(browser.form("/projects", Browser.Form.of("id", "oidcp", "code", "OIDCP", "title", "t"), null)
+        browser.perform(browser.form("/projects", Browser.Form.of("id", id, "code", code, "title", "t"), null)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("CSRF_REJECTED"));
-        browser.perform(browser.form("/projects", Browser.Form.of("id", "oidcp", "code", "OIDCP", "title", "t"),
+        browser.perform(browser.form("/projects", Browser.Form.of("id", id, "code", code, "title", "t"),
                 browser.csrfOf("/projects"))).andExpect(status().is3xxRedirection());
 
         browser.perform(browser.form("/logout", Browser.Form.of(), browser.csrfOf("/projects")))

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +35,10 @@ class ScopeStatementsTest {
 
     private static final String MILESTONE = "18.4.0";
 
+    private static String firstCase(TestInput test) {
+        return Objects.requireNonNull(Objects.requireNonNull(test.caseIds()).getFirst());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10768")
     @Test
     @DisplayName("a sync that links a case computes every scope of the milestone again with as many statements for eight tasks as "
@@ -49,7 +54,7 @@ class ScopeStatementsTest {
         int many = linkOneMore(s, suite, "b::2");
 
         assertThat(many).isEqualTo(few);
-        List<String> cases = suite.stream().map(t -> t.caseIds().getFirst()).toList();
+        List<String> cases = suite.stream().map(ScopeStatementsTest::firstCase).toList();
         assertThat(tasks).allSatisfy(task -> assertThat(members(s, task)).containsExactlyInAnyOrderElementsOf(cases));
     }
 
@@ -70,7 +75,7 @@ class ScopeStatementsTest {
         int many = disable(s, suite, 2);
 
         assertThat(many).isEqualTo(few);
-        String last = suite.get(2).caseIds().getFirst();
+        String last = firstCase(suite.get(2));
         assertThat(tasks).allSatisfy(task -> assertThat(TestRuns.dropped(s, "TASK", task)).contains(last));
     }
 

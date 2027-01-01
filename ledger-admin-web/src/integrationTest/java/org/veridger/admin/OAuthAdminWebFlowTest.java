@@ -571,7 +571,7 @@ class OAuthAdminWebFlowTest {
                 List.of(CALLBACK_URI),
                 List.of("authorization_code", "refresh_token"),
                 List.of("code"),
-                "none"), 100);
+                "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }

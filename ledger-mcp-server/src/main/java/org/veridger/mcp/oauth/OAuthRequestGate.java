@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -118,12 +119,23 @@ final class OAuthRequestGate extends OncePerRequestFilter {
 
     private boolean admitsRegistration(HttpServletRequest request, HttpServletResponse response) {
         // without dynamic registration there is no endpoint here, and the path is answered like any unknown one
-        return !registration || hasType(request, response, MediaType.APPLICATION_JSON)
-                && acceptsJson(request, response);
+        if (!registration) {
+            return true;
+        }
+        // as for a form, the state is looked at before the body, so that the answer does not depend on it
+        if (refusesType(request, response, MediaType.APPLICATION_JSON) || !acceptsJson(request, response)
+                || !isOn(response)) {
+            return false;
+        }
+        if (!policy.dcrEnabled()) {
+            return notFound(response);
+        }
+        return policy.effectiveState() != OAuthOperationalState.PAUSED || refuse(request, response,
+                OAuthProtocolException.unreported(OAuthErrorCode.TEMPORARILY_UNAVAILABLE));
     }
 
     private boolean admitsForm(HttpServletRequest request, HttpServletResponse response) {
-        if (!hasType(request, response, MediaType.APPLICATION_FORM_URLENCODED) || !acceptsJson(request, response)) {
+        if (refusesType(request, response, MediaType.APPLICATION_FORM_URLENCODED) || !acceptsJson(request, response)) {
             return false;
         }
         if (request.getQueryString() != null) {
@@ -142,7 +154,7 @@ final class OAuthRequestGate extends OncePerRequestFilter {
         if (TOKEN.matches(request)
                 && Objects.equals(OAuthGrantType.AUTHORIZATION_CODE.wireValue(), request.getParameter("grant_type"))
                 && policy.effectiveState() == OAuthOperationalState.PAUSED) {
-            return refuse(request, response, OAuthProtocolException.tokenPaused(OAuthGrantType.AUTHORIZATION_CODE));
+            return refuse(request, response, OAuthProtocolException.tokenPaused());
         }
         // a request that names nothing to do is refused before its client is asked for
         String required = TOKEN.matches(request) ? "grant_type" : "token";
@@ -155,22 +167,24 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     }
 
     private boolean isOn(HttpServletResponse response) {
-        if (policy.effectiveState() != OAuthOperationalState.OFF) {
-            return true;
-        }
+        return policy.effectiveState() != OAuthOperationalState.OFF || notFound(response);
+    }
+
+    private static boolean notFound(HttpServletResponse response) {
         response.setStatus(HttpStatus.NOT_FOUND.value());
         return false;
     }
 
-    private boolean hasType(HttpServletRequest request, HttpServletResponse response, MediaType expected) {
+    /** Whether the body is not of the expected type, which is then answered. */
+    private boolean refusesType(HttpServletRequest request, HttpServletResponse response, MediaType expected) {
         String header = request.getContentType();
         // the size filter has already refused a Content-Type that cannot be parsed
         MediaType type = VisibleText.hasVisibleGlyph(header) ? MediaType.parseMediaType(header) : null;
         if (type != null && expected.includes(type)) {
-            return true;
+            return false;
         }
-        return refuse(request, response,
-                new HttpMediaTypeNotSupportedException(type, List.of(expected), HttpMethod.POST));
+        refuse(request, response, new HttpMediaTypeNotSupportedException(type, List.of(expected), HttpMethod.POST));
+        return true;
     }
 
     private boolean acceptsJson(HttpServletRequest request, HttpServletResponse response) {
@@ -198,13 +212,19 @@ final class OAuthRequestGate extends OncePerRequestFilter {
      */
     private static final class WithoutCharset extends HttpServletResponseWrapper {
 
+        private @Nullable PrintWriter writer;
+
         private WithoutCharset(HttpServletResponse response) {
             super(response);
         }
 
         @Override
         public PrintWriter getWriter() throws IOException {
-            return new PrintWriter(new OutputStreamWriter(getOutputStream(), StandardCharsets.UTF_8));
+            // a response has one writer, and what one writer holds back is not lost to a second
+            if (writer == null) {
+                writer = new PrintWriter(new OutputStreamWriter(getOutputStream(), StandardCharsets.UTF_8));
+            }
+            return writer;
         }
     }
 

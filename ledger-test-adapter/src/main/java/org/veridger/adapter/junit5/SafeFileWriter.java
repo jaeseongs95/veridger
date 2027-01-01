@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.channels.FileChannel;
@@ -62,55 +63,72 @@ final class SafeFileWriter {
     /** A white space or control character at the start or the end of a path, which one program would cut and another keep. */
     private static final Pattern INVISIBLE_EDGE = Pattern.compile(INVISIBLE + "\\z|\\A" + INVISIBLE);
 
+    /**
+     * A path that is refused for its text alone, whatever the file system holds: nothing is written or cleared through it. A
+     * refusal for what stands at a path or on the way to it (a link, a folder, a permission) is an {@link IOException} of
+     * another class.
+     */
+    static final class UnusablePathException extends IOException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private UnusablePathException(String message) {
+            super(message);
+        }
+    }
+
     /** Validates {@code raw} against UNC, device, reserved-name, and link-traversal hazards. */
     static Path validatePath(@Nullable String raw) throws IOException {
         if (raw == null || raw.isBlank()) {
-            throw new IOException("the path must not be blank");
+            throw new UnusablePathException("the path must not be blank");
         }
         if (raw.indexOf('\0') >= 0) {
-            throw new IOException("the path must not contain NUL character");
+            throw new UnusablePathException("the path must not contain NUL character");
         }
         if (DIRECTION_CONTROL.matcher(raw).find()) {
-            throw new IOException("the path must not contain a text direction control");
+            throw new UnusablePathException("the path must not contain a text direction control");
         }
         if (INVISIBLE_EDGE.matcher(raw).find()) {
-            throw new IOException("the path must not start or end with white space or a control character");
+            throw new UnusablePathException("the path must not start or end with white space or a control character");
         }
         if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
-            throw new IOException("UNC and device paths are not permitted");
+            throw new UnusablePathException("UNC and device paths are not permitted");
         }
         if (isDriveRelativePath(raw)) {
-            throw new IOException("drive-relative paths are not permitted");
+            throw new UnusablePathException("drive-relative paths are not permitted");
         }
         String[] given = raw.split("[\\\\/]+");
         for (int i = 0; i < given.length; i++) {
             String segment = given[i];
             if (isReservedWindowsName(segment)) {
-                throw new IOException("reserved device name in the path: " + segment);
+                throw new UnusablePathException("reserved device name in the path: " + segment);
             }
             boolean drive = i == 0 && segment.length() == 2 && startsWithDrive(segment);
             if (segment.indexOf(':') >= 0 && !drive) {
-                throw new IOException("alternate data streams are not permitted in the path: " + segment);
+                throw new UnusablePathException("alternate data streams are not permitted in the path: " + segment);
             }
         }
         Path path;
         try {
             path = normalized(Path.of(raw));
         } catch (InvalidPathException invalid) {
-            throw new IOException("invalid path", invalid);
+            UnusablePathException refused = new UnusablePathException("invalid path");
+            refused.initCause(invalid);
+            throw refused;
         }
         Path root = path.getRoot();
         if (root != null && root.toString().startsWith("\\\\")) {
-            throw new IOException("UNC root paths are not permitted");
+            throw new UnusablePathException("UNC root paths are not permitted");
         }
         for (Path segment : path) {
             String name = segment.toString();
             if (isReservedWindowsName(name)) {
-                throw new IOException("reserved device name in the path: " + name);
+                throw new UnusablePathException("reserved device name in the path: " + name);
             }
         }
         if (path.getParent() == null) {
-            throw new IOException("the path must have a parent directory");
+            throw new UnusablePathException("the path must have a parent directory");
         }
         return path;
     }

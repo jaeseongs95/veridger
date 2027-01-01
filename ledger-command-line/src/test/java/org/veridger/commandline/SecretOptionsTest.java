@@ -80,8 +80,9 @@ class SecretOptionsTest {
         "jdbc:h2:mem:x;user=a; PassWord =x", "jdbc:derby:db;user=a;password=x", "jdbc:postgresql://h/db?password=",
         "jdbc:postgresql://u:p@h/db", "jdbc:postgresql://u:p@h", "jdbc:postgresql://u:p@h;x=y", "jdbc:postgresql://u:p@h?ssl=true",
         "jdbc:postgresql://u:p:q@h/db", "jdbc:postgresql://a:b@h1:5432,h2:5432/db", "jdbc:postgresql://u:p@h/db?password=y",
-        "jdbc:postgresql://h/db?x=u:p@h" })
-    @DisplayName("a JDBC URL with a password is found: a parameter named password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ up to the last at sign")
+        "jdbc:postgresql://h/db?x=u:p@h", "jdbc:postgresql://h/db?mypassword=x", "jdbc:postgresql://h/db?sslpassword=x",
+        "jdbc:postgresql://h/db?pass=x" })
+    @DisplayName("a JDBC URL with a password is found: a parameter whose name ends like that of a password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ up to the last at sign")
     void urlsWithAPasswordAreFound(String value) {
         assertThat(SecretOptions.carriesPassword(value)).isTrue();
     }
@@ -90,7 +91,7 @@ class SecretOptionsTest {
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = { "", "jdbc", "jdbc:", "jdbc:postgresql://h/db", "jdbc:postgresql://h/db?user=x&ssl=true",
         "jdbc:postgresql://h/db?passwordFile=/x", "jdbc:postgresql://h/db?passfile=/x", "jdbc:postgresql://h/db?user=x&Password",
-        "jdbc:postgresql://h/db?mypassword=x", "jdbc:postgresql://h/db?password2=x", "jdbc:postgresql://h/db?pass%zzword=x",
+        "jdbc:postgresql://h/db?passwordx=x", "jdbc:postgresql://h/db?pass%zzword=x",
         "jdbc:sqlserver://h;databaseName=x;user=a", "jdbc:postgresql://u@h/db", "jdbc:postgresql://u:@h/db",
         "jdbc:postgresql://[::1]:5432/db", "jdbc:h2:mem:x", "https://u:p@h/db?password=x",
         "postgresql://h/db?password=x", "password=x", "x" })

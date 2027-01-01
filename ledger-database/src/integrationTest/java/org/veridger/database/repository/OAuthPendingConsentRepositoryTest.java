@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
@@ -19,6 +21,7 @@ import org.veridger.domain.model.OAuthPendingConsent;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.value.JsonDocument;
+import org.veridger.testplatform.database.StoredRows;
 
 /** The consents of the owner that an OAuth client waits for. The repository counts and clears them over every client. */
 @VeridgerKind("INT")
@@ -91,6 +94,7 @@ class OAuthPendingConsentRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7450")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("clearing removes every unconsumed consent and keeps the consumed ones")
     void clearingKeepsTheConsumedOnes() {
@@ -105,6 +109,7 @@ class OAuthPendingConsentRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7451")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("pruning removes the consumed and the expired consents, the earliest expiry first and at most as many as asked for; a "
             + "batch of none removes nothing")

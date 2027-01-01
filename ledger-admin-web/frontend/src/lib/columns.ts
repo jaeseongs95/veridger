@@ -5,7 +5,8 @@ import { useMemo, useSyncExternalStore } from "react";
 // The narrowest head that can still be pressed beside its edge: the widest inset of a head (pl-4), one mark of 16 px such
 // as that of the order, and the edge that changes the width (w-6). A person may make a column as wide as they like.
 export const MIN_WIDTH = 16 + 16 + 24;
-export const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.round(width));
+// rounded up: a column that is a part of a pixel too narrow would break its values into lines
+export const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.ceil(width));
 
 interface Layout {
   order: string[];

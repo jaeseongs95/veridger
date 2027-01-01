@@ -98,7 +98,8 @@ class ScopeMove {
                 .with("reason", null, reason);
         long historyId = tools.append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
                 HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project).movingBetween(from, to.id()));
-        if (!gone.isEmpty()) {
+        // as for a link change, nothing is kept for a reviewer of work that is verified already
+        if (!gone.isEmpty() && !scoping.openOwners(List.of(owner)).isEmpty()) {
             scoping.recordDropped(ctx, new TestScopes.Owed(project, to.id(), Map.of(owner, gone)), historyId);
         }
         return new TestLinkResult(WriteStatus.COMMITTED, project, subject.kind().token(), owner.id(), to.id(),

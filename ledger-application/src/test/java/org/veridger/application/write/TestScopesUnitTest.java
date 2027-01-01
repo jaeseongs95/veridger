@@ -84,7 +84,7 @@ class TestScopesUnitTest {
         TestScopeRepository.Owner loses = new TestScopeRepository.Owner("TASK", "P-T-0003");
         // the links that name the kind of the case: those of the scopes that choose it
         when(scopes.linksMatching("p1", "ms1", active.id(), active.kindCode(), Set.of())).thenReturn(
-                Map.of(gains, List.of(kindRule(gains, "UNIT")), keeps, List.of(kindRule(keeps, "UNIT"))));
+                Map.of(gains, List.of(kindRule(gains)), keeps, List.of(kindRule(keeps))));
         when(scopes.holdersWithLinks("p1", "ms1", active.id())).thenReturn(Set.of(keeps, loses));
 
         service.updateCaseInMilestone("p1", "ms1", active, Set.of(), true);
@@ -96,9 +96,9 @@ class TestScopesUnitTest {
         verify(scopes, times(1)).removeMember(any(), any());
     }
 
-    private static TestScopeRepository.Link kindRule(TestScopeRepository.Owner owner, String kind) {
+    private static TestScopeRepository.Link kindRule(TestScopeRepository.Owner owner) {
         return new TestScopeRepository.Link("p1", owner.entity(), owner.id(), 1, "ms1", TestSelectorMode.INCLUDE,
-                TestPatternKind.KIND, kind, null, null, null, null, "user:a", Instant.EPOCH);
+                TestPatternKind.KIND, "UNIT", null, null, null, null, "user:a", Instant.EPOCH);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7790")

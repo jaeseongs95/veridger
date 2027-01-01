@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -25,7 +26,7 @@ public class LedgerTaskTool implements ToolAdapter {
     @McpTool(name = "ledger_task", description = "tool.ledger_task", generateOutputSchema = true)
     public ReadOutputs.Task task(
             @McpToolParam(description = "param.task_id") String id,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return ReadOutputs.task(reads.task(_hostAttestation, id));
     }
 }

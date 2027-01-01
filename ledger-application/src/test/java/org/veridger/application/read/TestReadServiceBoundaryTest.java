@@ -2,8 +2,6 @@
 
 package org.veridger.application.read;
 
-import org.veridger.application.tests.RecordItems;
-import org.veridger.application.LedgerApplicationConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -461,7 +459,7 @@ class TestReadServiceBoundaryTest {
         when(h.scopes.links("P1", task)).thenReturn(List.of(kindRule()));
         when(h.testGate.standingsOf(task, "P1", "M1")).thenReturn(unmet);
 
-        assertThat(paged(h, "links", "ACME-T-0001")).containsExactlyElementsOf(cases);
+        assertThat(paged(h)).containsExactlyElementsOf(cases);
     }
 
     private static TestStandings.MilestoneCase gapCase(String id, TestStanding standing) {
@@ -474,12 +472,12 @@ class TestReadServiceBoundaryTest {
                 "UNIT", null, null, null, null, "a", NOW);
     }
 
-    /** The cases of all pages of one row each of the milestone M1 or, for the links of a record, of its scope. */
-    private static List<String> paged(Harness h, String view, @Nullable String id) {
+    /** The cases of all pages of one row each of the scope that the links of the task ACME-T-0001 give. */
+    private static List<String> paged(Harness h) {
         List<String> out = new ArrayList<>();
         String cursor = null;
         do {
-            View page = h.service.read(new Query("P1", id == null ? "M1" : null, null, view, id,
+            View page = h.service.read(new Query("P1", null, null, "links", "ACME-T-0001",
                 null, null, null, null, null, null, null, null, 1, cursor, null), Set.of());
             Objects.requireNonNull(page.gaps()).forEach(gap -> out.add(gap.caseId()));
             cursor = page.nextCursor();

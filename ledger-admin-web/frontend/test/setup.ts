@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the browsers have and jsdom does not.
-import { configure } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { loadMessages } from "@/lib/i18n";
 import { closePage } from "./page";
@@ -53,6 +53,8 @@ const found = replaceable.map(([owner, name]) => Object.getOwnPropertyDescriptor
 afterEach(async () => {
   // first: the frames below never come while the timers of a test are still fake
   vi.useRealTimers();
+  // without the globals of Vitest the library takes down nothing by itself; before the page, whose body closePage empties
+  cleanup();
   closePage();
   await twoFrames();
   replaceable.forEach(([owner, name], index) => {

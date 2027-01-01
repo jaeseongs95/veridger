@@ -38,6 +38,7 @@ import org.veridger.database.schema.GrantTemplate;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AotStart;
 import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 
@@ -526,8 +527,8 @@ class InstallWorkflowTest {
         InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
                 new RecordingSteps(events) {
                     @Override
-                    public List<String> buildAotCaches(InstallPlan ignored) {
-                        return List.of("mcp", "admin");
+                    public List<AotStart.Uncached> buildAotCaches(InstallPlan ignored) {
+                        return List.of(new AotStart.Uncached("mcp", null), new AotStart.Uncached("admin", null));
                     }
                 });
 
@@ -549,7 +550,7 @@ class InstallWorkflowTest {
         InstallWorkflow workflow = workflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of("veridger"), events),
                 new RecordingSteps(events) {
                     @Override
-                    public List<String> buildAotCaches(InstallPlan ignored) throws InterruptedException {
+                    public List<AotStart.Uncached> buildAotCaches(InstallPlan ignored) throws InterruptedException {
                         events.add("buildAotCaches");
                         throw new InterruptedException();
                     }
@@ -1046,7 +1047,7 @@ class InstallWorkflowTest {
         private final List<String> events;
 
         @Override
-        public List<String> buildAotCaches(InstallPlan plan) throws InterruptedException {
+        public List<AotStart.Uncached> buildAotCaches(InstallPlan plan) throws InterruptedException {
             events.add("buildAotCaches");
             return List.of();
         }

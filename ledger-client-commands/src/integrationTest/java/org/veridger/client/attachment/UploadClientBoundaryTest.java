@@ -27,6 +27,7 @@ import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -56,14 +57,15 @@ class UploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
+    @AutoClose
+    private final TransferTestBeans.Containers containers = new TransferTestBeans.Containers();
+
     private UploadClient uploadClient() {
         return uploadClient(TransferHttp.busyWaits());
     }
 
-    private static UploadClient uploadClient(BackOff busyWaits) {
-        try (var context = TransferTestBeans.context(busyWaits)) {
-            return context.getBean(UploadClient.class);
-        }
+    private UploadClient uploadClient(BackOff busyWaits) {
+        return containers.bean(UploadClient.class, busyWaits);
     }
 
     private static CommandCall call(RecordingOutput output) {

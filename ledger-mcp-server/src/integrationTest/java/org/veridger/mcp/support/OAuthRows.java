@@ -5,11 +5,13 @@ package org.veridger.mcp.support;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
@@ -31,9 +33,9 @@ public final class OAuthRows {
     private static final AtomicLong CODE_ID = new AtomicLong(1_000_000);
 
     private final TestSql jdbc;
-    private final MutableTestClock clock;
+    private final Clock clock;
 
-    public OAuthRows(TestSql jdbc, MutableTestClock clock) {
+    public OAuthRows(TestSql jdbc, Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -87,6 +89,17 @@ public final class OAuthRows {
     public boolean used(String code) {
         return jdbc.sql("SELECT COUNT(*) FROM oauth_auth_code WHERE code_hash = :hash AND consumed_at IS NOT NULL")
                 .param("hash", sha256Hex(code)).query(Long.class).single() == 1;
+    }
+
+    /** Removes the client with its codes, connections and tokens, whoever registered it. */
+    public static void forget(TestSql jdbc, String clientId) {
+        for (String delete : List.of("DELETE FROM oauth_auth_code WHERE client_id = :client",
+                "DELETE FROM oauth_refresh_token WHERE family_id IN "
+                        + "(SELECT family_id FROM oauth_token_family WHERE client_id = :client)",
+                "DELETE FROM oauth_token_family WHERE client_id = :client",
+                "DELETE FROM oauth_client WHERE client_id = :client")) {
+            jdbc.sql(delete).param("client", clientId).update();
+        }
     }
 
     public long families(String clientId) {

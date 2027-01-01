@@ -21,6 +21,7 @@ import java.security.spec.RSAKeyGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -73,7 +74,7 @@ class HttpOidcKeySourceTest {
 
         // Explicitly allowed on policy -> succeeds even for loopback
         InetAddress loopback = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
-        HttpOidcKeySource privateAllowed = source(trusts, Clock.systemUTC(), okTransport,
+        HttpOidcKeySource privateAllowed = source(trusts, Clock.fixed(Instant.parse("2026-12-13T00:00:00Z"), ZoneOffset.UTC), okTransport,
                 _ -> new InetAddress[] {loopback});
         List<OidcKeySource.VerificationKey> keys = privateAllowed.resolveKeys(ISSUER, "k-rsa", true);
         assertThat(keys).hasSize(2);
@@ -150,7 +151,7 @@ class HttpOidcKeySourceTest {
             targets.add(addresses);
             return stub.get(uri, addresses, timeout, maxBytes);
         };
-        HttpOidcKeySource source = source(trusts, Clock.systemUTC(), recording, rebinding);
+        HttpOidcKeySource source = source(trusts, Clock.fixed(Instant.parse("2026-12-13T00:00:00Z"), ZoneOffset.UTC), recording, rebinding);
 
         assertThat(source.resolveKeys(ISSUER, "k-1", false)).hasSize(2);
         assertThat(lookups.get()).as("one lookup for the discovery and the JWKS request").isEqualTo(1);

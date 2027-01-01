@@ -12,16 +12,19 @@ import org.veridger.domain.value.VisibleText;
  * task. A new issue, specification or task can be linked to a milestone named by its name
  * ({@code milestone}), its id ({@code milestoneId}) or both (which must then name the same milestone).
  */
-public record SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+public record SaveCommand(@Nullable String operationKey, String entity, @Nullable String id,
+        @Nullable Long expectedVersion,
         @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone, @Nullable String milestoneId)
         implements WriteCommand {
 
-    public static SaveCommand of(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+    public static SaveCommand of(@Nullable String operationKey, String entity, @Nullable String id,
+            @Nullable Long expectedVersion,
             @Nullable FieldsInput fields, @Nullable String reason) {
         return new SaveCommand(operationKey, entity, id, expectedVersion, fields, reason, null, null);
     }
 
-    public static SaveCommand of(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
+    public static SaveCommand of(@Nullable String operationKey, String entity, @Nullable String id,
+            @Nullable Long expectedVersion,
             @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone) {
         return new SaveCommand(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
     }

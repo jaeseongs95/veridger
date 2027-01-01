@@ -531,7 +531,9 @@ read the folder `run` and cannot write it.
 - **Disk.** About 160 MB for each of the three programs, and twice that while an update runs.
 - **When it is made.** At every run of the installer and at every update of the host updater, after the services are healthy; the
   updater records its success first. A training start that fails is warned of and fails neither; the program then starts from its
-  jar. So does a program whose cache was not finished because the run was stopped.
+  jar. So does a program whose cache was not finished because the run was stopped. A service also gets no cache where the driver,
+  the settings or the secrets that its training start reads cannot be looked at or can be changed by another account; the warning
+  names the path, and running the installer again helps only after that is put right.
 - **The updater on Windows.** It runs as `SYSTEM`, which reads the three folders of the secrets for the training starts. An installation
   made by an earlier release gets that read when the installer of this release runs on it. Until then an update starts the new jars
   without a cache, more slowly, and warns.

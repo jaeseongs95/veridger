@@ -76,6 +76,39 @@ public final class PlantedSpring {
         }
     }
 
+    /** A helper that answers the class asked for, from the container. */
+    public static class PartsContainer {
+        private final BeanFactory factory;
+
+        public PartsContainer(BeanFactory factory) {
+            this.factory = factory;
+        }
+
+        public <T> T bean(Class<T> type) {
+            return factory.getBean(type);
+        }
+    }
+
+    /** A helper that hands the question on to the other one. */
+    public static class PartsScene {
+        private final PartsContainer container;
+
+        public PartsScene(PartsContainer container) {
+            this.container = container;
+        }
+
+        public <T> T bean(Class<T> type) {
+            return container.bean(type);
+        }
+    }
+
+    /** A test that makes the bean by hand with a part that it asks a generic helper for. */
+    public static class AssemblesAskedForParts {
+        public Whole get(PartsScene scene) {
+            return new Whole(scene.bean(SampleBean.class));
+        }
+    }
+
     /** A static method that puts beans together where there is no container. */
     public static class StaticAssembly {
         public static SampleBean assemble() {

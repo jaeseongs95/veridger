@@ -12,6 +12,7 @@ import static org.veridger.testing.Refusals.failedWith;
 import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -112,7 +113,9 @@ class ConsoleScreensTest {
     void choices(Scenario s) {
         ChoiceLists choices = s.bean(ChoiceLists.class);
         s.bean(MilestoneService.class).add(s.projectId(), "1.0.0", "first");
-        s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", "RETIRED_X", "폐기", "Retired", null, null,
+        // a code is never removed: this one is of this project
+        String retired = "RETIRED_" + s.code();
+        s.bean(CommonCodeService.class).set(CodeCommand.of("ISSUE_CATEGORY", retired, "폐기", "Retired", null, null,
                 45, "INACTIVE"), TestOwners.OWNER);
 
         ProjectChoice first = choices.project(null);
@@ -130,8 +133,8 @@ class ConsoleScreensTest {
         assertThat(choices.milestoneFilter(null, "9.9.9")).isEqualTo(new MilestoneFilter(List.of(), false));
         assertThat(choices.milestoneFilter("  ", null)).isEqualTo(new MilestoneFilter(List.of(), true));
         assertThat(choices.milestoneNames(s.projectId())).containsExactly("1.0.0");
-        assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CodeView::code).doesNotContain("RETIRED_X");
-        assertThat(choices.allCodes()).extracting(CodeView::code).contains("RETIRED_X");
+        assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CodeView::code).doesNotContain(retired);
+        assertThat(choices.allCodes()).extracting(CodeView::code).contains(retired);
         assertThat(choices.projectName(s.projectId())).isNotBlank();
     }
 
@@ -147,11 +150,12 @@ class ConsoleScreensTest {
         PageModel page = screens.page();
 
         assertThat(page.attributes()).containsKeys("codes", "groups", "states", "directions").doesNotContainKey("codeForm");
-        screens.set(CodeCommand.of("ISSUE_CATEGORY", "SCREEN_X", "화면", "Screen", null, null, 46, null), null, new Confirmations(false, false),
+        String added = "SCREEN_" + s.code();
+        screens.set(CodeCommand.of("ISSUE_CATEGORY", added, "화면", "Screen", null, null, 46, null), null, new Confirmations(false, false),
                 TestOwners.OWNER, form, saved);
         assertThat(saved.shown()).isEqualTo(1);
         assertThat(saved.read().attributes()).containsEntry("codeForm", form);
-        assertThat(codesOf(saved.read())).contains("SCREEN_X");
+        assertThat(codesOf(saved.read())).contains(added);
         assertThatThrownBy(() -> screens.set(CodeCommand.of("NOT_A_GROUP", "SCREEN_Y", "화면", "Screen", null, null, 47,
                 null), null, new Confirmations(false, false), TestOwners.OWNER, form, refused))
                 .isInstanceOfSatisfying(ValidationException.class,
@@ -211,15 +215,13 @@ class ConsoleScreensTest {
         ProjectService projectService = s.bean(ProjectService.class);
         ChoiceLists choices = s.bean(ChoiceLists.class);
         ListScreens listScreens = s.bean(ListScreens.class);
-        String unique = Long.toString(System.nanoTime());
-        String inactiveId = "aaa-inactive-" + unique;
-        String activeId = "zzz-active-" + unique;
-        String codeSuffix = unique.substring(Math.max(0, unique.length() - 6));
+        String inactiveId = "aaa-inactive-" + s.code();
+        String activeId = "zzz-active-" + s.code();
         var inactiveProj = projectService.add(
-                ProjectCommand.of(inactiveId, "AAAA" + codeSuffix, "Inactive"),
+                ProjectCommand.of(inactiveId, "AAAA" + s.code(), "Inactive"),
                 TestOwners.OWNER);
         projectService.add(
-                ProjectCommand.of(activeId, "ZZZZ" + codeSuffix, "Active"),
+                ProjectCommand.of(activeId, "ZZZZ" + s.code(), "Active"),
                 TestOwners.OWNER);
         projectService.setActive(new org.veridger.application.admin.ProjectService.ActiveCommand(
                 inactiveId, false, inactiveProj.version()), TestOwners.OWNER);
@@ -467,7 +469,8 @@ class ConsoleScreensTest {
     void grants(Scenario s) {
         GrantScreens screens = s.bean(GrantScreens.class);
         // a host that no other test uses: the sessions of the shared database do not decide the page that is asked for
-        String host = "scr07";
+        // the closing part keeps the host of one project out of the text search for the host of another
+        String host = "scr-" + s.code().toLowerCase(Locale.ROOT) + "-h";
         String author = host + ":one";
         Narrowing mine = narrowing(null, host, null);
         Registered<Access> granted = new Registered<>();

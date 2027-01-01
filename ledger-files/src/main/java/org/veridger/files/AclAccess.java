@@ -43,9 +43,15 @@ public final class AclAccess {
         write(requireView(path), path, attributes.isDirectory() && keepOut, acl);
     }
 
-    /** Whether the folder at {@code path} takes nothing from the folders above; false for a file. */
+    /**
+     * Whether the folder at {@code path} takes nothing from the folders above; false for a file.
+     *
+     * @throws IOException when {@code path} is a link/reparse point or the file system has no ACL view, or reading fails
+     */
     public static boolean keepsOutInherited(Path path) throws IOException {
-        return PathGuards.requireNotLink(path).isDirectory() && PinnedDirectory.keepsOutInherited(path);
+        BasicFileAttributes attributes = PathGuards.requireNotLink(path);
+        requireView(path);
+        return attributes.isDirectory() && PinnedDirectory.keepsOutInherited(path);
     }
 
     /**

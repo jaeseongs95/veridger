@@ -8,13 +8,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpSchema;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -70,7 +70,7 @@ class DeliveryPurposeTest {
 
             assertThatThrownBy(() -> agent.envelope("artifact_download", download)).isInstanceOf(McpError.class);
 
-            assertThat(agent.client().listTools().tools()).extracting(tool -> tool.name())
+            assertThat(agent.client().listTools().tools()).extracting(McpSchema.Tool::name)
                     .contains("artifact_upload", "artifact_download");
             assertThat(computer.residentProcess()).as("the program that served before").isEqualTo(serving);
         } finally {

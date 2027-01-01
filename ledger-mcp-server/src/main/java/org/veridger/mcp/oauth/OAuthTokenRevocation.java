@@ -4,6 +4,7 @@ package org.veridger.mcp.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.Serial;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -35,6 +36,7 @@ final class OAuthTokenRevocation
 
     private static final class RevocationToken extends AbstractAuthenticationToken {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient Authentication client;

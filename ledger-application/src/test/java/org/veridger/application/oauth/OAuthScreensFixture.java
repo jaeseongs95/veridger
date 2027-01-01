@@ -17,7 +17,6 @@ import java.util.Map;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConsolePage;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
@@ -46,7 +45,6 @@ final class OAuthScreensFixture {
     final OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
     final CiTokenService ciTokens = mock(CiTokenService.class);
     final OidcTrustService oidcTrust = mock(OidcTrustService.class);
-    final LedgerJson json = TestBeans.assemble(LedgerJson.class, List.of(JsonMapper.builder().build()));
 
     OAuthScreensFixture() {
         when(admin.clientPage(anyBoolean(), any(), anyInt())).thenReturn(new ConsolePage<>(List.of(), null, 0, 0));

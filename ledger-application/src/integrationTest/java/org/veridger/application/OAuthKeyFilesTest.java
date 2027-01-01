@@ -118,6 +118,7 @@ class OAuthKeyFilesTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8433")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAP-16: a new key file beside the active key is recorded as verify-only, and of two active keys on disk one stays active")
     void newKeyBesideTheActiveOne(LedgerAppContext ctx, @TempDir Path keys, @TempDir Path other) throws Exception {
@@ -140,12 +141,18 @@ class OAuthKeyFilesTest {
 
         ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'ACTIVE' WHERE key_id = :kid")
                 .param("kid", extra.keyId()).update();
-        OAuthSigningKey chosen = bootstrap.reconcileDatabase(store.prepareOnDisk(keys));
-        String demoted = chosen.keyId().equals(active.keyId()) ? extra.keyId() : active.keyId();
-        assertThat(List.of(active.keyId(), extra.keyId())).contains(chosen.keyId());
-        assertThat(rows.findByKeyId(chosen.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.ACTIVE);
-        assertThat(rows.findByKeyId(demoted).orElseThrow().state()).as("one active key only")
-                .isEqualTo(OAuthKeyState.VERIFY_ONLY);
+        try {
+            OAuthSigningKey chosen = bootstrap.reconcileDatabase(store.prepareOnDisk(keys));
+            String demoted = chosen.keyId().equals(active.keyId()) ? extra.keyId() : active.keyId();
+            assertThat(List.of(active.keyId(), extra.keyId())).contains(chosen.keyId());
+            assertThat(rows.findByKeyId(chosen.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.ACTIVE);
+            assertThat(rows.findByKeyId(demoted).orElseThrow().state()).as("one active key only")
+                    .isEqualTo(OAuthKeyState.VERIFY_ONLY);
+        } finally {
+            // a second active key must not stay in the shared database, also when the reconciliation failed
+            ctx.jdbc().sql("UPDATE oauth_signing_key SET key_state = 'VERIFY_ONLY' WHERE key_id = :kid")
+                    .param("kid", extra.keyId()).update();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8434")

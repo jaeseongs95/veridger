@@ -58,6 +58,7 @@ class AdapterRepositoryContractTest {
                     + "|\\bOperatingSystem\\.current\\b|\\bOs\\.isFamily\\b"
                     // the shells
                     + "|\\buname\\b|\\$\\{?OSTYPE\\b|\\$Is(?:Windows|Linux|MacOS)\\b|\\$env:OS\\b|\\bOSVersion\\b|\\bIsOSPlatform\\b");
+    private static final Pattern RUN_SERVICE = Pattern.compile("(?ms)^abstract class VeridgerRun\\b.*?^}$");
     private static final Pattern ROOT_BUILD_VERSION = Pattern.compile(
             "(?m)^version=([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
@@ -94,6 +95,23 @@ class AdapterRepositoryContractTest {
                 "org.veridger.admin..",
                 "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..")
                 .check(adapterClasses);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8868")
+    @Test
+    @DisplayName("Both Gradle scripts hold and empty the parts folders with the same code")
+    void theGradleScriptsHoldThePartsAlike() throws IOException {
+        Path scripts = repoRoot().resolve("adapters/gradle");
+
+        assertThat(runServiceOf(scripts.resolve("veridger-init.gradle")))
+                .isEqualTo(runServiceOf(scripts.resolve("veridger-tests.gradle")));
+    }
+
+    /** The class of the build service in a script, which a user copies alone and so cannot be shared. */
+    private static String runServiceOf(Path script) throws IOException {
+        Matcher found = RUN_SERVICE.matcher(Files.readString(script, StandardCharsets.UTF_8).replace("\r\n", "\n"));
+        assertThat(found.find()).as("the class VeridgerRun in %s", script).isTrue();
+        return found.group();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6783")

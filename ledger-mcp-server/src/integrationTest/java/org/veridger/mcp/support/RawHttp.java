@@ -225,6 +225,11 @@ public final class RawHttp {
     }
 
     private Reply send(TestHttp.Request request) {
+        return send(client, request);
+    }
+
+    /** Sends the request with the client and answers what came back; also the way of {@link BrowserHttp}. */
+    static Reply send(TestHttp client, TestHttp.Request request) {
         try {
             TestHttp.Reply reply = client.send(request);
             return new Reply(reply.status(), reply.headers(), reply.text());

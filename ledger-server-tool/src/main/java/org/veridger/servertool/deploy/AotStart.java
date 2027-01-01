@@ -4,7 +4,11 @@ package org.veridger.servertool.deploy;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -13,16 +17,25 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileOwnerAttributeView;
+import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -30,13 +43,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
+import org.veridger.files.AclAccess;
+import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
+import org.veridger.files.HeldFolder;
 import org.veridger.files.NewFile;
 import org.veridger.files.OwnedPath;
+import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.servertool.FolderRemoval;
@@ -68,6 +86,7 @@ public final class AotStart {
     private static final Pattern BUILD_FOLDER = Pattern.compile("[0-9a-f]{64}-[0-9a-f]{8}(-earlier)?");
     private static final String CACHE = "app.aot";
     private static final String DRIVER_SETTINGS = "jdbc-driver.yaml";
+    private static final int COPY_BUFFER_BYTES = 64 * 1024;
     /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
     private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
@@ -153,7 +172,7 @@ public final class AotStart {
      *
      * @return the programs that got no cache
      */
-    public static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver)
+    public static List<Uncached> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver)
             throws InterruptedException {
         return build(commands, lib, etc, java, driver, null);
     }
@@ -166,41 +185,89 @@ public final class AotStart {
      * @param account the command that runs a program as the account of the services, to be put before it; empty where it is
      *                not known, and then no service gets a cache
      */
-    public static List<String> buildAs(HostCommands commands, Path lib, Path etc, String java, List<String> account)
+    public static List<Uncached> buildAs(HostCommands commands, Path lib, Path etc, String java, List<String> account)
             throws InterruptedException {
         return build(commands, lib, etc, java, null, List.copyOf(account));
     }
 
-    private static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver,
+    private static List<Uncached> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver,
             @Nullable List<String> account) throws InterruptedException {
         List<Program> programs = Arrays.stream(Program.values())
                 .filter(program -> Files.isRegularFile(Path.of(program.argumentsFile(slashed(lib))), LinkOption.NOFOLLOW_LINKS))
                 .toList();
-        List<Callable<Optional<Path>>> builds = programs.stream()
-                .<Callable<Optional<Path>>>map(program -> () -> {
+        List<Callable<Built>> builds = programs.stream()
+                .<Callable<Built>>map(program -> () -> {
                     try {
                         return build(commands, program, lib, etc, java, driver, account);
+                    } catch (FileSystemException refused) {
+                        return Built.refused(describe(refused));
                     } catch (IOException failure) {
-                        return Optional.empty();
+                        return Built.FAILED;
                     }
                 })
                 .toList();
-        List<Future<Optional<Path>>> built;
+        List<Future<Built>> built;
         long memory = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class).getTotalMemorySize();
         try (ExecutorService workers = Executors.newFixedThreadPool(
                 buildsAtOnce(Runtime.getRuntime().availableProcessors(), memory))) {
             built = workers.invokeAll(builds);
         }
 
-        List<String> incomplete = new ArrayList<>();
+        List<Uncached> incomplete = new ArrayList<>();
         for (int index = 0; index < programs.size(); index++) {
             Program program = programs.get(index);
-            Optional<Path> folder = result(built.get(index));
-            if (!folder.map(made -> use(program, lib, made)).orElse(false)) {
-                incomplete.add(program.id());
+            Built result = result(built.get(index));
+            Path folder = result.folder();
+            if (folder == null || !use(program, lib, folder)) {
+                incomplete.add(new Uncached(program.id(), result.refusal()));
             }
         }
         return incomplete;
+    }
+
+    /**
+     * A program that got no cache.
+     *
+     * @param program its id
+     * @param refusal the path that was refused and why, or what else the host lacks; null after a training start that did not
+     *                succeed
+     */
+    public record Uncached(String program, @Nullable String refusal) {
+    }
+
+    /** The folder of a build, or why there is none: a refusal, or null where the build or its training start failed. */
+    private record Built(@Nullable Path folder, @Nullable String refusal) {
+
+        private static final Built FAILED = new Built(null, null);
+
+        private static Built of(Path folder) {
+            return new Built(folder, null);
+        }
+
+        private static Built refused(String refusal) {
+            return new Built(null, refusal);
+        }
+    }
+
+    /**
+     * What to tell about the programs that got no cache: a run that was refused something ends the same way when it is run
+     * again, so only after a failed training start is another run advised.
+     */
+    public static String explain(List<Uncached> uncached) {
+        Map<Optional<String>, List<String>> programs = new LinkedHashMap<>();
+        uncached.forEach(each -> programs.computeIfAbsent(Optional.ofNullable(each.refusal()), _ -> new ArrayList<>())
+                .add(each.program()));
+        return programs.entrySet().stream()
+                .map(entry -> "No AOT cache for " + String.join(", ", entry.getValue()) + ": " + entry.getKey()
+                        .map(refusal -> refusal + ". Running the installer again changes nothing until this is put right.")
+                        .orElse("the training start did not succeed. Run the installer of this release again to retry."))
+                .collect(Collectors.joining(" "));
+    }
+
+    /** The path and what speaks against it, never anything that a file holds. */
+    private static String describe(FileSystemException refused) {
+        String reason = refused.getReason();
+        return refused.getFile() + ": " + (reason != null ? reason : refused.getClass().getSimpleName());
     }
 
     /**
@@ -211,7 +278,7 @@ public final class AotStart {
         return processors > 1 && totalMemory >= MEMORY_TO_BUILD_AT_ONCE ? Program.values().length : 1;
     }
 
-    private static Optional<Path> result(Future<Optional<Path>> built) throws InterruptedException {
+    private static Built result(Future<Built> built) throws InterruptedException {
         try {
             return built.get();
         } catch (ExecutionException failure) {
@@ -231,12 +298,12 @@ public final class AotStart {
         }
     }
 
-    /** The folder of the build that the program is to start from, empty where no cache could be made. */
-    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java,
+    /** The folder of the build that the program is to start from, or why no cache could be made. */
+    private static Built build(HostCommands commands, Program program, Path lib, Path etc, String java,
             @Nullable TrainingDriver driver, @Nullable List<String> account) throws IOException, InterruptedException {
         boolean service = program != Program.SERVER_TOOL;
         if (service && account != null && account.isEmpty()) {
-            return Optional.empty();
+            return Built.refused("this host offers no command to run a program as the account of the services");
         }
         // the command that a JVM which takes the cache of this program starts with: none for the caller itself
         List<String> as = service && account != null ? account : List.of();
@@ -254,7 +321,7 @@ public final class AotStart {
         extract.addAll(List.of("-Djarmode=tools", "-jar", slashed(jar), "extract", "--destination", slashed(folder)));
         if (!run(commands, extract, programFolder).succeeded()) {
             FolderRemoval.remove(folder);
-            return Optional.empty();
+            return Built.FAILED;
         }
 
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
@@ -265,7 +332,7 @@ public final class AotStart {
                 readableByTheServices(lib, folder);
             }
             if (accepts(commands, program, folder, java, options, as)) {
-                return Optional.of(folder);
+                return Built.of(folder);
             }
             Files.delete(folder.resolve(CACHE));
         }
@@ -273,14 +340,19 @@ public final class AotStart {
         if (service && !as.isEmpty()) {
             readableByTheServices(lib, folder);
             if (trainAs(commands, program, lib, etc, java, options, folder, as)) {
-                return Optional.of(folder);
+                return Built.of(folder);
             }
             FolderRemoval.remove(folder);
-            return Optional.empty();
+            return Built.FAILED;
         }
-        if (service && (driver == null || !canTrain(program, lib, etc, driver))) {
-            FolderRemoval.remove(folder);
-            return Optional.empty();
+        if (service) {
+            Optional<String> refusal = driver == null
+                    ? Optional.of("no JDBC driver of the installation is there to be read")
+                    : refusalToTrain(program, lib, etc, driver);
+            if (refusal.isPresent()) {
+                FolderRemoval.remove(folder);
+                return Built.refused(refusal.orElseThrow());
+            }
         }
         Path cache = folder.resolve(CACHE);
         // what the training run leaves behind as temporary files goes with this folder
@@ -314,20 +386,22 @@ public final class AotStart {
 
         if (!succeeded || !Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS)) {
             FolderRemoval.remove(folder);
-            return Optional.empty();
+            return Built.FAILED;
         }
-        return Optional.of(folder);
+        return Built.of(folder);
     }
 
     /**
      * The training run of a service by its own account. The JVM writes into a folder of that account in the folder of the build,
      * which only the caller can change. The caller takes that folder back before it looks into it, and copies the cache into a
-     * new file of its own, from a plain file that the account made.
+     * new file of its own, from a plain file that the account made. The account's services may run all the while, so nothing in
+     * the folder is looked at before they can no longer reach it.
      */
     private static boolean trainAs(HostCommands commands, Program program, Path lib, Path etc, String java, List<String> options,
             Path folder, List<String> as) throws IOException, InterruptedException {
         Path output = Files.createTempDirectory(folder, "tmp");
-        try {
+        // open before the account has it: a folder that the account closed cannot be opened any more
+        try (HeldFolder held = HeldFolder.open(output)) {
             UserPrincipal caller = Files.getOwner(output);
             // "... -u <account> --"
             UserPrincipal owner = output.getFileSystem().getUserPrincipalLookupService()
@@ -344,19 +418,54 @@ public final class AotStart {
             train.add("--ledger.jdbc.pool-size=2");
             DeployLayout layout = layout(lib, etc);
             train.add("--spring.config.import=" + DeployRenderer.configImport(layout, service(program, layout)));
-            boolean succeeded = run(commands, train, folder).succeeded();
-            own(output, caller);
+            boolean succeeded;
+            try {
+                succeeded = run(commands, train, folder).succeeded();
+            } finally {
+                takeBack(output, held, caller);
+            }
             if (!succeeded || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
                     || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
                 return false;
             }
-            try (InputStream bytes = Files.newInputStream(made, LinkOption.NOFOLLOW_LINKS)) {
-                Files.copy(bytes, folder.resolve(CACHE));
+            try (SeekableByteChannel cache = Files.newByteChannel(made, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+                    OutputStream copy = Files.newOutputStream(folder.resolve(CACHE), StandardOpenOption.CREATE_NEW)) {
+                return copyAsItStands(cache, copy);
             }
-            return true;
         } finally {
             FolderRemoval.remove(output);
         }
+    }
+
+    /**
+     * Makes a folder that another account had the caller's alone. The owner comes first: an account that still owns the folder
+     * could change the mode again.
+     */
+    private static void takeBack(Path folder, HeldFolder held, UserPrincipal caller) throws IOException {
+        own(folder, caller);
+        held.makePrivate();
+    }
+
+    /**
+     * Copies as many bytes as {@code from} has when asked once, so that a writer that still holds the file open cannot make the
+     * copy go on.
+     *
+     * @return whether the file had just these bytes; not when it ended before them or grew meanwhile
+     */
+    static boolean copyAsItStands(SeekableByteChannel from, OutputStream to) throws IOException {
+        long size = from.size();
+        ByteBuffer buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES);
+        long left = size;
+        while (left > 0) {
+            buffer.clear().limit((int) Math.min(buffer.capacity(), left));
+            int read = from.read(buffer);
+            if (read < 0) {
+                return false;
+            }
+            left -= read;
+            to.write(buffer.array(), 0, read);
+        }
+        return from.read(buffer.clear()) <= 0 && from.size() == size;
     }
 
     /** Gives {@code path} itself this owner, never what a link points to. */
@@ -432,23 +541,69 @@ public final class AotStart {
                 .replace(",optional:file:" + layout.driverStateDirectory() + "/" + DRIVER_SETTINGS, "");
     }
 
-    /** Whether nothing that the training start of a service reads can be changed by another account than the caller's. */
-    private static boolean canTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
+    /**
+     * Why a service is not trained, empty when nothing that its training start reads is reached through a link, cannot be looked
+     * at or can be changed by another account than the caller's, the administrative ones and those that installed the secrets.
+     */
+    private static Optional<String> refusalToTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
         DeployLayout layout = layout(lib, etc);
         Service service = service(program, layout);
-        List<Path> read = new ArrayList<>(List.of(etc, driver.jar()));
+        Path secrets = Path.of(layout.secretDirectory());
+        List<Path> read = new ArrayList<>(List.of(driver.jar()));
         Stream.of("application.yaml", service.settingsFile(), "local.yaml", DRIVER_SETTINGS).map(etc::resolve).forEach(read::add);
-        service.secretFolders().forEach(folder -> read.add(Path.of(layout.secretFolder(folder))));
-        for (Path path : read) {
-            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
-                try {
-                    OwnedPath.requireWherePosix(path);
-                } catch (FileSystemException changeable) {
-                    return false;
+        read.add(secrets);
+        try {
+            // first, and with nobody else: only what an administrator alone can change says who installed the secrets
+            requireUnchangeable(etc, Set.of());
+            Set<UserPrincipal> installers = installers(secrets);
+            for (Path path : read) {
+                requireUnchangeable(path, installers);
+            }
+            for (var secretFolder : service.secretFolders()) {
+                Path folder = Path.of(layout.secretFolder(secretFolder));
+                // the folder before it is listed: a link in its place is refused, not walked
+                if (requireUnchangeable(folder, installers).filter(BasicFileAttributes::isDirectory).isPresent()) {
+                    // a configuration tree takes the files of the folders below too
+                    for (Path path : tree(folder)) {
+                        requireUnchangeable(path, installers);
+                    }
+                }
+            }
+        } catch (FileSystemException refused) {
+            return Optional.of(describe(refused));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Refuses what is there at {@code path} when it is a link, is below one, or can be changed by another account, and what
+     * cannot be looked at. Returns what is there.
+     */
+    private static Optional<BasicFileAttributes> requireUnchangeable(Path path, Set<UserPrincipal> alsoOwn) throws IOException {
+        Optional<BasicFileAttributes> there = PathGuards.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS);
+        if (there.isPresent()) {
+            PathGuards.requireNoLinkAncestors(path);
+            OwnedPath.require(path, alsoOwn);
+        }
+        return there;
+    }
+
+    /**
+     * The persons that the secret directory lets change its ACL: on a file system with ACLs the installation makes the secrets
+     * the installing user's, who is no one else to the host updater that runs as SYSTEM. A group is never one of them.
+     */
+    private static Set<UserPrincipal> installers(Path secrets) throws IOException {
+        Set<UserPrincipal> installers = new LinkedHashSet<>();
+        if (Files.isDirectory(secrets, LinkOption.NOFOLLOW_LINKS) && FileKind.of(secrets) == FileKind.ACL) {
+            for (AclEntry entry : AclAccess.read(secrets)) {
+                if (entry.type() == AclEntryType.ALLOW && entry.permissions().contains(AclEntryPermission.WRITE_ACL)
+                        && !entry.flags().contains(AclEntryFlag.INHERIT_ONLY)
+                        && !(entry.principal() instanceof GroupPrincipal)) {
+                    installers.add(entry.principal());
                 }
             }
         }
-        return true;
+        return installers;
     }
 
     private static DeployLayout layout(Path lib, Path etc) {
@@ -468,11 +623,18 @@ public final class AotStart {
 
     /** The updater may run with a umask that would keep the services out; with ACLs the folders give what their parent gives. */
     private static void readableByTheServices(Path run) throws IOException {
-        try (Stream<Path> paths = Files.walk(run)) {
-            for (Path path : (Iterable<Path>) paths::iterator) {
-                FileModes.apply(path, Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
-                        ? FileModes.WORLD_EXECUTABLE : FileModes.WORLD_READABLE);
-            }
+        for (Path path : tree(run)) {
+            FileModes.apply(path, Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                    ? FileModes.WORLD_EXECUTABLE : FileModes.WORLD_READABLE);
+        }
+    }
+
+    /** {@code folder} and all below it; a part that cannot be listed fails as every other access does. */
+    private static List<Path> tree(Path folder) throws IOException {
+        try (Stream<Path> paths = Files.walk(folder)) {
+            return paths.toList();
+        } catch (UncheckedIOException unlisted) {
+            throw unlisted.getCause();
         }
     }
 

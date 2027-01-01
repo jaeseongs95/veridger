@@ -31,8 +31,8 @@ class ApplicationAccountAccessTest {
     private static final String ACCOUNT = TestDatabases.shared().settings().appUser();
 
     private static ApplicationAccountAccess access(String account, DataSource connections, String schema) {
-        return new ApplicationAccountAccess(account, TestSchemaServices.verifier(connections,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema)));
+        return TestSchemaServices.accountAccess(account, connections,
+                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema));
     }
 
     private static ApplicationAccountAccess access(SchemaCopy schema) {

@@ -8,8 +8,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Serial;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -32,6 +34,7 @@ import org.springframework.security.web.authentication.AuthenticationConverter;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.util.DisconnectedClientHelper;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -41,7 +44,6 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.OAuthClient;
 import org.veridger.domain.rule.OAuthGrantType;
-import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OAuthResponseType;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -56,6 +58,8 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
 
     private static final List<String> SUPPORTED_GRANTS = OAuthGrantType.wireValues();
     private static final List<String> SUPPORTED_RESPONSES = OAuthResponseType.wireValues();
+    private static final DisconnectedClientHelper GONE =
+            new DisconnectedClientHelper(OAuthClientRegistration.class.getName());
 
     private final OAuthEndpointPolicy policy;
     private final OAuthAdminService admin;
@@ -63,16 +67,17 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
     private final HandlerExceptionResolver errors;
 
     record RegistrationRequestBody(
-            @JsonProperty("client_name") String clientName,
-            @JsonProperty("redirect_uris") List<String> redirectUris,
+            @JsonProperty("client_name") @Nullable String clientName,
+            @JsonProperty("redirect_uris") @Nullable List<String> redirectUris,
             @JsonProperty("grant_types") @Nullable List<String> grantTypes,
             @JsonProperty("response_types") @Nullable List<String> responseTypes,
             @JsonProperty("token_endpoint_auth_method") @Nullable String tokenEndpointAuthMethod) {
     }
 
-    /** A registration request and, after the provider, its answer: none when there is no endpoint now. */
+    /** A registration request, or after the provider its answer. */
     private static final class RegistrationToken extends AbstractAuthenticationToken {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient @Nullable RegistrationRequestBody request;
@@ -98,10 +103,12 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
 
     /**
      * A failure that is no refusal of the protocol. The filter would answer any exception as {@code invalid_request}
-     * and drop it, so it is carried, suppressed in this one, past the filter to the error advice of the server.
+     * and drop it, so it is carried, suppressed in this one, past the filter: a failure of the converter or of the
+     * provider reaches the error advice of the server as itself.
      */
     private static final class ServerFailure extends OAuth2AuthenticationException {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private ServerFailure() {
@@ -123,7 +130,13 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
             // RFC 7591 section 3.2.2: a registration that cannot be processed is answered with its error document
             throw OAuthClientAuthentication.refusal(OAuthErrorCode.INVALID_CLIENT_METADATA);
         } catch (IOException lost) {
-            throw new UncheckedIOException(lost);
+            ServerFailure carrier = new ServerFailure();
+            carrier.addSuppressed(new UncheckedIOException(lost));
+            throw carrier;
+        } catch (RuntimeException failure) {
+            ServerFailure carrier = new ServerFailure();
+            carrier.addSuppressed(failure);
+            throw carrier;
         }
     }
 
@@ -148,20 +161,14 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
         } catch (OAuth2AuthenticationException refused) {
             throw refused;
         } catch (RuntimeException failure) {
-            ServerFailure carried = new ServerFailure();
-            carried.addSuppressed(failure);
-            throw carried;
+            ServerFailure carrier = new ServerFailure();
+            carrier.addSuppressed(failure);
+            throw carrier;
         }
     }
 
-    private @Nullable RegistrationResponseBody answer(@Nullable RegistrationRequestBody body) {
-        OAuthOperationalState state = policy.effectiveState();
-        if (state == OAuthOperationalState.OFF || !policy.dcrEnabled()) {
-            return null;
-        }
-        if (state == OAuthOperationalState.PAUSED) {
-            throw OAuthClientAuthentication.refusal(OAuthErrorCode.TEMPORARILY_UNAVAILABLE);
-        }
+    // the gate has looked at the state of the endpoint before the body was read
+    private RegistrationResponseBody answer(@Nullable RegistrationRequestBody body) {
         if (body == null) {
             throw OAuthClientAuthentication.refusal(OAuthErrorCode.INVALID_CLIENT_METADATA);
         }
@@ -217,11 +224,7 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
             Authentication authentication) throws IOException {
-        RegistrationResponseBody body = ((RegistrationToken) authentication).answer;
-        if (body == null) {
-            response.setStatus(HttpStatus.NOT_FOUND.value());
-            return;
-        }
+        RegistrationResponseBody body = Objects.requireNonNull(((RegistrationToken) authentication).answer);
         ServletServerHttpResponse answer = new ServletServerHttpResponse(response);
         answer.setStatusCode(HttpStatus.CREATED);
         answer.getHeaders().setCacheControl(CacheControl.noStore());
@@ -233,7 +236,13 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException exception) {
         if (exception instanceof ServerFailure carried) {
-            throw (RuntimeException) carried.getSuppressed()[0];
+            Throwable failure = carried.getSuppressed()[0];
+            // a client that went away while it sent its body is no failure of the server, and reads no answer
+            if (failure instanceof UncheckedIOException && GONE.checkAndLogClientDisconnectedException(failure)) {
+                response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
+                return;
+            }
+            throw (RuntimeException) failure;
         }
         errors.resolveException(request, response, null, OAuthProtocolException.unreported(OAuthErrorCode.fromWireValue(
                 ((OAuth2AuthenticationException) exception).getError().getErrorCode())));

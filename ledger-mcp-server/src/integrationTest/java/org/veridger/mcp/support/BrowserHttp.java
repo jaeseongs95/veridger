@@ -2,8 +2,6 @@
 
 package org.veridger.mcp.support;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -33,17 +31,17 @@ public final class BrowserHttp {
 
     /** A CORS preflight with explicit requested method and headers from the origin. */
     public Reply preflight(String path, String origin, String requestMethod, String requestHeaders) {
-        return send(request("OPTIONS", path, List.of(Header.origin(origin),
+        return RawHttp.send(client, request("OPTIONS", path, List.of(Header.origin(origin),
                 new Header("Access-Control-Request-Method", requestMethod),
                 new Header("Access-Control-Request-Headers", requestHeaders))));
     }
 
     public Reply get(String path, Header... headers) {
-        return send(request("GET", path, List.of(headers)));
+        return RawHttp.send(client, request("GET", path, List.of(headers)));
     }
 
     public Reply post(String path, String contentType, String body, Header... headers) {
-        return send(request("POST", path, List.of(headers)).header("Content-Type", contentType)
+        return RawHttp.send(client, request("POST", path, List.of(headers)).header("Content-Type", contentType)
                 .header("Accept", "application/json").body(body));
     }
 
@@ -53,17 +51,5 @@ public final class BrowserHttp {
             request = request.header(header.name(), header.value());
         }
         return request;
-    }
-
-    private Reply send(TestHttp.Request request) {
-        try {
-            TestHttp.Reply reply = client.send(request);
-            return new Reply(reply.status(), reply.headers(), reply.text());
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while waiting for " + request.uri(), failure);
-        }
     }
 }

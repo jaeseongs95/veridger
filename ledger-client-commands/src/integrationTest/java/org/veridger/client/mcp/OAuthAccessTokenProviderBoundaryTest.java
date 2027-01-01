@@ -48,6 +48,7 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -70,6 +71,13 @@ import tools.jackson.databind.json.JsonMapper;
 /** Boundary, metadata fallback, expiry, normalization, and error-path tests for {@link OAuthAccessTokenProvider}. */
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderBoundaryTest {
+
+    private final HttpClient ofThisProcess = HttpConnections.clientOfThisProcess();
+
+    @AfterEach
+    void endTheClientOfThisProcess() {
+        ofThisProcess.shutdownNow();
+    }
 
     /** How long one request of an impatient provider may take. */
     private static final Duration REQUEST_TIME = Duration.ofSeconds(2);
@@ -96,7 +104,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthTokenCache cache = mockCache(locked);
 
             OAuthLogin provider = new OAuthLogin(new OAuthConfiguration().oauthAccessTokenProvider(JsonMapper.builder().build(), cache,
-                    signIns.callbacks(), Clock.systemUTC(), new SecureRandom(), HttpConnections.clientOfThisProcess()),
+                    signIns.callbacks(), Clock.systemUTC(), new SecureRandom(), ofThisProcess),
                     Calls.writing(new RecordingOutput(), messages()));
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("cached-token");
@@ -674,7 +682,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     private OAuthLogin provider(OAuthTokenCache cache, RecordingOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         return new OAuthLogin(SignInTestBeans.provider(cache, signIns.callbacks(), browser, clock,
-                OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.clientOfThisProcess()),
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, ofThisProcess),
                 Calls.writing(output, messages()));
     }
 

@@ -47,7 +47,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-01: one row per scope, an earlier live grant of the same key is closed, nothing is deleted")
     void grt01_grant(Scenario s) {
-        String author = "claude:grt01";
+        String author = s.actorWithoutGrants();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create"), null, "first"),
                 TestOwners.OWNER);
         List<Long> ids = s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(),
@@ -65,7 +65,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("direct grant works for any valid <vendor>:<session_id> without session key or session token prerequisites")
     void directGrantWorksWithoutKeyOrToken(Scenario s) {
-        String author = "codex:direct-session-1";
+        String author = "codex:direct-" + s.code();
         List<Long> ids = s.bean(GrantService.class).grant(
                 new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null, null), TestOwners.OWNER);
         assertThat(ids).hasSize(2);
@@ -121,7 +121,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-03: a revoke closes exactly the matching live grants and counts them")
     void grt03_revoke(Scenario s) {
-        String author = "claude:grt03";
+        String author = s.actorWithoutGrants();
         String other = s.otherProject();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("issue_create", "task_create"), null,
                 null), TestOwners.OWNER);
@@ -147,7 +147,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-04: whoami lists the live grants only, by project and scope")
     void grt04_whoami(Scenario s) {
-        String author = "claude:grt04";
+        String author = s.actorWithoutGrants();
         String other = s.otherProject();
         s.bean(GrantService.class).grant(new GrantCommand(author, other, List.of("task_create"), null, null), TestOwners.OWNER);
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("task_create", "issue_create"),
@@ -215,7 +215,11 @@ class GrantProjectTest {
     @MethodSource("newProjects")
     @DisplayName("SVC-GRT-05: a project needs a valid id, code and title")
     void grt05_validation(NewProject project, Scenario s) {
-        Expect.ends(() -> s.bean(ProjectService.class).add(project.command(), TestOwners.OWNER), project.expected());
+        // a project is never removed: the one that is added takes an id and a code of this run
+        ProjectCommand command = project.expected() == null
+                ? ProjectCommand.of("prj-" + s.code(), "PRJ" + s.code(), "A project")
+                : project.command();
+        Expect.ends(() -> s.bean(ProjectService.class).add(command, TestOwners.OWNER), project.expected());
         if (project.expected() == null) {
             LedgerException noId = Expect.failure(() -> s.bean(ProjectService.class).add(
                     ProjectCommand.of(null, "PRJN", "t"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
@@ -256,7 +260,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-14: syncProjectScopes reconciles added, kept, and revoked scopes atomically and live/liveAll reflect state")
     void grt14_syncProjectScopesAndLiveQueries(Scenario s) {
-        String author = "claude:grt14-sync";
+        String author = s.actorWithoutGrants();
         GrantService grants = s.bean(GrantService.class);
         String otherProject = s.otherProject();
         grants.grant(new GrantCommand(author, otherProject, List.of("spec_create"), null, "other-proj"), TestOwners.OWNER);

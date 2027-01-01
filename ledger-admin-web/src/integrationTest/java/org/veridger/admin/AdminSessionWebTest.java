@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -53,6 +55,7 @@ import org.veridger.domain.model.PasskeyUser;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.SoftwarePasskey;
+import org.veridger.testplatform.database.StoredRows;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -62,6 +65,8 @@ import org.veridger.testplatform.database.TestSql;
 @VeridgerKind("INT")
 @AdminTest
 @RequiredArgsConstructor
+// alone: after every test all stored sessions are revoked and the session policy is set again
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
 class AdminSessionWebTest {
 
     private static final String CHROME_WIN =

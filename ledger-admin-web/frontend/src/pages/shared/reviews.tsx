@@ -6,7 +6,7 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { stateLabel, useNames } from "@/lib/labels";
-import { href, recordHref } from "@/lib/links";
+import { recordHref } from "@/lib/links";
 import { chosenOf, useFilters } from "@/records/filters";
 import { type ListProps, valueOptions } from "@/records/list";
 import { ButtonLink } from "@/ui/button";
@@ -54,7 +54,7 @@ export default function ReviewsPage() {
     search: { name: "q", label: t("reviews.search"), value: q ?? null },
     filters: sheet ? [] : [{ ...kindFilter, options: kinds }],
   };
-  const { open: apply, resetHref } = useFilters(narrowing);
+  const { open: apply, hrefWith, resetHref } = useFilters(narrowing);
   return (
     <Page
       title={t("nav.reviews")}
@@ -75,7 +75,7 @@ export default function ReviewsPage() {
             label: t(`reviews.show.${one}`),
             count: counts[one],
             quietCount: counts[one] === 0,
-            href: href("/reviews", { project: filter.project, show: one, kind, q }),
+            href: hrefWith({ show: one }),
             current: show === one,
           }))}
         />

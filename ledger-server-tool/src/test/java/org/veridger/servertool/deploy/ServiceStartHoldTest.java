@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -124,7 +125,7 @@ class ServiceStartHoldTest {
         installation.hold(this::sc, "a", lib);
         // the registration gives the service its start type
         services.put("a", "2   AUTO_START");
-        installation.end();
+        installation.end(lib);
         assertThat(lib).isEmptyDirectory();
         services.put("a", "4   DISABLED");
 
@@ -134,5 +135,18 @@ class ServiceStartHoldTest {
 
         assertThat(next.keptOff("a")).isTrue();
         assertThat(services).containsOnly(Map.entry("a", "4   DISABLED"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8860")
+    @Test
+    @DisplayName("the record that an ended run left goes with the new registration, also when no service is installed to be held")
+    void aLeftRecordGoesWhenNoServiceWasInstalled() throws Exception {
+        Files.writeString(lib.resolve(ServiceStartHold.RECORD), "a=auto\n");
+        ServiceStartHold installation = new ServiceStartHold();
+        installation.hold(this::sc, "a", lib);
+
+        installation.end(lib);
+
+        assertThat(lib).isEmptyDirectory();
     }
 }

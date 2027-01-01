@@ -17,8 +17,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -539,32 +537,31 @@ public class HistoryQueryRepository {
     }
 
     /**
-     * The rows of {@link #newestSummariesOfEntity} for many entities, by id, one statement for each chunk of the ids. Each id has
-     * its own limited branch, so as many rows are read for an entity as are returned for it, however long its history is.
+     * The rows of {@link #newestSummariesOfEntity} for many issues, specifications or tasks, by id, one statement for each chunk
+     * of the ids. Each record has its own limited lateral read, so as many rows are read for it as are returned, however long
+     * its history is.
      */
     public Map<String, List<SummaryRow>> newestSummariesOfEntities(HistoryEntity entity, Collection<String> entityIds,
             boolean withoutImport, int count) {
+        String records = switch (entity) {
+            case ISSUE -> "issue";
+            case SPEC -> "spec";
+            case TASK -> "task";
+            default -> throw new IllegalArgumentException("no records to read the history of: " + entity);
+        };
+        String sql = sqlBuilder.wrapLateralLimit("SELECT e.id AS entity_id, n.id, n.occurred_at, n.author_id, n.login, "
+                + "n.actor_assurance, n.op, n.reason FROM " + records + " e CROSS JOIN LATERAL (",
+                "SELECT id, occurred_at, author_id, login, actor_assurance, op, reason "
+                        + "FROM history WHERE entity_id = e.id AND entity = :entity"
+                        + (withoutImport ? NOT_IMPORTED : "") + " ORDER BY occurred_at DESC, id DESC",
+                ":row_count", ") n WHERE e.id IN (:entityIds) ORDER BY e.id, n.occurred_at DESC, n.id DESC");
         Map<String, List<SummaryRow>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(entityIds)) {
-            JdbcClient.StatementSpec spec = jdbc.sql(newestOfEach(chunk.size(), withoutImport))
-                    .param("entity", entity.name()).param("row_count", count);
-            for (int i = 0; i < chunk.size(); i++) {
-                spec = spec.param("entityId" + i, chunk.get(i));
-            }
-            spec.query((rs, _) -> Map.entry(rs.getString("entity_id"), summaryRow(rs))).list()
+            jdbc.sql(sql).param("entity", entity.name()).param("row_count", count).param("entityIds", chunk)
+                    .query((rs, _) -> Map.entry(rs.getString("entity_id"), summaryRow(rs))).list()
                     .forEach(row -> out.computeIfAbsent(row.getKey(), _ -> new ArrayList<>()).add(row.getValue()));
         }
         return out;
-    }
-
-    /** The statement with one limited branch for each of {@code entities} ids; the ids themselves are its parameters. */
-    private String newestOfEach(int entities, boolean withoutImport) {
-        return IntStream.range(0, entities).mapToObj(i -> sqlBuilder.wrapLateralLimit("SELECT * FROM (",
-                "SELECT entity_id, id, occurred_at, author_id, login, actor_assurance, op, reason "
-                        + "FROM history WHERE entity_id = :entityId" + i + " AND entity = :entity"
-                        + (withoutImport ? NOT_IMPORTED : "") + " ORDER BY occurred_at DESC, id DESC",
-                ":row_count", ") newest" + i))
-                .collect(Collectors.joining(" UNION ALL ", "", " ORDER BY entity_id, occurred_at DESC, id DESC"));
     }
 
     private static SummaryRow summaryRow(ResultSet rs) throws SQLException {

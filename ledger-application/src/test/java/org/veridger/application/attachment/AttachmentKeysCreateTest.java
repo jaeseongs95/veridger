@@ -277,7 +277,7 @@ class AttachmentKeysCreateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8425")
     @Test
     @DisplayName("a key file that is a link into a folder that uploads were sent to or that can be selected is not read, by id "
-            + "or at a start, and a key folder in such a place gets no new key")
+            + "or at a start")
     void aKeyFileThatLeadsIntoAPlaceForFilesIsRefused() throws IOException {
         Path storage = Files.createDirectory(temp.resolve("att"));
         Path place = Files.createDirectory(temp.resolve("place"));
@@ -296,10 +296,43 @@ class AttachmentKeysCreateTest {
                 Files.delete(file);
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8885")
+    @Test
+    @DisplayName("a key folder in a folder that uploads were sent to gets no new key")
+    void aKeyFolderInAPlaceForFilesGetsNoNewKey() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path place = Files.createDirectory(temp.resolve("place"));
 
         Path inPlace = place.resolve("keys");
         refusedAsInTheStorage(keys(storage, inPlace, new SecureRandom(), () -> List.of(place))::create);
         assertThat(inPlace).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8886")
+    @Test
+    @DisplayName("a key folder that is a link into a folder that uploads were sent to or that can be selected is not read, by id "
+            + "or at a start")
+    void aKeyFolderThatLeadsIntoAPlaceForFilesIsRefused() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path place = Files.createDirectory(temp.resolve("place"));
+        Path selectable = Files.createDirectory(temp.resolve("selectable"));
+        String keyId = keysIn(keyFolder, new SecureRandom()).create();
+        for (Path folder : List.of(place, selectable)) {
+            Path inside = Files.createDirectory(folder.resolve("keys"));
+            Files.copy(keyFolder.resolve(keyId), inside.resolve("key-a"));
+            Path link = temp.resolve("linked-" + folder.getFileName());
+            DirectoryLinks.createDirectoryLink(link, inside);
+            try {
+                AttachmentKeys keys = keys(storage, link, new SecureRandom(), () -> List.of(place), selectable);
+
+                refusedAsInTheStorage(() -> keys.byId("key-a"));
+                refusedAsInTheStorage(() -> keys.requirePresent(List.of(), List.of(place)));
+            } finally {
+                Files.deleteIfExists(link);
+            }
+        }
     }
 
     private static List<String> namesIn(Path folder) throws IOException {

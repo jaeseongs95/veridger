@@ -409,7 +409,8 @@ class HostUpdateApplyServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7392")
     @Test
-    @DisplayName("JARS_ONLY happy path swaps jars, records version and SUCCEEDED status, and cleans staged queue")
+    @DisplayName("JARS_ONLY happy path swaps jars, records version and SUCCEEDED status, and cleans staged queue; the status tells of a "
+            + "service that the operator had disabled that its health was not checked")
     void jarsOnlyHappyPath(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.stageRelease("17.0.3");
@@ -433,6 +434,23 @@ class HostUpdateApplyServiceTest {
         try (var libEntries = Files.list(fixture.lib)) {
             assertThat(libEntries.filter(p -> p.getFileName().toString().startsWith(".veridger-upd-"))).isEmpty();
         }
+        assertThat(result.detail()).isEqualTo("Updated and verified both /healthz endpoints");
+
+        assertThat(detailWithDisabled(root.resolve("admin"), "veridger-admin"))
+                .isEqualTo("Updated, verified /healthz of veridger, and left disabled and did not check veridger-admin");
+        assertThat(detailWithDisabled(root.resolve("both"), "veridger", "veridger-admin"))
+                .isEqualTo("Updated, and left disabled and did not check veridger and veridger-admin");
+    }
+
+    /** What the status of a successful update tells where the operator had disabled the {@code services}. */
+    private static String detailWithDisabled(Path root, String... services) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.disabled.addAll(List.of(services));
+        fixture.stageRelease("17.0.3");
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        return fixture.readStatus().detail();
     }
 
     /** A JVM that extracts by copying the JAR and writes the cache that a training start names. */
@@ -525,8 +543,8 @@ class HostUpdateApplyServiceTest {
 
         assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
 
-        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "account of the updater", "secrets",
-                "Run the installer");
+        assertThat(String.join("\n", fixture.output.warnings())).contains("No AOT cache for mcp", "training start did not succeed",
+                "account of the updater", "Run the installer");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7932")
@@ -861,6 +879,9 @@ class HostUpdateApplyServiceTest {
         /** The services that run now: both before the update; they stop one after the other, the MCP server first. */
         final Set<String> running = new LinkedHashSet<>(List.of("veridger", "veridger-admin"));
 
+        /** The services that the operator had disabled before the update. */
+        final Set<String> disabled = new LinkedHashSet<>();
+
         Duration healthCeiling = Duration.ofSeconds(600);
         byte[] newCli = NEW_CLI;
         byte[] downloadedScript = NEW_SCRIPT;
@@ -987,6 +1008,12 @@ class HostUpdateApplyServiceTest {
                         throw new IOException("failed to start previous service");
                     }
                     running.addAll(List.of(mcp, admin));
+                    running.removeAll(disabled);
+                }
+
+                @Override
+                public boolean keptOff(String service) {
+                    return disabled.contains(service);
                 }
 
                 @Override

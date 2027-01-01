@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.attachment;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -33,8 +34,8 @@ public class ArtifactDownloadChunkTool implements ToolAdapter {
     public AttachmentOutputs.DownloadChunk downloadChunk(
             @McpToolParam(description = "param.artifact_download_ticket") String downloadTicket,
             @McpToolParam(description = "param.artifact_offset_bytes") Long offsetBytes,
-            @McpToolParam(description = "param.artifact_max_bytes", required = false) Integer maxBytes,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.artifact_max_bytes", required = false) @Nullable Integer maxBytes,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return AttachmentOutputs.downloadChunk(
                 flow.readWithTicket(offsetBytes, maxBytes, () -> ticketedRead(downloadTicket)));
     }

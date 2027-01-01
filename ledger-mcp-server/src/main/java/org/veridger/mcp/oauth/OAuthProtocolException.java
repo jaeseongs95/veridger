@@ -48,9 +48,10 @@ public final class OAuthProtocolException extends RuntimeException {
     }
 
     /** A token request refused by the endpoint itself; {@code reason} is a fixed word. */
-    static OAuthProtocolException tokenPaused(OAuthGrantType grantType) {
+    static OAuthProtocolException tokenPaused() {
+        // only the exchange of a code is paused, a refresh goes on
         return new OAuthProtocolException(OAuthErrorCode.TEMPORARILY_UNAVAILABLE, false, Source.TOKEN,
-                grantType.wireValue(), "oauth_paused");
+                OAuthGrantType.AUTHORIZATION_CODE.wireValue(), "oauth_paused");
     }
 
     static OAuthProtocolException revokeRefused(OAuthErrorCode code, boolean basicChallenge) {

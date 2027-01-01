@@ -359,8 +359,14 @@ class _NameRun:
         """Every name that ``stmt`` binds or deletes in its scope stands for no mark from here on."""
         for node in _nodes_of([stmt]):
             name = _bound_name(node)
-            if name is not None:
-                self._bind(scope, name, None)
+            if name is None:
+                continue
+            # "except ... as" leaves its name as it was when the clause does not run, and removes it when it does: a later read
+            # that succeeds finds what stood there before. Only a class body then falls back to the name of the module.
+            if isinstance(node, ast.ExceptHandler) and not (
+                    scope is not self.module and name in scope.names and name in self.module.names):
+                continue
+            self._bind(scope, name, None)
 
     def _standing(self, scope: _Scope, value: ast.expr) -> ast.expr:
         return _standing_for(value, lambda name: self._value(scope, name.id))

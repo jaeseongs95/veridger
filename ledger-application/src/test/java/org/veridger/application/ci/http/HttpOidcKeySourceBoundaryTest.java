@@ -475,26 +475,25 @@ class HttpOidcKeySourceBoundaryTest {
             List<java.util.concurrent.Future<List<OidcKeySource.VerificationKey>>> calls = new java.util.ArrayList<>();
             java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(7);
             calls.add(pool.submit(() -> source.resolveKeys("https://one.example", "rsa-k1", false)));
-            inFetch.await();
             List<Thread> workers = new java.util.ArrayList<>();
-            for (int i = 0; i < 7; i++) {
-                var call = new java.util.concurrent.FutureTask<>(() -> {
-                    started.countDown();
-                    return source.resolveKeys("https://one.example", "rsa-k1", false);
-                });
-                calls.add(call);
-                workers.add(Thread.ofPlatform().daemon().start(call));
-            }
-            // Wait deterministically until all 7 callers are parked on the single-flight lock while the first fetch is held.
-            started.await();
-            long waitDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
-            while (workers.stream().anyMatch(w -> w.getState() != Thread.State.BLOCKED)) {
-                if (System.nanoTime() - waitDeadline > 0) {
-                    throw new AssertionError("expected all 7 concurrent callers to block on the single-flight lock");
+            // the first fetch is let go also when a wait fails: closing the pool waits for it
+            try {
+                assertThat(inFetch.await(Waits.STUCK.toSeconds(), java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                for (int i = 0; i < 7; i++) {
+                    var call = new java.util.concurrent.FutureTask<>(() -> {
+                        started.countDown();
+                        return source.resolveKeys("https://one.example", "rsa-k1", false);
+                    });
+                    calls.add(call);
+                    workers.add(Thread.ofPlatform().daemon().start(call));
                 }
-                Thread.onSpinWait();
+                // Wait deterministically until all 7 callers are parked on the single-flight lock while the first fetch is held.
+                started.await();
+                Waits.untilOrFail("all 7 concurrent callers block on the single-flight lock", Waits.STUCK,
+                        () -> workers.stream().allMatch(w -> w.getState() == Thread.State.BLOCKED));
+            } finally {
+                release.countDown();
             }
-            release.countDown();
             for (var call : calls) {
                 assertThat(call.get()).hasSize(1);
             }

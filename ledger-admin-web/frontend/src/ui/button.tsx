@@ -6,11 +6,12 @@ import { cx } from "./cx";
 
 export type Look = "primary" | "secondary" | "ghost" | "danger";
 
+// the border that does not show keeps the edge of a filled button where a high contrast theme takes the background away
 const LOOK: Record<Look, string> = {
-  primary: "bg-solid text-on-solid hover:opacity-90",
+  primary: "border border-transparent bg-solid text-on-solid hover:opacity-90",
   secondary: "border border-control bg-surface text-ink hover:bg-hover",
   ghost: "text-ink hover:bg-hover",
-  danger: "bg-bad-soft text-bad hover:brightness-95",
+  danger: "border border-transparent bg-bad-soft text-bad hover:brightness-95",
 };
 
 interface Common {

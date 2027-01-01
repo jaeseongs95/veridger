@@ -13,6 +13,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.shell.core.command.CommandRegistry;
+import org.veridger.files.CommandWords;
 
 /**
  * The answer to a command line that asks for help or for the version, given by the main method before the application starts:
@@ -65,7 +66,7 @@ public final class CliHelp {
         if (HELP_WORDS.contains(args[0])) {
             return Optional.of(List.copyOf(commands));
         }
-        if (!List.of(args).subList(1, args.length).contains(HELP_OPTION)) {
+        if (!CommandWords.beforeEndOfOptions(args).contains(HELP_OPTION)) {
             return Optional.empty();
         }
         return commands.stream().filter(command -> Objects.equals(command.cliName(), args[0])).findFirst().map(List::of);

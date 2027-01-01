@@ -48,7 +48,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Isolated;
-import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -855,7 +854,7 @@ class BoundedTransportSessionRecoveryTest {
         when(off.existingTokenRetentionWindow()).thenReturn(TransportFixture.RETENTION_WINDOW);
         BoundedStreamableServerTransportProvider transport =
                 fixture.transport(TransportFixture.streamable(false, null), settings, clock, tokens, off);
-        McpSessions sessions = fixture.part(transport, McpSessions.class);
+        McpSessions sessions = fixture.sessions(transport);
         for (String family : List.of("fam-dead", "fam-live")) {
             assertThat(sessions.register("session-" + family, mock(McpStreamableServerSession.class), "caller", family)).isTrue();
             assertThat(sessions.remove("session-" + family, "caller").entry()).isNotNull();

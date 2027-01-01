@@ -2204,7 +2204,7 @@ def test_static_discovery_and_a_run_agree_on_what_a_literal_condition_disables(t
 
 _BOUND_AGAIN = (
     "import math as slow", "import slow.inner", "from math import pi as slow", "slow = 1", "class slow:\n    pass",
-    "try:\n    pass\nexcept OSError as slow:\n    pass", "match 1:\n    case slow:\n        pass",
+    "match 1:\n    case slow:\n        pass",
     "match [1]:\n    case [*slow]:\n        pass", "match {}:\n    case {**slow}:\n        pass",
     "def change():\n    global slow\n    slow = 1\n\n\nchange()", "def helper(size=(slow := 1)):\n    return size",
     "def helper(*, size=(slow := 1)):\n    return size", "helper = lambda size=(slow := 1): size",
@@ -2220,6 +2220,8 @@ _BOUND_ELSEWHERE = (
     # a function that nothing calls changes nothing
     "def change():\n    global slow\n    slow = 1",
     "class Helper:\n    def change(self):\n        global slow\n        slow = 1",
+    # the name of a clause that does not run keeps its value
+    "try:\n    pass\nexcept OSError as slow:\n    pass",
 )
 # in a class a name is that of the module until the class gives it a value, and the class inside does not see that value
 _BOUND_IN_A_CLASS = """slow = pytest.mark.skip
@@ -2276,6 +2278,30 @@ class TestDecorated:
 
     def test_one(self):
         pass
+
+
+class TestClauseNotRun:
+    try:
+        pass
+    except OSError as slow:
+        pass
+
+    @slow
+    def test_one(self):
+        pass
+
+
+class TestClauseRan:
+    # the clause removes the name of the class, which then is that of the module again
+    fast = pytest.mark.skip
+    try:
+        raise OSError
+    except OSError as fast:
+        pass
+
+    @fast
+    def test_one(self):
+        pass
 """
 
 
@@ -2288,7 +2314,7 @@ def test_static_discovery_knows_a_named_mark_only_while_the_module_gives_the_nam
     again = _static_tests(tmp_path, *suites("again", _BOUND_AGAIN))
     assert {statement: again[f"again.test_{i}.test_one"].get("disabled", False) for i, statement in enumerate(_BOUND_AGAIN)} == {
         statement: False for statement in _BOUND_AGAIN}
-    # a name of another scope takes nothing from the mark, as the run shows
+    # what gives the name no new value takes nothing from the mark, as the run shows
     runtime, static = _collect_runtime_and_static(tmp_path, *suites("elsewhere", _BOUND_ELSEWHERE))
     assert static == runtime
     assert [row.get("disabled", False) for row in static.values()] == [True] * len(_BOUND_ELSEWHERE)
@@ -2302,7 +2328,8 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
     assert {name.removeprefix("test_scopes."): row.get("disabled", False) for name, row in static.items()} == {
         "TestOuter.test_above": True, "TestOuter.test_slow": False, "TestOuter.test_fast": True,
         "TestOuter.TestInner.test_slow": True, "TestOuter.TestInner.test_fast": False, "TestOwnName.test_fast": False,
-        "TestMarked.test_one": False, "TestDecorated.test_one": True}
+        "TestMarked.test_one": False, "TestDecorated.test_one": True, "TestClauseNotRun.test_one": True,
+        "TestClauseRan.test_one": False}
 
 
 # each takes the mark that the name stands for where it is read, in the ways in which Python gives a name its value

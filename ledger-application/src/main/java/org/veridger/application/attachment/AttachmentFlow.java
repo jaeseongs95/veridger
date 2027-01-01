@@ -435,7 +435,7 @@ public class AttachmentFlow {
     }
 
     /** Authorizes a download request without opening the file body. */
-    public DownloadMetadata downloadMetadata(String actor, String attachmentId, int seq) {
+    public DownloadMetadata downloadMetadata(@Nullable String actor, String attachmentId, int seq) {
         var authorized = service.authorizeFile(actor, attachmentId, seq);
         var file = authorized.view().file();
         return new DownloadMetadata(authorized.reader(), new KeptFile(file.seq(), file.fileName(), file.mediaType(),
@@ -443,7 +443,7 @@ public class AttachmentFlow {
     }
 
     /** As {@link #downloadMetadata(String, String, int)} for a tool call: a missing {@code seq} is the first file (0). */
-    public DownloadMetadata requestDownload(String actor, String attachmentId, @Nullable Integer seq) {
+    public DownloadMetadata requestDownload(@Nullable String actor, String attachmentId, @Nullable Integer seq) {
         return downloadMetadata(actor, attachmentId, seq == null ? 0 : seq);
     }
 

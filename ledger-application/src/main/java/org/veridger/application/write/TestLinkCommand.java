@@ -14,7 +14,8 @@ import org.jspecify.annotations.Nullable;
  * that the case checks by its number ({@code item}). A removal and a carry name the link by its number ({@code linkNo}); a carry
  * names the item it checks from now on. Only inside {@code ledger_batch}.
  */
-public record TestLinkCommand(String operationKey, String projectId, String entity, String id, @Nullable String action,
+public record TestLinkCommand(@Nullable String operationKey, String projectId, String entity, String id,
+        @Nullable String action,
         @Nullable String milestoneId, @Nullable String milestone, @Nullable String mode, @Nullable String kind,
         @Nullable String pattern, @Nullable Integer item, @Nullable Integer linkNo, @Nullable String reason)
         implements WriteCommand {

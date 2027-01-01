@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
 import { href } from "@/lib/links";
 import { ROW_SIZES } from "@/lib/rows";
+import { useLimit } from "@/records/filters";
 import { useConfirm } from "@/ui/confirm";
 import { Button } from "@/ui/button";
 import { Disclosure, Tabs } from "@/ui/layout";
@@ -35,6 +36,7 @@ export default function MilestoneWorkspace() {
   const close = () => setDialog(null);
   const lifecycle = useLifecycle({ action: "/milestones/workspace/status", fields: shownParameters });
   const confirm = useConfirm();
+  const limit = useLimit();
   const open = m.status === "ACTIVE";
   // on a phone the ways to add an item stand at the head of the page: a line of their own pushed the first row below the screen
   const phone = device === "phone";
@@ -72,7 +74,7 @@ export default function MilestoneWorkspace() {
     // the open tab is named like the others, so that the tabs do not move when another one is opened
     return {
       label: open > 0 ? t(tab.kind === "test_case" ? "milestones.tabs.unmet" : "milestones.tabs.left", name, open) : t("milestones.tabs.all", name, tab.count),
-      href: workspaceHref(project, m.id, { kind: tab.kind }),
+      href: workspaceHref(project, m.id, { kind: tab.kind, limit }),
       current: tab.kind === kind,
     };
   };
@@ -83,7 +85,7 @@ export default function MilestoneWorkspace() {
     kind === "test_case" && !tests.gateEnabled && <span key="gateOff">{t("milestones.tests.gateOffNote")}</span>,
     kind === "test_case" && dropped > 0 && view !== "dropped" && (
       <span key="dropped">
-        {t("milestones.dropped.some", dropped)} <TextLink inText href={workspaceHref(project, m.id, { kind, view: "dropped" })}>{t("milestones.dropped.show")}</TextLink>
+        {t("milestones.dropped.some", dropped)} <TextLink inText href={workspaceHref(project, m.id, { kind, view: "dropped", limit })}>{t("milestones.dropped.show")}</TextLink>
       </span>
     ),
     kind === "test_case" && view === "dropped" && <span key="hint">{t("milestones.dropped.hint")}</span>,

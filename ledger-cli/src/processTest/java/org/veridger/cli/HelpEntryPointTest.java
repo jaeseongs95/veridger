@@ -93,6 +93,17 @@ class HelpEntryPointTest {
         assertThat(captured.getAll()).contains("Unknown command.").contains(Bundles.ENGLISH.load().getProperty("usage.header"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1755")
+    @Test
+    @DisplayName("--help after -- is the argument of the command and no request for help: install-default refuses it with exit code 2")
+    void helpAfterTheEndOfTheOptionsIsAnArgument() throws Exception {
+        Run result = run("install-default", "--", "--help");
+
+        assertThat(result.exit()).as(result.toString()).isEqualTo(ExitStatus.USAGE.code());
+        assertThat(result.out()).isEmpty();
+        assertThat(result.err()).contains(Bundles.KOREAN.load().getProperty("error.INVALID_OPTION_VALUE"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1482")
     @Test
     @DisplayName("host-update runs on the commands, messages and exit codes of the tool: a wrong command line is exit 2 with the localized reason and its usage line, a failed step is exit 1 with the report and creates no backup")

@@ -3,13 +3,19 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.application.support.LockRow.lockedWhileWaitingFor;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
@@ -17,10 +23,12 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LockRow;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -106,12 +114,12 @@ class TestScopeMoveTest {
 
     private static List<String> linkedMilestones(Scenario s, String task) {
         return s.bean(TestScopeRepository.class).links(s.projectId(), new Owner("TASK", task)).stream()
-                .map(TestScopeRepository.Link::milestoneId).distinct().toList();
+                .<String>map(link -> Objects.requireNonNull(link.milestoneId())).distinct().toList();
     }
 
     private static List<String> milestonesOfRow(Scenario s, long historyId) {
         return s.ctx().jdbc().sql("SELECT milestone_name FROM history_milestone WHERE history_id = :id ORDER BY milestone_name")
-                .param("id", historyId).query(String.class).list();
+                .param("id", historyId).query(String.class).list().stream().<String>map(Objects::requireNonNull).toList();
     }
 
     private static void retire(Scenario s, String caseId) {
@@ -355,7 +363,7 @@ class TestScopeMoveTest {
         String task = task(s, OLD, TARGET);
         write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", leaves));
 
-        held(s, unlinkCase(s, leaves, TARGET)).commitBefore(() -> write(s, move(s, "task", task, TARGET)));
+        held(s, unlinkCase(s, leaves)).commitBefore(() -> write(s, move(s, "task", task, TARGET)));
 
         assertThat(members(s, task)).containsExactly(stays);
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(leaves);
@@ -372,7 +380,7 @@ class TestScopeMoveTest {
         String task = task(s, OLD, TARGET);
         write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", leaves));
 
-        held(s, move(s, "task", task, TARGET)).commitBefore(() -> write(s, unlinkCase(s, leaves, TARGET)));
+        held(s, move(s, "task", task, TARGET)).commitBefore(() -> write(s, unlinkCase(s, leaves)));
 
         assertThat(members(s, task)).containsExactly(stays);
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(leaves);
@@ -418,12 +426,94 @@ class TestScopeMoveTest {
         assertThat(members(s, task)).containsExactly(one);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10786")
+    @Test
+    @DisplayName("a batch that moves a scope pins the summaries of the milestone it leaves and of its target in the order of "
+            + "their ids, whichever of the two it leaves: while it waits for the first it does not hold the second")
+    void aBatchMovePinsBothMilestonesInOneOrder(Scenario s) throws Exception {
+        milestones(s);
+        String one = TestRuns.newCase(s, "o::one", OLD, TARGET).id();
+        List<String> ascending = Stream.of(OLD, TARGET).sorted(Comparator.comparing(name -> milestoneId(s, name))).toList();
+        String low = ascending.getFirst();
+        String high = ascending.getLast();
+
+        for (List<String> direction : List.of(List.of(low, high), List.of(high, low))) {
+            String task = task(s, OLD, TARGET);
+            write(s, add(s, task, direction.getFirst(), "INCLUDE", "CASE", one));
+            List<LockRow> rows = Stream.of(low, high)
+                    .map(name -> new LockRow("test_ms_summary", "milestone_id", milestoneId(s, name))).toList();
+
+            assertThat(lockedWhileWaitingFor(s, rows, 0, () -> write(s, move(s, "task", task, direction.getLast()))))
+                    .as("from %s to %s", direction.getFirst(), direction.getLast()).containsExactly(rows.getFirst());
+
+            assertThat(linkedMilestones(s, task)).containsExactly(milestoneId(s, direction.getLast()));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10787")
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"a link added to the scope", "the case linked to the milestone",
+            "all active cases linked to the milestone"})
+    @DisplayName("a case that a scope lost in one milestone and gets back in another, after it was moved there, leaves the "
+            + "taken-out list of the first one too, while what the milestone itself lost stays")
+    void aCaseThatComesBackElsewhereLeavesTheList(String how, Scenario s) {
+        milestones(s);
+        String stays = TestRuns.newCase(s, "b::stays", OLD, TARGET).id();
+        String back = TestRuns.newCase(s, "b::back", OLD).id();
+        String task = task(s, OLD, TARGET);
+        write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", back));
+        String oldId = milestoneId(s, OLD);
+        String targetId = milestoneId(s, TARGET);
+        TestRuns.unlink(s, "b::back", oldId);
+        moved(s, task, TARGET);
+        TestScopeDropRepository drops = s.bean(TestScopeDropRepository.class);
+        assertThat(drops.ofMilestone(oldId, List.of(back))).extracting(d -> d.owner().entity())
+                .containsExactly("MILESTONE", "TASK");
+        BatchOpInput.Link linkBack = new BatchOpInput.Link("test_case_milestone", back, targetId, Scenario.REASON, false);
+
+        switch (how) {
+            case "a link added to the scope" -> {
+                write(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null,
+                        2, Scenario.REASON));
+                write(s, linkBack);
+                write(s, add(s, task, TARGET, "INCLUDE", "CASE", back));
+            }
+            case "the case linked to the milestone" -> write(s, linkBack);
+            default -> s.bean(ConsoleTestService.class).bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), targetId,
+                    Scenario.uuid());
+        }
+
+        assertThat(members(s, task)).containsExactlyInAnyOrder(stays, back);
+        assertThat(drops.ofMilestone(oldId, List.of(back))).extracting(d -> d.owner().entity()).containsExactly("MILESTONE");
+        assertThat(drops.ofMilestone(targetId, List.of(back))).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10788")
+    @Test
+    @DisplayName("a move of the scope of verified work keeps nothing for a reviewer, as a change of its links does")
+    void aMoveOfVerifiedWorkKeepsNothingAsDropped(Scenario s) {
+        milestones(s);
+        String stays = TestRuns.newCase(s, "v::stays", OLD, TARGET).id();
+        String onlyOld = TestRuns.newCase(s, "v::only_old", OLD).id();
+        String task = task(s, OLD, TARGET);
+        write(s, add(s, task, OLD, "INCLUDE", "CASE", stays), add(s, task, OLD, "INCLUDE", "CASE", onlyOld));
+        TestRuns.publish(s, OLD, "PASS", "v::stays", "v::only_old");
+        finish(s, task);
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
+                s.move("task", task, s.task(task).version(), "VERIFIED", Scenario.EVIDENCE)));
+
+        WriteResult.TestLinkResult result = moved(s, task, TARGET);
+
+        assertThat(result.dropped()).containsExactly(onlyOld);
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
+    }
+
     private static HeldTransaction<List<WriteResult>> held(Scenario s, BatchOpInput operation) {
         return HeldTransaction.start(s.ctx(), () -> write(s, operation));
     }
 
-    private static BatchOpInput.Link unlinkCase(Scenario s, String caseId, String milestone) {
-        return new BatchOpInput.Link("test_case_milestone", caseId, milestoneId(s, milestone), Scenario.REASON, true);
+    private static BatchOpInput.Link unlinkCase(Scenario s, String caseId) {
+        return new BatchOpInput.Link("test_case_milestone", caseId, milestoneId(s, TARGET), Scenario.REASON, true);
     }
 
     /** A verified task of the old and the target milestone, whose case passed in both, so either milestone can be closed. */

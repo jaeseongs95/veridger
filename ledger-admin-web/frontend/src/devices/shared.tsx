@@ -123,7 +123,11 @@ export function Flash({ className }: { className: string }) {
 export const MAIN_ID = "main";
 
 export const SkipLink = () => (
-  <a href={`#${MAIN_ID}`} className="sr-only z-50 rounded-md bg-surface px-4 py-2 shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+  // not-sr-only takes the padding away, so the padding and the height are those of the focused link
+  <a
+    href={`#${MAIN_ID}`}
+    className="sr-only z-50 rounded-md bg-surface shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:flex focus:min-h-11 focus:items-center focus:px-4 focus:py-2"
+  >
     {t("nav.skip")}
   </a>
 );

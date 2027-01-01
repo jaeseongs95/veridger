@@ -210,7 +210,7 @@ class RecordCoverageTest {
         TestRuns.publish(s, MILESTONE, "PASS", "r::one");
         String one = TestRuns.caseId(s, "r::one");
         String spec = specIn(s, "reworded", "1. The total is summed\n");
-        int linkNo = link(s, "spec", spec, one, 1).linkNo();
+        int linkNo = Objects.requireNonNull(link(s, "spec", spec, one, 1).linkNo());
         assertThat(row(s, spec).standing()).isEqualTo(Standing.CONFIRMED);
 
         edit(s, spec, "1. The total is summed with taxes\n");
@@ -869,7 +869,7 @@ class RecordCoverageTest {
         TestRuns.enable(s, MILESTONE);
         TestRuns.sync(s, MILESTONE, "n::one");
         String spec = specIn(s, "unlinked item", "1. Pays\n2. Ships\n");
-        int first = link(s, "spec", spec, TestRuns.caseId(s, "n::one"), 1).linkNo();
+        int first = Objects.requireNonNull(link(s, "spec", spec, TestRuns.caseId(s, "n::one"), 1).linkNo());
         edit(s, spec, "1. Ships\n");
 
         carry(s, spec, first);
@@ -946,7 +946,7 @@ class RecordCoverageTest {
         TestRuns.sync(s, MILESTONE, "c::one", "c::two");
         TestRuns.publish(s, MILESTONE, "PASS", "c::one", "c::two");
         String spec = specIn(s, "lost item", "1. Pays\n2. Ships\n");
-        int first = link(s, "spec", spec, TestRuns.caseId(s, "c::one"), 1).linkNo();
+        int first = Objects.requireNonNull(link(s, "spec", spec, TestRuns.caseId(s, "c::one"), 1).linkNo());
         link(s, "spec", spec, TestRuns.caseId(s, "c::two"), 2);
         edit(s, spec, "1. Ships\n");
         assertThat(row(s, spec).droppedItems()).isEqualTo(1);
@@ -1020,10 +1020,10 @@ class RecordCoverageTest {
         coverageGated(s, "z::one");
         String one = TestRuns.caseId(s, "z::one");
         String before = specIn(s, "reworded before", "1. The total is summed\n");
-        int beforeLink = link(s, "spec", before, one, 1).linkNo();
+        int beforeLink = Objects.requireNonNull(link(s, "spec", before, one, 1).linkNo());
         edit(s, before, "1. The total is summed with taxes\n");
         String within = specIn(s, "reworded within", "1. The total is summed\n");
-        int withinLink = link(s, "spec", within, one, 1).linkNo();
+        int withinLink = Objects.requireNonNull(link(s, "spec", within, one, 1).linkNo());
         long withinVersion = s.spec(within).version();
 
         batch(s, carryOp(s, before, beforeLink), batchDelivery(s, "spec", before, s.spec(before).version()));

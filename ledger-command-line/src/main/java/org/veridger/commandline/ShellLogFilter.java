@@ -21,7 +21,7 @@ final class ShellLogFilter extends TurboFilter {
     private static final String WRITES_THE_LINE = DefaultCommandParser.class.getName();
 
     /** Adds the filter to the logging of this process unless it is there; a new start of the logging removes it. */
-    static void install() {
+    static synchronized void install() {
         if (LoggerFactory.getILoggerFactory() instanceof LoggerContext context
                 && context.getTurboFilterList().stream().noneMatch(ShellLogFilter.class::isInstance)) {
             var filter = new ShellLogFilter();

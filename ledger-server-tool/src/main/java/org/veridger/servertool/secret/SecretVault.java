@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.veridger.commandline.ProcessUser;
 
 /**
  * The secrets of the installation as the commands see them: a secret is stored, looked for and read by its name, and the

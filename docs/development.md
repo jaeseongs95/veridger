@@ -323,9 +323,9 @@ changed packages once. When the build fails, no group starts and the required ch
 
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
 runs of every branch and pull request restore. It holds no downloaded library: those are in the entry of `.gradle/libraries`. Every
-other run, pull requests included, only reads it. The configuration cache is no part of it. The build job and each test group
-keep their own, under the key of the libraries, the job, the group and `gradle.properties`; Gradle encrypts it with the secret
-`GRADLE_ENCRYPTION_KEY`, and a run without that secret keeps none. When a release is merged,
+other run, pull requests included, only reads it. The configuration cache is no part of it, and no run keeps it for a later
+one: its entries refer to files of the Gradle home that only the run that wrote them has, so a later run throws them away and
+every job configures the build itself. When a release is merged,
 `.github/workflows/main-checks.yml` runs the repository checks on `main`, so the caches that every run restores are those of
 the latest release.
 

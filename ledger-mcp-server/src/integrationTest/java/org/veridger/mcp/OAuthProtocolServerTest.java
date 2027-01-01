@@ -206,21 +206,27 @@ class OAuthProtocolServerTest {
         String revokedSession = rawHttp.openSession(Header.bearer(revoked.accessToken()));
         String liveSession = rawHttp.openSession(Header.bearer(live.accessToken()));
 
-        BlockingQueue<String> revokedStream = listen(revokedSession, revoked.accessToken());
-        awaitListening(revokedStream);
-        BlockingQueue<String> liveStream = listen(liveSession, live.accessToken());
-        awaitListening(liveStream);
+        try {
+            BlockingQueue<String> revokedStream = listen(revokedSession, revoked.accessToken());
+            awaitListening(revokedStream);
+            BlockingQueue<String> liveStream = listen(liveSession, live.accessToken());
+            awaitListening(liveStream);
 
-        HttpAnswer<String> revocation = postForm("/oauth/revoke", Map.of("client_id", clientId,
-                "token", Objects.requireNonNull(revoked.refreshToken()), "token_type_hint", "refresh_token"));
-        assertThat(revocation.statusCode()).isEqualTo(200);
+            HttpAnswer<String> revocation = postForm("/oauth/revoke", Map.of("client_id", clientId,
+                    "token", Objects.requireNonNull(revoked.refreshToken()), "token_type_hint", "refresh_token"));
+            assertThat(revocation.statusCode()).isEqualTo(200);
 
-        transport.notifyClients("notifications/tools/list_changed", Map.of("after", "revocation")).block();
+            transport.notifyClients("notifications/tools/list_changed", Map.of("after", "revocation")).block();
 
-        assertThat(nextRevocation(liveStream)).as("the stream of the live family").startsWith("data:");
-        assertThat(nextRevocation(revokedStream)).as("the stream of the revoked family").isEqualTo(END);
-        assertThat(rawHttp.callTool(revokedSession, "ledger_projects", Map.of(),
-                Header.bearer(revoked.accessToken())).status()).isEqualTo(401);
+            assertThat(nextRevocation(liveStream)).as("the stream of the live family").startsWith("data:");
+            assertThat(nextRevocation(revokedStream)).as("the stream of the revoked family").isEqualTo(END);
+            assertThat(rawHttp.callTool(revokedSession, "ledger_projects", Map.of(),
+                    Header.bearer(revoked.accessToken())).status()).isEqualTo(401);
+        } finally {
+            // ends the streams and their reading threads; the session of the revoked family has lost its stream already
+            rawHttp.delete("/mcp", Header.bearer(live.accessToken()), Header.session(liveSession));
+            rawHttp.delete("/mcp", Header.bearer(revoked.accessToken()), Header.session(revokedSession));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0736")
@@ -250,12 +256,17 @@ class OAuthProtocolServerTest {
         assertThat(initialize.header("Set-Cookie")).isEmpty();
         String sessionId = initialize.header("Mcp-Session-Id").orElseThrow();
         rawHttp.initialized(sessionId, bearer);
-        Reply tools = rawHttp.listTools(sessionId, bearer);
-        assertThat(tools.status()).isEqualTo(200);
-        assertThat(tools.header("Set-Cookie")).isEmpty();
-        assertThat(tools.payload()).contains("ledger_projects");
-        awaitListening(listen(sessionId, token.accessToken()));
+        try {
+            Reply tools = rawHttp.listTools(sessionId, bearer);
+            assertThat(tools.status()).isEqualTo(200);
+            assertThat(tools.header("Set-Cookie")).isEmpty();
+            assertThat(tools.payload()).contains("ledger_projects");
+            awaitListening(listen(sessionId, token.accessToken()));
 
-        assertThat(ServletSessions.created(context)).as("servlet sessions made by the OAuth MCP session").isEqualTo(before);
+            assertThat(ServletSessions.created(context)).as("servlet sessions made by the OAuth MCP session")
+                    .isEqualTo(before);
+        } finally {
+            rawHttp.delete("/mcp", bearer, Header.session(sessionId));
+        }
     }
 }
