@@ -182,7 +182,10 @@ class UiOverhaulTest {
     @DisplayName("UI-05: successful project creation sets a flash message for the redirected page")
     void ui05_flashFeedbackOnRedirect() throws Exception {
         Browser browser = Browser.signedIn(mvc);
-        MultiValueMap<String, String> valid = Form.of("id", "ui-flash-proj", "code", "UIFLASH", "title", "Flash Project");
+        // a project of its own beside the one of the seeds, which makes the name unique
+        Seeded seed = seeds.project();
+        MultiValueMap<String, String> valid = Form.of("id", seed.project() + "-flash", "code", seed.code() + "_FLASH",
+                "title", "Flash Project");
 
         browser.perform(browser.form("/projects", valid, browser.csrfOf("/projects")))
                 .andExpect(status().is3xxRedirection())

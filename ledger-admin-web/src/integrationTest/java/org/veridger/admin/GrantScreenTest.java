@@ -100,13 +100,14 @@ class GrantScreenTest {
                 .andExpect(status().is3xxRedirection());
         browser.perform(browser.form("/grants/revoke", Form.of("author", author, "project", project.project(), "scope",
                 "task_create"), browser.csrfOf("/grants"))).andExpect(status().is3xxRedirection());
-        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", "AUDITED", "nameKo", "감사",
+        String audited = "AUDITED_" + project.code();
+        browser.perform(browser.form("/codes", Form.of("group", "ISSUE_CATEGORY", "code", audited, "nameKo", "감사",
                 "nameEn", "Audited", "state", "ACTIVE"), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
 
         List<@Nullable String> rows = jdbc.sql("SELECT operation || ' ' || actor FROM owner_audit WHERE subject IN (:subjects) "
                 + "ORDER BY id").param("subjects", List.of(author + "|" + project.project(), author,
-                        "ISSUE_CATEGORY/AUDITED")).query(String.class).list();
+                        "ISSUE_CATEGORY/" + audited)).query(String.class).list();
         assertThat(rows).containsExactly("GRANT_ISSUED token:owner", "SESSION_ALIAS_SET token:owner",
                 "GRANT_REVOKED token:owner", "CODE_SET token:owner");
         assertThat(grants.live(author)).allMatch(g -> "user:owner".equals(g.grantedBy().value()));
