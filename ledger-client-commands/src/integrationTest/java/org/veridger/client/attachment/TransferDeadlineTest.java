@@ -27,7 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,9 +54,13 @@ class TransferDeadlineTest {
     private static final Duration HANG = Duration.ofSeconds(60);
 
     // a server of this test never answers: the end of the client does not wait for it
-    @AutoClose("shutdownNow")
     private final HttpClient client = HttpConnections.clientOfThisProcess();
     private final TransferHttp transfer = new TransferHttp(JsonMapper.builder().build(), client, TransferHttp.busyWaits());
+
+    @AfterEach
+    void endTheClient() {
+        client.shutdownNow();
+    }
 
     private void call(String url) {
         call(url, LIMIT);

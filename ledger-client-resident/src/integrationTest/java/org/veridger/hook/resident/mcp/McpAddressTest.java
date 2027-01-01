@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.apache.catalina.connector.ClientAbortException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,13 +60,17 @@ class McpAddressTest {
     private static final String TOKEN = "the-token-of-the-server";
     private static final String CALL = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"note\":\"한글\"}";
 
-    @AutoClose("shutdownNow")
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
     private final RunningProgram program;
     @AutoClose
     private final FakeServer server = new FakeServer();
     private Agent agent;
+
+    @AfterEach
+    void endTheClientOfTheTest() {
+        http.shutdownNow();
+    }
 
     McpAddressTest(@TempDir Path home) throws Exception {
         program = RunningProgram.start(RunningProgram.state(home));

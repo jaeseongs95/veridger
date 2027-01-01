@@ -48,7 +48,7 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -72,8 +72,12 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("INT")
 class OAuthAccessTokenProviderBoundaryTest {
 
-    @AutoClose("shutdownNow")
     private final HttpClient ofThisProcess = HttpConnections.clientOfThisProcess();
+
+    @AfterEach
+    void endTheClientOfThisProcess() {
+        ofThisProcess.shutdownNow();
+    }
 
     /** How long one request of an impatient provider may take. */
     private static final Duration REQUEST_TIME = Duration.ofSeconds(2);
