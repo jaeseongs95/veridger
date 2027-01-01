@@ -164,7 +164,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
-@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+// for the class: the token policy is set in a helper, where a method's lock does not reach
+@ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class TimeZoneTest {
 
     private static final Instant I = Instant.parse("2026-11-05T10:00:00.123456Z");
