@@ -141,6 +141,28 @@ class VeridgerRunPartsTest {
         assertThat(results).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD12")
+    @Test
+    @DisplayName("a join with one output whose path is refused for its text fails with the reason and replaces the file of the run "
+            + "before at the other output, whichever of the two it is")
+    void anOutputWithAnUnusablePathDoesNotKeepTheOtherOne() throws IOException {
+        ManifestFiles.write(parts.resolve("jvm-1" + VeridgerRunParts.MANIFEST),
+                "{\"format_version\":3,\"kind\":\"test\",\"name\":\"of this run\",\"case_kind\":\"UNIT\"}\n");
+        result(parts, "jvm-1", 1);
+        // a device name of Windows, which the adapter refuses on every system
+        Path unusable = parts.resolve("NUL.ndjson");
+
+        Path results = Files.writeString(parts.resolve("results.ndjson"), "of the run before");
+        assertThatIOException().isThrownBy(() -> VeridgerRunParts.join(List.of(parts), unusable, results, "tool"))
+                .withMessageContaining("reserved device name");
+        assertThat(Files.readString(results)).contains("SHOP-TC-UNIT-0001").doesNotContain("of the run before");
+
+        Path manifest = Files.writeString(parts.resolve("manifest.ndjson"), "of the run before");
+        assertThatIOException().isThrownBy(() -> VeridgerRunParts.join(List.of(parts), manifest, unusable, "tool"))
+                .withMessageContaining("reserved device name");
+        assertThat(Files.readString(manifest)).contains("of this run").doesNotContain("of the run before");
+    }
+
     /** Writes the part with the results of one JVM: one test case that passed, numbered {@code number}. */
     private static void result(Path folder, String jvm, int number) throws IOException {
         ManifestFiles.write(folder.resolve(jvm + VeridgerRunParts.RESULTS),
