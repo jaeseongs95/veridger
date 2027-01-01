@@ -8,8 +8,11 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Properties;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -23,7 +26,7 @@ import org.veridger.testing.OwnerOnlyFiles;
 import org.veridger.testplatform.database.TestSql;
 
 /**
- * The installation that an upgrade from release 18.3.0 finds, and a clock that the tests move. The files under
+ * The installation that an upgrade from release 18.3.0 finds, and a clock that stands still. The files under
  * {@code oauth-18.3.0} were made once by that release: its signing key file, the rows it stored and the tokens it gave
  * out. The key signs nothing but these test files.
  */
@@ -51,11 +54,33 @@ public class OAuthContractInfrastructure {
         return issued;
     }
 
+    /**
+     * Puts the clients of release 18.3.0 and what belongs to them back as it left them, for a test that spends them.
+     * The signing key stays: the server holds it, and no test changes it.
+     */
+    public static void putClientsBack(TestSql jdbc) {
+        Properties issued = issued();
+        OAuthRows.forget(jdbc, issued.getProperty("public.client-id"));
+        OAuthRows.forget(jdbc, issued.getProperty("confidential.client-id"));
+        statements().filter(statement -> !statement.contains("INSERT INTO oauth_signing_key"))
+                .forEach(statement -> jdbc.sql(statement).update());
+    }
+
+    /** The statements of the rows that release 18.3.0 left. */
+    private static Stream<String> statements() {
+        try (InputStream rows = resource("rows.sql")) {
+            return Stream.of(new String(rows.readAllBytes(), StandardCharsets.UTF_8).split(";\r?\n"));
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    /** A clock that stands still, so no test moves the time that another one reads. */
     @Bean
     @Primary
-    MutableTestClock contractClock() {
+    Clock contractClock() {
         // within the two minutes of the authorization code that release 18.3.0 left unused
-        return new MutableTestClock(ISSUED_AT.plusSeconds(10));
+        return Clock.fixed(ISSUED_AT.plusSeconds(10), ZoneOffset.UTC);
     }
 
     /** Puts the key file and the rows in place before the server reads its keys. */
@@ -70,11 +95,7 @@ public class OAuthContractInfrastructure {
                 OwnerOnlyFiles.write(keys.resolve(KEY_ID + ".ed25519"), key.readAllBytes());
             }
             JdbcTemplate jdbc = TestSql.template(dataSource);
-            try (InputStream rows = resource("rows.sql")) {
-                for (String statement : new String(rows.readAllBytes(), StandardCharsets.UTF_8).split(";\r?\n")) {
-                    jdbc.execute(statement);
-                }
-            }
+            statements().forEach(jdbc::execute);
         };
     }
 

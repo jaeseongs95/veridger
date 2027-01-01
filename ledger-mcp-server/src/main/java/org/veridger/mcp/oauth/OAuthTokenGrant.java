@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.io.Serial;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,7 @@ final class OAuthTokenGrant implements AuthenticationConverter, AuthenticationPr
 
     private static final class GrantToken extends AbstractAuthenticationToken {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient OAuthClientAuthentication.ClientToken client;

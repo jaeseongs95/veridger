@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.mcp.support.OAuthWire.JSON;
 import static org.veridger.mcp.support.OAuthWire.noStore;
 
+import java.time.Clock;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,7 +21,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpOAuthContractTest;
-import org.veridger.mcp.support.MutableTestClock;
 import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.OAuthWire;
 import org.veridger.mcp.support.OAuthWire.Answer;
@@ -47,7 +47,7 @@ class OAuthGrantContractTest {
     private final JsonMapper json;
     private final OAuthRows rows;
 
-    OAuthGrantContractTest(JsonMapper json, TestSql jdbc, MutableTestClock clock) {
+    OAuthGrantContractTest(JsonMapper json, TestSql jdbc, Clock clock) {
         this.json = json;
         this.rows = new OAuthRows(jdbc, clock);
     }

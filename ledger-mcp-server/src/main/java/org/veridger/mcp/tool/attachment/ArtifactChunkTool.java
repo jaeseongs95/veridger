@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.attachment;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -30,7 +31,7 @@ public class ArtifactChunkTool implements ToolAdapter {
             @McpToolParam(description = "param.artifact_sequence") Long sequence,
             @McpToolParam(description = "param.artifact_data") String data,
             @McpToolParam(description = "param.artifact_chunk_sha256") String chunkSha256,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return AttachmentOutputs.of(chunks.chunk(_hostAttestation, uploadId, sequence, data, chunkSha256));
     }
 }

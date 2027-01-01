@@ -10,6 +10,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,7 +22,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpOAuthContractTest;
-import org.veridger.mcp.support.MutableTestClock;
 import org.veridger.mcp.support.OAuthRows;
 import org.veridger.mcp.support.OAuthWire;
 import org.veridger.mcp.support.OAuthWire.Answer;
@@ -42,10 +42,12 @@ class OAuthLoggingTest {
     private int port;
 
     private final JsonMapper json;
+    private final TestSql jdbc;
     private final OAuthRows rows;
 
-    OAuthLoggingTest(JsonMapper json, TestSql jdbc, MutableTestClock clock) {
+    OAuthLoggingTest(JsonMapper json, TestSql jdbc, Clock clock) {
         this.json = json;
+        this.jdbc = jdbc;
         this.rows = new OAuthRows(jdbc, clock);
     }
 
@@ -88,6 +90,14 @@ class OAuthLoggingTest {
         Answer registered = wire.send("POST", "/oauth/register", JSON, "{\"redirect_uris\":[\"" + OAuthRows.REDIRECT
                 + "\"],\"token_endpoint_auth_method\":\"client_secret_basic\"}");
         String clientId = wire.tree(registered).get("client_id").stringValue();
+        try {
+            useTheClient(wire, registered, clientId, credentials);
+        } finally {
+            OAuthRows.forget(jdbc, clientId);
+        }
+    }
+
+    private void useTheClient(OAuthWire wire, Answer registered, String clientId, List<String> credentials) {
         String secret = wire.tree(registered).get("client_secret").stringValue();
         String basic = OAuthWire.basic(clientId, secret);
         String code = rows.code(clientId);

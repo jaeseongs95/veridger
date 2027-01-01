@@ -4,6 +4,7 @@ package org.veridger.mcp.tool.read;
 
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.context.MessageSource;
@@ -32,11 +33,11 @@ public class LedgerCodesTool implements ToolAdapter {
     @McpTool(name = "ledger_codes", description = "tool.ledger_codes", generateOutputSchema = true)
     public ReadOutputs.CodeItems codes(
             @McpToolParam(description = "param.code_group", required = false)
-            @Choice(from = {CodeGroup.class, StateGroup.class}) String group,
-            @McpToolParam(description = "param.include_inactive", required = false) Boolean include_inactive,
-            @McpToolParam(description = "param.max_rows", required = false) Integer max_rows,
-            @McpToolParam(description = "param.cursor", required = false) String cursor,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @Choice(from = {CodeGroup.class, StateGroup.class}) @Nullable String group,
+            @McpToolParam(description = "param.include_inactive", required = false) @Nullable Boolean include_inactive,
+            @McpToolParam(description = "param.max_rows", required = false) @Nullable Integer max_rows,
+            @McpToolParam(description = "param.cursor", required = false) @Nullable String cursor,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         CatalogService.CodesWithStates answer = reads.codes(_hostAttestation,
                 new CatalogService.CodesQuery(group, include_inactive, max_rows, cursor));
         ReadOutputs.Items<ReadOutputs.CodeRow> page = ReadOutputs.page(answer.page(), ReadOutputs::codeRow);

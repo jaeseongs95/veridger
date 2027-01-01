@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -31,16 +32,16 @@ public class LedgerRulesTool implements ToolAdapter {
     public WorkRuleOutputs.Rules readRules(
             @McpToolParam(description = "param.rules_project") String project,
             @McpToolParam(description = "param.rules_phase", required = false)
-            @Choice(from = WorkRulePhase.class) String phase,
+            @Choice(from = WorkRulePhase.class) @Nullable String phase,
             @McpToolParam(description = "param.rules_role", required = false)
-            @Choice(from = WorkRuleRole.class) String role,
-            @McpToolParam(description = "param.rules_include_text", required = false) Boolean include_text,
-            @McpToolParam(description = "param.rules_since_rev", required = false) Long since_rev,
+            @Choice(from = WorkRuleRole.class) @Nullable String role,
+            @McpToolParam(description = "param.rules_include_text", required = false) @Nullable Boolean include_text,
+            @McpToolParam(description = "param.rules_since_rev", required = false) @Nullable Long since_rev,
             @McpToolParam(description = "param.rules_format", required = false)
-            @Choice(from = WorkRuleFormat.class) String format,
+            @Choice(from = WorkRuleFormat.class) @Nullable String format,
             @McpToolParam(description = "param.rules_lang", required = false)
-            @Choice(from = ExportLanguage.class) String lang,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @Choice(from = ExportLanguage.class) @Nullable String lang,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WorkRuleOutputs.rules(reads.rules(_hostAttestation, project, phase, role, include_text, since_rev,
                 format, lang));
     }

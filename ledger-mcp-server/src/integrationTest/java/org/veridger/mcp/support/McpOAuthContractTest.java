@@ -14,7 +14,7 @@ import org.springframework.test.context.TestPropertySource;
 /**
  * A test class of the OAuth HTTP contract: the server of {@link McpOAuthServerTest} with no allowed origin, a clock
  * that stands still and the keys, rows and tokens that release 18.3.0 left ({@link OAuthContractInfrastructure}). The
- * classes share one server and change its settings and its clock, so they run one after another.
+ * classes share one server and change its settings, so they run one after another.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

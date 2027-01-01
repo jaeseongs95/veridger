@@ -112,8 +112,8 @@ final class TransportFixture implements AfterEachCallback {
     }
 
     /** The part of the container of the transport. */
-    <T> T part(BoundedStreamableServerTransportProvider transport, Class<T> type) {
-        return opened.get(transport).getBean(type);
+    McpSessions sessions(BoundedStreamableServerTransportProvider transport) {
+        return opened.get(transport).getBean(McpSessions.class);
     }
 
     @Override

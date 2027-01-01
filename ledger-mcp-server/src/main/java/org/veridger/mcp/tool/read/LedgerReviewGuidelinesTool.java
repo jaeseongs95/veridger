@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.read;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -24,8 +25,8 @@ public class LedgerReviewGuidelinesTool implements ToolAdapter {
 
     @McpTool(name = "ledger_review_guidelines", description = "tool.ledger_review_guidelines", generateOutputSchema = true)
     public ReadOutputs.ReviewGuidelines reviewGuidelines(
-            @McpToolParam(description = "param.review_guidelines_part", required = false) Integer part,
-            @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
+            @McpToolParam(description = "param.review_guidelines_part", required = false) @Nullable Integer part,
+            @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return ReadOutputs.reviewGuidelines(guidelines.part(_hostAttestation, part));
     }
 }

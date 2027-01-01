@@ -7,10 +7,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.Filter;
+import jakarta.servlet.ServletInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -20,6 +22,8 @@ import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.DelegatingServletInputStream;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -100,6 +104,30 @@ final class OAuthEndpoints implements AutoCloseable {
         MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post("/oauth/register")
                 .contentType(MediaType.APPLICATION_JSON);
         return perform(body == null ? request : request.content(body));
+    }
+
+    /** {@code POST /oauth/register} with a body of a declared length whose reading fails. */
+    MockHttpServletResponse registerLosing(IOException failure) throws Exception {
+        return mvc.perform(servlet -> {
+            MockHttpServletRequest request = new MockHttpServletRequest(servlet, "POST", "/oauth/register") {
+                @Override
+                public long getContentLengthLong() {
+                    return 10;
+                }
+
+                @Override
+                public ServletInputStream getInputStream() {
+                    return new DelegatingServletInputStream(new InputStream() {
+                        @Override
+                        public int read() throws IOException {
+                            throw failure;
+                        }
+                    });
+                }
+            };
+            request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            return request;
+        }).andReturn().getResponse();
     }
 
     /** A policy of a server at {@code https://mcp.example.test}. */

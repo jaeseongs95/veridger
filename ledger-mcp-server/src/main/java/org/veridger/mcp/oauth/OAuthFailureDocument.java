@@ -44,7 +44,8 @@ final class OAuthFailureDocument implements Filter {
         return new HttpServletRequestWrapper(request) {
             @Override
             public String getRequestURI() {
-                return (String) request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
+                return request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI) instanceof String path
+                        ? path : super.getRequestURI();
             }
         };
     }
