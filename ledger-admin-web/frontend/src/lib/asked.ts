@@ -79,3 +79,6 @@ export function stepAsAsked(address: string, shown: string): string {
   const same = [link, parted(shown)[1]].some((one) => withoutPlace(one).toString() === next);
   return same ? address : `${path}?${next}`;
 }
+
+/** Whether two lists of chosen values ask for the same: neither their order nor a value given twice matters. */
+export const sameChoices = (one: string[], other: string[]): boolean => one.every((value) => other.includes(value)) && other.every((value) => one.includes(value));

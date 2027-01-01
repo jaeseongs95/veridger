@@ -25,7 +25,7 @@ export const onOwnNetwork = (): boolean => !savesData() && ["wifi", "ethernet"].
  * An address that starts something or costs something outside the ledger when it is asked for: a sign-in, a download, the end of
  * the session, the completion of a consent, or the updates, whose page asks the release server.
  */
-export const startsSomething = (address: string): boolean => /^\/(reauth|api|logout|updates|oauth2?\/(authoriz|complete))|\/download/.test(address);
+export const startsSomething = (address: string): boolean => /^\/(reauth|api|logout|updates|oauth2?\/(authoriz|complete))/.test(address) || address.includes("/download");
 
 /**
  * After the first page: the code of the other pages one after the other, then the pages of the menu one after the other. What the

@@ -3,7 +3,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
-import { askedFor, useAsked } from "@/lib/asked";
+import { askedFor, sameChoices, useAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import type { Query } from "@/lib/links";
 import { SearchBox } from "@/records/controls";
@@ -50,7 +50,7 @@ function MultiPill({ filter, open, atOnce }: { filter: SelectFilter; open: (chan
     if (opened || !value) return;
     pressed.current = null;
     setTicked(null);
-    if ([...value].sort().join("\n") !== [...given].sort().join("\n")) open({ [filter.name]: value });
+    if (!sameChoices(value, given)) open({ [filter.name]: value });
   };
   return (
     <MultiSelect

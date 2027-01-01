@@ -79,8 +79,7 @@ export function connectRequests(first: { component: string; props: BaseProps }):
   };
   const failed = (key?: string) => {
     // an old page says by itself that it could not be checked
-    if (key === undefined && writes === 0 && isOld()) return false;
-    tellTrouble({ key: key ?? (writes > 0 ? "navigation.writeFailed" : "navigation.loadFailed"), write: writes > 0 });
+    if (key !== undefined || writes > 0 || !isOld()) tellTrouble({ key: key ?? (writes > 0 ? "navigation.writeFailed" : "navigation.loadFailed"), write: writes > 0 });
     return false;
   };
   const stops = [

@@ -4,7 +4,7 @@ import { router } from "@inertiajs/react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
-import { asAsked, askedFor } from "@/lib/asked";
+import { asAsked, askedFor, sameChoices } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href } from "@/lib/links";
@@ -21,7 +21,7 @@ function Sheet({ chosen, onClose }: { chosen: string[]; onClose: () => void }) {
   const [picked, setPicked] = useState(before);
   const apply = (scope: string[]) => {
     onClose();
-    if ([...scope].sort().join() === [...before].sort().join()) return;
+    if (sameChoices(scope, before)) return;
     const others = asAsked("/grants", {
       q: filter.q,
       host: filter.host,

@@ -31,12 +31,12 @@ final class FrontendManifest {
     }
 
     /** The part of the font that holds the Latin letters and the digits, which every page shows. */
-    private static final String LATIN = "subset.91.woff2";
+    private static final String LATIN_PART = "subset.91.woff2";
     /**
      * The parts that hold the most frequent Hangul syllables, which the Korean texts of every page need. The package numbers its
      * parts up to the most frequent one; the browser fetches the others where a text needs them.
      */
-    private static final List<String> HANGUL = List.of("subset.90.woff2", "subset.89.woff2", "subset.88.woff2");
+    private static final List<String> HANGUL_PARTS = List.of("subset.90.woff2", "subset.89.woff2", "subset.88.woff2");
 
     private final String script;
     private final List<String> latin;
@@ -48,8 +48,8 @@ final class FrontendManifest {
         Map<String, Chunks> all = new LinkedHashMap<>();
         manifest.properties().forEach(chunk -> all.put(chunk.getKey(), chunksOf(manifest, chunk.getKey())));
         this.chunks = Map.copyOf(all);
-        this.latin = fonts(manifest, List.of(LATIN));
-        this.hangul = fonts(manifest, HANGUL);
+        this.latin = fonts(manifest, List.of(LATIN_PART));
+        this.hangul = fonts(manifest, HANGUL_PARTS);
     }
 
     private static List<String> fonts(JsonNode manifest, List<String> names) {
