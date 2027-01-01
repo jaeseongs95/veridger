@@ -34,6 +34,7 @@ import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -224,8 +225,9 @@ class MilestoneReadsTest {
             return items;
         }).when(releasing).openEarlierItems(anyString(), anyLong());
         // made here, so each of its statements reads what is committed at that moment
-        StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
-                releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
+        StatsService stats = TestBeans.assemble(StatsService.class, List.of(s.bean(StatsQueryRepository.class),
+                s.bean(CommonCodeRepository.class), releasing, s.bean(ProjectAttrRepository.class),
+                s.bean(MilestoneVerdicts.class)));
 
         var readiness = stats.stats(StatsQuery.of(s.projectId(), null, "r-3")).readiness();
 
@@ -250,8 +252,9 @@ class MilestoneReadsTest {
             s.ctx().txVoid(() -> real.unlinkItem(s.projectId(), HistoryEntity.ISSUE, issue, holder));
             return real.openEarlierItems(call.getArgument(0), call.<Long>getArgument(1));
         }).when(releasing).openEarlierItems(anyString(), anyLong());
-        StatsService stats = new StatsService(s.bean(StatsQueryRepository.class), s.bean(CommonCodeRepository.class),
-                releasing, s.bean(ProjectAttrRepository.class), s.bean(MilestoneVerdicts.class));
+        StatsService stats = TestBeans.assemble(StatsService.class, List.of(s.bean(StatsQueryRepository.class),
+                s.bean(CommonCodeRepository.class), releasing, s.bean(ProjectAttrRepository.class),
+                s.bean(MilestoneVerdicts.class)));
 
         var readiness = Objects.requireNonNull(stats.stats(StatsQuery.of(s.projectId(), null, "r-2")).readiness());
 

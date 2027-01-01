@@ -16,11 +16,11 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.veridger.testformat.XmlCaseMerger;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestBeans;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -103,8 +103,8 @@ class TestIngestPublishRaceTest {
             change.apply(s, begun.milestoneId());
             return publisher.results(call.getArgument(0), call.getArgument(1));
         });
-        TestIngestService service = new TestIngestService(s.bean(TestIngestSteps.class), s.bean(TestIngestStore.class),
-                s.bean(TestIngestProperties.class), changing, XmlCaseMerger::new);
+        TestIngestService service = TestBeans.assemble(TestIngestService.class, List.of(s.bean(TestIngestSteps.class),
+                s.bean(TestIngestStore.class), s.bean(TestIngestProperties.class), changing));
 
         assertThatThrownBy(() -> service.publish(actor, command(s, null, ingestId))).satisfies(refusal("ingest_id",
                 ValidationReason.TEST_CASE_NOT_IN_MILESTONE, TestRuns.caseId(s, CHANGES)));
