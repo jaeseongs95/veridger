@@ -1284,6 +1284,10 @@ class PagesInTheBrowserTest {
         browser.open(base() + visit.path(), window[0], window[1], visit.windows().device());
         ConsolePages.drawn(browser);
         browser.settleRequests();
+        // the sign-in has nothing to open, so without this a walk whose session ended would find nothing wrong
+        if ("/login".equals(browser.evaluate("location.pathname").asString())) {
+            visit.problems().add(visit.path() + " on a " + visit.windows().device() + ": the session has ended");
+        }
         browser.evaluate(READ_ONLY_SCRIPT);
     }
 

@@ -70,6 +70,15 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** The lowest HTTP status of a refused request, and of a fault of the server. */
     private static final int REFUSAL = 400;
     private static final int SERVER_FAULT = 500;
+    /**
+     * Keeps the document that is left from asking for more: the browser takes the emulated device away from it before its scripts
+     * end, so the server would see the request of another browser and end the session.
+     */
+    private static final String ASK_NO_MORE = """
+            (() => {
+              XMLHttpRequest.prototype.send = () => {};
+              window.fetch = () => new Promise(() => {});
+            })()""";
     private static final String CSP_CAPTURE_INIT_SCRIPT = """
             (() => {
               if (window.__veridgerCspInstalled) { return; }
@@ -132,6 +141,8 @@ public final class DevToolsBrowser implements AutoCloseable {
                 // Windows gives the process of a page that is not in view the lowest priority: on a busy machine it does not get to end
                 "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
+                // what the emulation of a page does not reach, such as a worker, has the name of a desktop too
+                "--user-agent=" + Device.DESKTOP.userAgent(),
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"));
         // A thread of its own waits for the end of the browser. A thread of the common pool would be taken from the HTTP client,
@@ -364,6 +375,7 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     private void load(String url) {
+        evaluate(ASK_NO_MORE);
         CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
         call("Page.navigate", object().put("url", url));
         await(loaded);
