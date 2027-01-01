@@ -27,7 +27,7 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 
 ### Pre-deployment gates and ledger ordering
 
-- **Independent pre-deployment approval:** Deploy only releases whose milestone scope has completed independent verification (`VERIFIED`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking defects across the target release and carried-over blockers, and with all required CI and quality checks passing.
+- **Independent pre-deployment approval:** Deploy only releases whose milestone scope has completed independent verification (`VERIFIED`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking defects across the target release and carried-over blockers, and with all required CI and quality checks passing. A hotfix follows the exception of the release procedure.
 - **Chronological ledger registration:** Before starting any high-risk production deployment, schema migration, or rollback, register the deployment task in the project ledger and transition it to `ACTIVE` before modifying the host. Record execution evidence, installed version, schema state, and `/healthz` checks in chronological order rather than backfilling records after unlogged host changes.
 
 ### The key folder moves in 18.2.0
