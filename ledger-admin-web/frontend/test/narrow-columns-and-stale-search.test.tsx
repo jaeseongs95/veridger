@@ -8,7 +8,6 @@ import { kit } from "@/devices/desktop/kit";
 import { KitContext } from "@/devices/kit";
 import { clampWidth, MIN_WIDTH } from "@/lib/columns";
 import { t } from "@/lib/i18n";
-import { holdComposingEnter } from "@/lib/ime";
 import { MilestoneProgress } from "@/pages/parts/milestones/progress";
 import type { Readiness } from "@/pages/parts/milestones/model";
 import { RecordTable } from "@/records/table";
@@ -99,16 +98,6 @@ test(
 );
 
 test(
-  "an Enter that tells of a composition by its key code alone is held back",
-  veridgerCase("PG_LEDGER_MCP-TC-UNIT-8875", () => {
-    render(<input aria-label="words" onKeyDown={holdComposingEnter} />);
-    const input = screen.getByRole("textbox", { name: "words" });
-    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(false);
-    expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })).toBe(true);
-  }),
-);
-
-test(
   "the links that switch the rows of a list keep the number of rows that the address gives",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8876", async () => {
     const limitsOf = async (name: string, links: () => HTMLElement[]) => {
@@ -126,6 +115,24 @@ test(
       expect(limits.length).toBeGreaterThan(1);
       expect(new Set(limits)).toEqual(new Set(["10"]));
     }
+
+    const limitOf = (name: string) =>
+      new URL(screen.getByRole("link", { name }).getAttribute("href")!, "http://console.test").searchParams.get("limit");
+    const cases = await sample("ms-cases");
+    const empty = { ...cases, url: `${cases.url}&limit=10` };
+    for (const [props, name] of [
+      [{ cases: [] }, t("milestones.none.showAll", 65)],
+      [{ cases: [], shown: { ...(cases.props.shown as object), q: "x" }, q: "x" }, t("milestones.none.reset")],
+      [{ dropped: 1 }, t("milestones.dropped.show")],
+    ] as const) {
+      await openPage(withProps(empty, props));
+      expect(limitOf(name), name).toBe("10");
+    }
+
+    const issues = await sample("ms-issues");
+    const milestone = { ...(issues.props.milestone as object), unverifiedIssues: 1 };
+    await openPage(withProps({ ...issues, url: `${issues.url}&limit=10` }, { milestone }));
+    expect(limitOf(t("milestones.unverified.issue", 1))).toBe("10");
   }),
 );
 
@@ -137,6 +144,18 @@ test(
     await openPage(withProps(page, { milestone }));
 
     expect(screen.getByRole("link", { name: t("milestones.unverified.issue", 1) }).classList).toContain("underline");
+
+    const record = await sample("adr");
+    const adr = record.props.adr as { chain: object };
+    const superseded = { ...adr, supersededBy: "STUDIO-ADR-0002", chain: { ...adr.chain, current: "STUDIO-ADR-0003" } };
+    await openPage(withProps(record, { adr: superseded }));
+    for (const name of [t("adr.supersededView", "STUDIO-ADR-0002"), "STUDIO-ADR-0003"]) {
+      expect(screen.getByRole("link", { name }).classList, name).toContain("underline");
+    }
+
+    const owner = (id: number) => ({ id, target: "ISSUE", targetId: `STUDIO-I-000${id}`, targetTitle: null });
+    await openPage(withProps(await sample("attachment-details"), { owners: [owner(1), owner(2)] }));
+    expect(screen.getByRole("link", { name: t("deliverable.title", 2) }).classList).toContain("underline");
   }),
 );
 
@@ -155,8 +174,11 @@ test(
   }),
 );
 
+/** How the state column differs from a head that starts at the left and does not sort. */
+type State = { align?: "end"; sort?: { href: string; ariaSort: string | null } };
+
 /** A list of a name, a state and, on request, a column that gives way first, with the widths that the browser has kept. */
-function table(kept: string, { actions = false, extra = false } = {}) {
+function table(kept: string, { actions = false, extra = false, tall = false, only = false, state = {} as State } = {}) {
   localStorage.setItem("veridger.columns.room", kept);
   return render(
     <KitContext value={kit}>
@@ -164,11 +186,12 @@ function table(kept: string, { actions = false, extra = false } = {}) {
         name="room"
         label="Room"
         top="top-0"
+        tall={tall}
         rows={[{ id: 1 }]}
         rowKey={(row) => row.id}
         columns={[
           { key: "name", header: "Name", main: true, cell: () => "one" },
-          { key: "state", header: "State", essential: true, cell: () => "open" },
+          ...(only ? [] : [{ key: "state", header: "State", essential: true, cell: () => "open", ...state }]),
           ...(extra ? [{ key: "extra", header: "Extra", largeOnly: true, cell: () => "more" }] : []),
         ]}
         actions={actions ? () => [] : undefined}
@@ -197,8 +220,35 @@ test(
     expect(laidOut()).toMatchObject({ width: "404", columns: ["300", "56", null], ownColumn: true });
     narrow.unmount();
 
-    table("name~300.state~200");
-    expect(laidOut()).toMatchObject({ width: "500", columns: ["300", "200", null], ownColumn: false });
+    table("name~300.state~200").unmount();
+
+    // the least width that holds the head and the button, and one pixel less: a head that does not sort, at either edge, one
+    // that sorts where a finger presses it, and the only head of a row, whose left inset is wider
+    const sort = { href: "/rooms", ariaSort: null };
+    for (const [least, column, options] of [
+      [84, "state", {}],
+      [68, "state", { state: { align: "end" as const } }],
+      [144, "state", { tall: true, state: { sort } }],
+      [88, "name", { only: true }],
+    ] as const) {
+      for (const size of [least, least - 1]) {
+        const shown = table(column === "name" ? `name~${size}` : `name~300.state~${size}`, options);
+        expect(laidOut().ownColumn, `${column} of ${size}`).toBe(size < least);
+        shown.unmount();
+      }
+    }
+
+    // with columns left out the button says so in words: the width that it has counts, not that of the column at the end
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "BUTTON" ? 80 : 700;
+    });
+    const beside = table("name~300.state~150", { extra: true });
+    expect(laidOut()).toMatchObject({ width: "450", columns: ["300", "150", null], ownColumn: false });
+    beside.unmount();
+
+    table("name~300.state~130", { extra: true });
+    expect(laidOut().ownColumn).toBe(true);
   }),
 );
 

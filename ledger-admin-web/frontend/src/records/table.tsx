@@ -58,6 +58,8 @@ interface Seen {
   current: Record<string, number>;
   /** The table is wider than its box. */
   overflowing: boolean;
+  /** The width of the button of the columns, once it was shown. */
+  button: number;
 }
 
 type TableProps<T> = RecordsProps<T> & { tall?: boolean; top: "top-0" | "top-14" };
@@ -105,7 +107,7 @@ function Table<T>(props: TableProps<T>) {
   const keys = columns.map((column) => column.key);
 
   const table = useRef<HTMLTableElement>(null);
-  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, overflowing: false });
+  const [seen, setSeen] = useState<Seen>({ natural: {}, current: {}, overflowing: false, button: 0 });
   const [draft, setDraft] = useState<Record<string, number> | null>(null);
   const [settings, setSettings] = useState<HTMLButtonElement | null>(null);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
@@ -139,10 +141,17 @@ function Table<T>(props: TableProps<T>) {
   // its head. Both follow from chosen widths only: they hold whatever stands beside them, so the column cannot change the
   // answer.
   const last = columns.at(-1);
-  // the insets of the head, the mark that sorts it, the gap and the button, which keeps away from the edge of the width
-  const headBesideButton =
-    16 + 16 + (tall ? 44 : 24) + 4 + (left.length > 0 ? endWidth : tall ? 44 : 24) + (last?.align === "end" ? 0 : tall ? 24 : 16);
-  const narrow = !actions && settingsShown && fixed && width(last!)! < headBesideButton;
+  // the least that the last head takes with the button in it: its insets, of which the left one is wider in the first cell of a
+  // row, then what is pressed to sort it, or one letter of a head that does not sort, then the gap and the button, which
+  // keeps away from the edge of the width. The place of the button does not change its width, which is therefore measured.
+  const headBesideButton = () =>
+    (!selection && columns.length === 1 ? 16 : 12) +
+    16 +
+    (last!.sort ? (tall ? 44 : 24) : 12) +
+    4 +
+    (seen.button || (tall ? 44 : 24)) +
+    (last!.align === "end" ? 0 : tall ? 24 : 16);
+  const narrow = !actions && settingsShown && fixed && width(last!)! < headBesideButton();
   const pinned = !actions && settingsShown && fixed && (narrow || seen.overflowing);
   // Where the browser chooses the widths, a list that still does not fit, such as one in large text, has the button above the
   // right edge of its box, and its room stays in the head: a column for it would change the widths and with them the answer.
@@ -165,6 +174,8 @@ function Table<T>(props: TableProps<T>) {
       natural: fixed ? seen.natural : current,
       current,
       overflowing: fixed ? room > 0 && needed > room : table.current!.offsetWidth > room,
+      // a button that just moved to another head, or that a popup hides, has no width to tell
+      button: settings?.offsetWidth || seen.button,
     };
     // a list that does not fit leaves out a column from its end, never its number, its name, its order or one that is kept;
     // widths that the person chose make it scroll instead, so there only a column without a chosen width leaves
