@@ -13,9 +13,9 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -39,7 +39,7 @@ final class OutputLocks implements AutoCloseable {
      * The lock files that this JVM holds. No second channel is opened on one of them, for on some systems closing any channel
      * of a file releases the locks that the process holds on it. Guarded by itself.
      */
-    private static final Map<Path, OutputLocks> HELD = new HashMap<>();
+    private static final Set<Path> HELD = new HashSet<>();
 
     private final List<Path> files = new ArrayList<>();
     private final List<FileChannel> channels = new ArrayList<>();
@@ -77,9 +77,9 @@ final class OutputLocks implements AutoCloseable {
         FileChannel channel;
         try {
             file = SafeFileWriter.besideOutput(rawPath, ENDING);
-            OutputLocks holder = holderOf(file);
-            if (holder != null) {
-                return holder == this;
+            Path held = heldAs(file);
+            if (held != null) {
+                return files.contains(held);
             }
             channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
         } catch (IOException refused) {
@@ -107,16 +107,16 @@ final class OutputLocks implements AutoCloseable {
         }
         channels.add(channel);
         files.add(file);
-        HELD.put(file, this);
+        HELD.add(file);
         return true;
     }
 
-    /** Who holds the lock file in this JVM, also under another spelling of its name; null when nobody does. */
-    private static @Nullable OutputLocks holderOf(Path file) throws IOException {
-        for (Map.Entry<Path, OutputLocks> held : HELD.entrySet()) {
+    /** The name under which this JVM holds the lock file, which may be spelled otherwise; null when it does not hold it. */
+    private static @Nullable Path heldAs(Path file) throws IOException {
+        for (Path held : HELD) {
             try {
-                if (Files.isSameFile(held.getKey(), file)) {
-                    return held.getValue();
+                if (Files.isSameFile(held, file)) {
+                    return held;
                 }
             } catch (NoSuchFileException absent) {
                 LOG.log(System.Logger.Level.DEBUG, "not one file, for one of the two is not there: " + absent.getFile());

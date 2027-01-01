@@ -214,21 +214,25 @@ class DynamicCodeRulesTest {
         while (i > 0 && (isWordCharacter(text.charAt(i - 1)) || text.charAt(i - 1) == '.')) {
             i--;
         }
-        while (i > 0 && Character.isWhitespace(text.charAt(i - 1))) {
-            i--;
-        }
+        i = beforeSpace(text, i);
         if (i == 0 || text.charAt(i - 1) != '=') {
             return null;
         }
-        i--;
-        while (i > 0 && Character.isWhitespace(text.charAt(i - 1))) {
-            i--;
-        }
+        i = beforeSpace(text, i - 1);
         int end = i;
         while (i > 0 && isWordCharacter(text.charAt(i - 1))) {
             i--;
         }
         return i == end ? null : text.substring(i, end);
+    }
+
+    /** Where the space that ends before {@code at} begins; {@code at} itself when no space is there. */
+    private static int beforeSpace(String text, int at) {
+        int i = at;
+        while (i > 0 && Character.isWhitespace(text.charAt(i - 1))) {
+            i--;
+        }
+        return i;
     }
 
     /** A character of a word as a pattern reads it: an ASCII letter or digit, or the underscore. */

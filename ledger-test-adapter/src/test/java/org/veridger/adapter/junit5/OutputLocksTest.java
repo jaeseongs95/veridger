@@ -66,7 +66,7 @@ class OutputLocksTest {
      * The join, which holds its outputs before it clears them, refuses {@code results} and leaves it; the output that was
      * held first is free again.
      */
-    private void assertRefused(Path results) throws IOException {
+    private void assertRefused(Path results) {
         Path manifest = tmp.resolve("manifest.ndjson");
 
         assertThatIOException().isThrownBy(() -> VeridgerRunParts.join(List.of(tmp), manifest, results,

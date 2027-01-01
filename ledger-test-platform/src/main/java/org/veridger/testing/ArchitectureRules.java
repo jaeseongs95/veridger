@@ -264,9 +264,9 @@ public final class ArchitectureRules {
                 inner -> inner.flatMap(JavaClass::getEnclosingClass)).map(java.util.Optional::orElseThrow);
     }
 
-    /** Whether the one class is the other or is declared inside it. */
-    private static boolean isWithin(JavaClass inner, JavaClass outer) {
-        return withEnclosing(inner).anyMatch(outer::equals);
+    /** Whether the one class is neither the other nor declared inside it. */
+    private static boolean isOutside(JavaClass inner, JavaClass outer) {
+        return withEnclosing(inner).noneMatch(outer::equals);
     }
 
     /** The programs that use Spring: the packages directly below the one of the product with a class that depends on it. */
@@ -322,7 +322,7 @@ public final class ArchitectureRules {
         return classes().should(makeNo("make no bean by hand", access -> {
             JavaClass made = access.getTargetOwner();
             return makesAnInstance(access) && made.getName().startsWith(OWN_PACKAGE) && beans.contains(made) && !made.isRecord()
-                    && !isWithin(access.getOriginOwner(), made) && spring.contains(program(access.getOriginOwner()))
+                    && isOutside(access.getOriginOwner(), made) && spring.contains(program(access.getOriginOwner()))
                     && mustBeGivenItsParts(access.getOriginOwner());
         }));
     }
@@ -343,7 +343,7 @@ public final class ArchitectureRules {
             JavaClass origin = access.getOriginOwner();
             return makesAnInstance(access) && made.getName().startsWith(OWN_PACKAGE) && !beans.contains(made)
                     && !made.isRecord() && !made.isEnum() && !made.isAssignableTo(Throwable.class)
-                    && !isWithin(made, origin) && !isWithin(origin, made) && withEnclosing(origin).anyMatch(beans::contains)
+                    && isOutside(made, origin) && isOutside(origin, made) && withEnclosing(origin).anyMatch(beans::contains)
                     && mustBeGivenItsParts(origin)
                     && made.getConstructors().stream().flatMap(constructor -> constructor.getRawParameterTypes().stream())
                             .anyMatch(injected::contains);
@@ -394,10 +394,10 @@ public final class ArchitectureRules {
                 type.getCodeUnits().forEach(origin -> origin.getAccessesFromSelf().stream()
                         .filter(access -> java.util.Objects.equals(access.getTargetOwner(), type))
                         .forEach(access -> {
-                            if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target) {
-                                target.resolveMember().filter(called -> bypasses(origin, called)).ifPresent(called -> events
-                                        .add(SimpleConditionEvent.violated(access, access.getDescription()
-                                                + ": the transaction of the called method does not start")));
+                            if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target
+                                    && target.resolveMember().filter(called -> bypasses(origin, called)).isPresent()) {
+                                events.add(SimpleConditionEvent.violated(access, access.getDescription()
+                                        + ": the transaction of the called method does not start"));
                             }
                         }));
             }
@@ -515,7 +515,7 @@ public final class ArchitectureRules {
                 .filter(type -> type.getName().startsWith(OWN_PACKAGE) && !type.isRecord())
                 .collect(Collectors.toSet());
         Set<String> spring = springPrograms(all);
-        Set<JavaClass> present = all.stream().collect(Collectors.toSet());
+        Set<JavaClass> present = new HashSet<>(all);
         Map<JavaClass, List<JavaClass>> families = all.stream()
                 .collect(Collectors.groupingBy(type -> outermost(type, present)));
         return classes().should(new ArchCondition<>("put no beans together by hand") {
@@ -617,7 +617,8 @@ public final class ArchitectureRules {
 
     /** The outermost of the class and the classes that it is declared in, as far as they are among the classes given. */
     private static JavaClass outermost(JavaClass type, Set<JavaClass> present) {
-        return withEnclosing(type).filter(present::contains).reduce((inner, outer) -> outer).orElse(type);
+        List<JavaClass> among = withEnclosing(type).filter(present::contains).toList();
+        return among.isEmpty() ? type : among.getLast();
     }
 
     /** Whether the class was compiled from a source set other than main. */
@@ -627,16 +628,17 @@ public final class ArchitectureRules {
     }
 
     /**
-     * Where the shared tools of the tests are: the packages of the test platform in a source set that tests share (the database
-     * and browser parts of the platform, the test fixtures of a module), or in the main code of the platform, which is no test
-     * code to these rules. A test class that is put into such a package of a test source set is not in the place.
+     * Whether the class is none of the shared tools of the tests. Those are in the packages of the test platform in a source set
+     * that tests share (the database and browser parts of the platform, the test fixtures of a module), or in the main code of the
+     * platform, which is no test code to these rules. A test class that is put into such a package of a test source set is not in
+     * the place.
      */
-    private static boolean isSharedTool(JavaClass type) {
+    private static boolean isNoSharedTool(JavaClass type) {
         String uri = type.getSource().map(source -> source.getUri().toString()).orElse("");
-        return (type.getPackageName().startsWith("org.veridger.testing")
-                || type.getPackageName().startsWith("org.veridger.testplatform"))
-                && Stream.of("database", "browser", "testFixtures")
-                        .anyMatch(set -> uri.contains("/build/classes/java/" + set + "/"));
+        boolean ofThePlatform = type.getPackageName().startsWith("org.veridger.testing")
+                || type.getPackageName().startsWith("org.veridger.testplatform");
+        return !ofThePlatform || Stream.of("database", "browser", "testFixtures")
+                .noneMatch(set -> uri.contains("/build/classes/java/" + set + "/"));
     }
 
     private static boolean isHttpOrJdbcClient(JavaClass type) {
@@ -652,7 +654,7 @@ public final class ArchitectureRules {
      */
     public static ArchRule testsUseNoClientOfTheirOwn(String... packages) {
         return classes().that().resideInAnyPackage(packages)
-                .and(DescribedPredicate.describe("are no shared tool", (JavaClass type) -> !isSharedTool(type)))
+                .and(DescribedPredicate.describe("are no shared tool", ArchitectureRules::isNoSharedTool))
                 .should(makeNo("call no HTTP client and no connection",
                         access -> isHttpOrJdbcClient(access.getTargetOwner())))
                 .andShould(ArchCondition.from(DescribedPredicate.describe("are no client themselves",
@@ -662,7 +664,7 @@ public final class ArchitectureRules {
 
     /** As {@link #noHandMadeCommit}, for test code: only the shared tools commit or roll back by hand. */
     public static ArchRule testsCommitThroughTheSharedTools() {
-        return classes().that(DescribedPredicate.describe("are no shared tool", (JavaClass type) -> !isSharedTool(type)))
+        return classes().that(DescribedPredicate.describe("are no shared tool", ArchitectureRules::isNoSharedTool))
                 .should(makeNo("commit or roll back nothing by hand", ArchitectureRules::commitsByHand));
     }
 
