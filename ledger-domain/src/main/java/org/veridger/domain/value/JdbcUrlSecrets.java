@@ -68,14 +68,10 @@ public final class JdbcUrlSecrets {
     /** Behind the blanks and control characters that a URL may begin with. */
     private static int start(String url) {
         int at = 0;
-        while (at < url.length() && isBlank(url.charAt(at))) {
+        while (at < url.length() && VisibleText.isBlankOrControl(url.charAt(at))) {
             at++;
         }
         return at;
-    }
-
-    private static boolean isBlank(char c) {
-        return c <= ' ' || Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private static Optional<Span> userInfo(String url) {
@@ -176,7 +172,8 @@ public final class JdbcUrlSecrets {
             char c = url.charAt(at);
             if (c == '=' && isSecretName(url.substring(before + 1, at))) {
                 int from = at + 1;
-                while (from < url.length() && Character.isWhitespace(url.charAt(from))) {
+                // only plain spaces are shown: anything else behind the equals sign may be the password's own
+                while (url.startsWith(" ", from)) {
                     from++;
                 }
                 int to = valueEnd(url, from, delimiter(url, before, query));
@@ -197,7 +194,7 @@ public final class JdbcUrlSecrets {
     private static boolean isSecretName(String written) {
         String name = decoded(written);
         int end = name.length();
-        while (end > 0 && (isBlank(name.charAt(end - 1)) || Character.isDigit(name.charAt(end - 1)))) {
+        while (end > 0 && (VisibleText.isBlankOrControl(name.charAt(end - 1)) || Character.isDigit(name.charAt(end - 1)))) {
             end--;
         }
         String read = name.substring(0, end).toLowerCase(Locale.ROOT);
@@ -245,10 +242,14 @@ public final class JdbcUrlSecrets {
      * the delimiter. A quoted value and an escaped delimiter have no certain end, so they reach the end of the URL.
      */
     private static int valueEnd(String url, int start, char delimiter) {
-        if (delimiter == 0 || url.startsWith("\"", start) || url.startsWith("'", start)) {
+        int first = start;
+        while (first < url.length() && VisibleText.isBlankOrControl(url.charAt(first))) {
+            first++;
+        }
+        if (delimiter == 0 || url.startsWith("\"", first) || url.startsWith("'", first)) {
             return url.length();
         }
-        boolean braced = url.startsWith("{", start);
+        boolean braced = url.startsWith("{", first);
         int at = start;
         while (at < url.length() && url.charAt(at) != delimiter) {
             at = braced && url.charAt(at) == '{' ? afterBraces(url, at) : at + 1;
