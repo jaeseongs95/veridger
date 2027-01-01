@@ -29,7 +29,7 @@ class ServerClientShutdownTest {
         try (AnnotationConfigApplicationContext program = new AnnotationConfigApplicationContext();
                 ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             program.addBeanFactoryPostProcessor(new LazyInitializationBeanFactoryPostProcessor());
-            program.registerBean(RestClient.Builder.class, RestClient::builder);
+            program.registerBean(RestClient.Builder.class, () -> RestClient.builder());
             program.register(McpConfiguration.class);
             program.refresh();
             RestClient server = program.getBean("serverClient", RestClient.class);
