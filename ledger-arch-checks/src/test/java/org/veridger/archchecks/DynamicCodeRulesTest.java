@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -28,7 +28,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * a script that evaluates a text (also indirectly), a function made of a text, a timer given a text, the {@code vm} module of
  * Node, a Node script that has a shell read a command line, an evaluator of the JVM (a script engine, Groovy or SpEL), a Python
  * script that compiles, evaluates or executes one, and a shell, PowerShell or workflow script that runs a text. Such text is
- * outside every review of the code it becomes, and in a page it runs with the rights of the console. The third-party files that
+ * outside every review of the code it becomes, and in a page it runs with the rights of the console. A file is read as one
+ * text, so that what is split over lines is found too. The third-party files that
  * the console ships unchanged and what a build or a package manager puts down are not sources of the repository.
  */
 @VeridgerKind("UNIT")
@@ -42,7 +43,8 @@ class DynamicCodeRulesTest {
      * Code of a page or of Node, also as a text in a Java test that a browser runs. Beside the names themselves it finds the
      * ways around them: a property of the global object or of the document that brackets pick, whose name can be put together
      * while the code runs; a dangerous name between brackets on any object; the function that makes functions reached through
-     * the constructor of any value; and {@code eval} or {@code Function} handed on as a value. A dot reaches every property
+     * the constructor of any value, called or kept for a later call; and {@code eval} or {@code Function} handed on as a value,
+     * also taken out of the global object by its name. A dot reaches every property
      * that a script names on purpose, so brackets on the two objects are left only to a number and to deleting.
      */
     private static final String SCRIPT = "\\bdocument\\s*\\??\\.\\s*write(?:ln)?\\s*(?:\\?\\.)?\\s*\\(|(?<![.\\w])eval\\s*(?:\\?\\.)?\\s*\\(|,\\s*eval\\s*\\)"
@@ -51,9 +53,17 @@ class DynamicCodeRulesTest {
             + "|[\\w$\\])}]\\s*(?:\\?\\.)?\\s*\\[\\s*[\"'`](?:eval|Function|constructor|write|writeln)[\"'`]\\s*]"
             + "|(?<![.\\w$])Function\\s*(?:\\?\\.)?\\s*\\(|\\b(?:Async|Generator|AsyncGenerator)Function\\b"
             + "|\\.\\s*constructor\\s*(?:\\?\\.\\s*)?(?:\\(|\\.\\s*(?:call|apply|bind)\\s*\\()"
+            + "|[)\\]}]\\s*\\.\\s*constructor\\b(?!\\s*(?:\\.\\s*[\\w$]|[=!]=))"
+            + "|\\bFunction\\s*(?:\\.\\s*prototype\\s*)?\\.\\s*constructor\\b"
+            + "|(?<![=!<>])=\\s*[\\w$]+(?:\\.[\\w$]+)*\\.constructor[ \\t]*(?=[;,)]|$)"
+            + "|\\bconstructor\\s*:\\s*[\\w$]+\\s*(?:,[^{}=]*)?}\\s*=(?!=)"
+            + "|(?<![.\\w$])(?:eval|Function)\\s*(?::\\s*[\\w$]+\\s*)?(?:,[^{}=]*)?}\\s*=\\s*(?:globalThis|window|self|global)\\b"
             + "|\\bReflect\\s*\\.\\s*(?:apply|construct)\\s*\\(\\s*(?:eval|Function)\\b"
+            // unless the name is written out, and is not one that runs a text
+            + "|\\bReflect\\s*\\.\\s*get\\s*\\(\\s*(?:globalThis|window|self|global|document)\\b"
+            + "(?!\\s*,\\s*[\"'](?!(?:eval|Function)[\"'])\\w+[\"']\\s*[,)])"
             + "|[(,=\\[?:]\\s*eval\\s*(?=[,)\\];?:]|$)"
-            + "|\\bset(?:Timeout|Interval)\\s*\\(\\s*[\"'`]"
+            + "|\\bset(?:Timeout|Interval)\\s*(?:\\?\\.)?\\s*\\(\\s*[\"'`]"
             + "|\\bvm\\s*\\.\\s*(?:runInContext|runInNewContext|runInThisContext|compileFunction|Script|SourceTextModule)\\b"
             + "|\\b(?:require\\s*\\(\\s*|from\\s+|import\\s*\\(\\s*)[\"'`](?:node:)?vm[\"'`]"
             // a module whose source is the address itself
@@ -80,22 +90,31 @@ class DynamicCodeRulesTest {
     private static final String PYTHON = "(?<![.\\w])(?:eval|exec|compile)\\s*\\("
             + "|\\b(?:builtins|__builtins__)\\s*\\.\\s*(?:eval|exec|compile)\\b"
             + "|\\bgetattr\\s*\\([^)]*,\\s*[\"'](?:eval|exec|compile)[\"']"
+            // any name picked out of the built-ins by a text, which can be put together while the code runs
+            + "|\\bgetattr\\s*\\(\\s*(?:builtins|__builtins__)\\b"
             + "|\\[\\s*[\"'](?:eval|exec|compile)[\"']\\s*]"
             + "|\\b(?:__import__|import_module)\\s*\\(\\s*[\"']builtins[\"']";
     /** The command {@code eval} where a shell reads a command: at the start of a line or behind what ends one. */
-    private static final String SHELL = "(?:^|[;&|({`]|\\b(?:then|do|else|run:))\\s*(?:(?:builtin|command)\\s+)?eval(?=\\s)";
+    private static final String SHELL = "(?:^|[;&|({`]|\\b(?:then|do|else|run:))[ \\t]*(?:(?:builtin|command)[ \\t]+)?eval(?=[ \\t])";
     private static final String POWERSHELL = "(?i:\\bInvoke-Expression\\b|(?<![\\w.$-])iex(?![\\w.-])"
             + "|\\[scriptblock]\\s*::\\s*Create\\b)";
 
-    private static final Pattern IN_JAVA = Pattern.compile(SCRIPT + "|" + JVM);
-    private static final Pattern IN_PAGE = Pattern.compile(SCRIPT + "|" + FUNCTION_AS_A_VALUE);
+    private static final Pattern IN_JAVA = lineAware(SCRIPT + "|" + JVM);
+    private static final Pattern IN_PAGE = lineAware(SCRIPT + "|" + FUNCTION_AS_A_VALUE);
     /** In a script of Node a bare {@code exec} is the one of child_process; {@code pattern.exec} is that of a RegExp. */
-    private static final Pattern IN_NODE = Pattern.compile(SCRIPT + "|" + FUNCTION_AS_A_VALUE + "|(?<![.\\w$])exec\\s*\\(");
-    private static final Pattern IN_PYTHON = Pattern.compile(PYTHON);
-    private static final Pattern IN_GRADLE = Pattern.compile(JVM);
-    private static final Pattern IN_SHELL = Pattern.compile(SHELL);
-    private static final Pattern IN_POWERSHELL = Pattern.compile(POWERSHELL);
-    private static final Pattern IN_WORKFLOW = Pattern.compile(SHELL + "|" + POWERSHELL);
+    private static final String NODE = SCRIPT + "|" + FUNCTION_AS_A_VALUE + "|(?<![.\\w$])exec\\s*\\(";
+    private static final Pattern IN_NODE = lineAware(NODE);
+    private static final Pattern IN_PYTHON = lineAware(PYTHON);
+    private static final Pattern IN_GRADLE = lineAware(JVM);
+    private static final Pattern IN_SHELL = lineAware(SHELL);
+    private static final Pattern IN_POWERSHELL = lineAware(POWERSHELL);
+    /** A step of a workflow runs a shell, and a shell runs a script of Python or Node that the step itself holds. */
+    private static final Pattern IN_WORKFLOW = lineAware(SHELL + "|" + POWERSHELL + "|" + PYTHON + "|" + NODE);
+
+    /** A pattern that is looked for in a whole file, where {@code ^} and {@code $} still mean the ends of a line. */
+    private static Pattern lineAware(String pattern) {
+        return Pattern.compile(pattern, Pattern.MULTILINE);
+    }
 
     /** The places in the files under the folder, as {@code path:line: text}; the samples of this rule are no such place. */
     static List<String> places(Path folder) {
@@ -141,61 +160,73 @@ class DynamicCodeRulesTest {
     }
 
     private static List<String> placesIn(Path folder, Path file) {
-        List<String> found = new ArrayList<>();
         Pattern pattern = patternOf(file).orElseThrow();
         try {
             List<String> lines = Files.readAllLines(file);
-            for (int no = 0; no < lines.size(); no++) {
-                if (pattern.matcher(lines.get(no)).find() || makesScript(pattern, lines, no)) {
-                    found.add(folder.relativize(file).toString().replace('\\', '/') + ":" + (no + 1) + ": " + lines.get(no).strip());
-                }
-            }
+            String text = String.join("\n", lines);
+            String path = folder.relativize(file).toString().replace('\\', '/');
+            return IntStream.concat(pattern.matcher(text).results().mapToInt(MatchResult::start), scriptsMade(pattern, text))
+                    .map(at -> lineAt(text, at)).sorted().distinct()
+                    .mapToObj(no -> path + ":" + (no + 1) + ": " + lines.get(no).strip()).toList();
         } catch (IOException e) {
             throw new UncheckedIOException(file.toString(), e);
         }
-        return found;
     }
 
-    /**
-     * Whether the line makes a script element that can run: one whose type the next line sets to JSON only carries data.
-     */
-    private static boolean makesScript(Pattern pattern, List<String> lines, int no) {
+    /** The number, from zero, of the line with the first character at or behind {@code at} that is no blank. */
+    private static int lineAt(String text, int at) {
+        int first = at;
+        while (first < text.length() - 1 && Character.isWhitespace(text.charAt(first))) {
+            first++;
+        }
+        return (int) text.substring(0, first).chars().filter(c -> c == '\n').count();
+    }
+
+    /** Where code of a page or of Node makes a script element that can run. */
+    private static IntStream scriptsMade(Pattern pattern, String text) {
         if (pattern != IN_JAVA && pattern != IN_PAGE && pattern != IN_NODE) {
+            return IntStream.empty();
+        }
+        return SCRIPT_ELEMENT.matcher(text).results().filter(element -> !carriesDataOnly(text, element))
+                .mapToInt(MatchResult::start);
+    }
+
+    /** Whether the next line does nothing but set the type of the element to JSON: such an element only carries data. */
+    private static boolean carriesDataOnly(String text, MatchResult element) {
+        String name = keptUnder(text, element.start());
+        int next = text.indexOf('\n', element.end()) + 1;
+        if (name == null || next == 0) {
             return false;
         }
-        Matcher element = SCRIPT_ELEMENT.matcher(lines.get(no));
-        if (!element.find()) {
-            return false;
-        }
-        String name = keptUnder(lines.get(no), element.start());
-        return name == null || no + 1 >= lines.size() || !lines.get(no + 1)
-                .matches("\\s*" + name + "\\.type\\s*=\\s*[\"']application/(?:ld\\+)?json[\"'].*");
+        int end = text.indexOf('\n', next);
+        return text.substring(next, end < 0 ? text.length() : end)
+                .matches("\\s*" + name + "\\.type\\s*=\\s*([\"'])application/(?:ld\\+)?json\\1\\s*;?\\s*(?://.*)?");
     }
 
     /**
      * The name that a value is kept under when the call at {@code at} is the right side of an assignment, as {@code name} in
      * {@code name = document.createElement(...)}, or null.
      */
-    private static @Nullable String keptUnder(String line, int at) {
+    private static @Nullable String keptUnder(String text, int at) {
         int i = at;
-        while (i > 0 && (isWordCharacter(line.charAt(i - 1)) || line.charAt(i - 1) == '.')) {
+        while (i > 0 && (isWordCharacter(text.charAt(i - 1)) || text.charAt(i - 1) == '.')) {
             i--;
         }
-        while (i > 0 && Character.isWhitespace(line.charAt(i - 1))) {
+        while (i > 0 && Character.isWhitespace(text.charAt(i - 1))) {
             i--;
         }
-        if (i == 0 || line.charAt(i - 1) != '=') {
+        if (i == 0 || text.charAt(i - 1) != '=') {
             return null;
         }
         i--;
-        while (i > 0 && Character.isWhitespace(line.charAt(i - 1))) {
+        while (i > 0 && Character.isWhitespace(text.charAt(i - 1))) {
             i--;
         }
         int end = i;
-        while (i > 0 && isWordCharacter(line.charAt(i - 1))) {
+        while (i > 0 && isWordCharacter(text.charAt(i - 1))) {
             i--;
         }
-        return i == end ? null : line.substring(i, end);
+        return i == end ? null : text.substring(i, end);
     }
 
     /** A character of a word as a pattern reads it: an ASCII letter or digit, or the underscore. */
@@ -338,12 +369,21 @@ class DynamicCodeRulesTest {
                 "const run = eval;",
                 "[].filter['constructor'](text)();",
                 "queue.map(Function);",
-                "await import(`data:text/javascript,${text}`);");
+                "await import(`data:text/javascript,${text}`);",
+                "const { eval: run } = globalThis;",
+                "const { Function: Made, JSON } = window;",
+                "const { constructor: Made } = value;",
+                "const C = (() => {}).constructor;",
+                "const D = Function.prototype.constructor;",
+                "const E = handler.constructor;",
+                "Reflect.get(globalThis, 'ev' + 'al')(text);",
+                "setTimeout?.('go()', 0);");
         Files.write(folder.resolve("around.mjs"), around);
         List<String> python = List.of(
                 "__import__('builtins').__dict__['eval'](text)",
                 "importlib.import_module(\"builtins\")",
-                "table['exec'](text)");
+                "table['exec'](text)",
+                "getattr(builtins, 'ev' + 'al')(text)");
         Files.write(folder.resolve("around.py"), python);
         List<String> java = List.of(
                 "Object a = Ognl.getValue(text, root);",
@@ -361,6 +401,11 @@ class DynamicCodeRulesTest {
                 await import("./page.js");
                 Reflect.apply(veridgerCase, null, []);
                 document.body.append(box);
+                if (value.constructor === Object) { keep(value); }
+                const label = make().constructor.name;
+                Child.prototype.constructor = Child;
+                setTimeout?.(() => go(), 0);
+                Reflect.get(window, "setTimeout");
                 """);
         Files.writeString(folder.resolve("fine.py"), "names = frozenset({\"eval\", \"exec\"})\n");
         // no extension, so no script, whatever the name says
@@ -369,6 +414,41 @@ class DynamicCodeRulesTest {
         assertThat(places(folder)).containsExactlyInAnyOrderElementsOf(Stream.of(
                         numbered("around.mjs", around), numbered("around.py", python), numbered("Around.java", java))
                 .flatMap(List::stream).toList());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE01")
+    @Test
+    @DisplayName("the rule finds a call that is split over lines, an inline script of Python or Node in a workflow, and a script "
+            + "element whose type the next line does not only set to JSON")
+    void theRuleReadsAFileAsOneText(@TempDir Path folder) throws IOException {
+        Files.writeString(folder.resolve("split.mjs"), """
+                eval
+                (text);
+                const made = document.createElement(
+                'script'
+                );
+                const box = document.createElement("script");
+                box.type = "application/json"; box.type = "text/javascript"; box.text = text;
+                const data = document.createElement("script");
+                data.type = 'application/ld+json'; // read by search engines
+                """);
+        Files.writeString(folder.resolve("split.py"), "result = eval\n(text)\n");
+        Files.writeString(folder.resolve("steps.yaml"), """
+                - run: python3 -c "eval(input())"
+                - run: node -e "new Function(process.argv[1])()"
+                - run: |
+
+                    eval "$X"
+                """);
+
+        assertThat(places(folder)).containsExactlyInAnyOrder(
+                "split.mjs:1: eval",
+                "split.mjs:3: const made = document.createElement(",
+                "split.mjs:6: const box = document.createElement(\"script\");",
+                "split.py:1: result = eval",
+                "steps.yaml:1: - run: python3 -c \"eval(input())\"",
+                "steps.yaml:2: - run: node -e \"new Function(process.argv[1])()\"",
+                "steps.yaml:5: eval \"$X\"");
     }
 
     private static List<String> numbered(String file, List<String> lines) {
