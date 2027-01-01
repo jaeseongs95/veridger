@@ -28,6 +28,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -119,10 +120,10 @@ class PackagedProductSystemTest {
     private final List<Process> processes = new ArrayList<>();
     /** The tokens that a test replaced: no log may hold them either. */
     private final List<String> retiredTokens = new ArrayList<>();
-    private List<String> serverArguments;
-    private Installation installed;
+    private @Nullable List<String> serverArguments;
+    private @Nullable Installation installed;
     /** The last start of the MCP server. */
-    private RunningServer server;
+    private @Nullable RunningServer server;
     private int serverStarts;
     /** The project and the two authors that the writes of the running test are made in and as. */
     private String projectId;
@@ -131,7 +132,7 @@ class PackagedProductSystemTest {
     /** The operation keys that the running test sent. */
     private final List<String> sentOperationKeys = new ArrayList<>();
     /** The session of the running test with the MCP server. */
-    private McpConnection session;
+    private @Nullable McpConnection session;
 
     /** The one instance of the class (its lifecycle is that of the class), over one directory. */
     PackagedProductSystemTest(@TempDir Path work) throws IOException {
@@ -179,7 +180,7 @@ class PackagedProductSystemTest {
     }
 
     private void download(String attachmentId, int seq, Path target) throws IOException {
-        JsonNode plan = session.data("artifact_read",
+        JsonNode plan = session().data("artifact_read",
                 hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq)));
         assertThat(plan.has("text")).isFalse();
         assertThat(plan.has("data")).isFalse();
@@ -202,6 +203,24 @@ class PackagedProductSystemTest {
         Map<String, Object> members = new LinkedHashMap<>();
         object.properties().forEach(member -> members.put(member.getKey(), mapper.convertValue(member.getValue(), Object.class)));
         return members;
+    }
+
+    // what the installation and the tests set: asked for through these, which name the step that did not happen
+
+    private Installation installed() {
+        return Objects.requireNonNull(installed, "the installation");
+    }
+
+    private List<String> renderedArguments() {
+        return Objects.requireNonNull(serverArguments, "the rendered service definition");
+    }
+
+    private RunningServer server() {
+        return Objects.requireNonNull(server, "a start of the MCP server");
+    }
+
+    private McpConnection session() {
+        return Objects.requireNonNull(session, "the session of the running test");
     }
 
     /** The folder of the keys of the hook. */
@@ -291,7 +310,7 @@ class PackagedProductSystemTest {
         String application = Files.readString(etc.resolve("application.yaml"));
         assertThat(application).contains(database.url()).contains(database.appUser()).contains(schema);
         assertThat(Files.readString(etc.resolve("mcp.yaml"))).contains("port: " + port);
-        List<String> rendered = serverArguments;
+        List<String> rendered = renderedArguments();
         assertThat(rendered).contains("-jar");
         assertThat(rendered.getLast()).startsWith("--spring.config.import=").contains("optional:configtree:");
         // SPL-008: the MCP server imports the folders common and mcp of the secrets as trees of their own, not the secret directory
@@ -306,11 +325,11 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("SYS-002 / SPL-008: token-generate stores the token of the agents in the secret directory, keeps it and copies it for the admin web")
     void tokenGenerate() {
-        String generated = installed.generatedToken();
+        String generated = installed().generatedToken();
         assertThat(generated.length()).isGreaterThanOrEqualTo(16);
-        assertThat(installed.tokenOutput()).doesNotContain(generated);
-        assertThat(installed.keptToken()).isEqualTo(generated);
-        assertThat(installed.copiedToken()).isEqualTo(generated);
+        assertThat(installed().tokenOutput()).doesNotContain(generated);
+        assertThat(installed().keptToken()).isEqualTo(generated);
+        assertThat(installed().copiedToken()).isEqualTo(generated);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0013")
@@ -319,7 +338,7 @@ class PackagedProductSystemTest {
     void driverRegister() throws Exception {
         String registration = Files.readString(etc.resolve("driver-state").resolve("jdbc-driver.yaml"));
         String sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(Files.readAllBytes(installed.driverJar())));
+                .digest(Files.readAllBytes(installed().driverJar())));
         assertThat(registration).contains("org.postgresql.Driver").containsIgnoringCase(sha256);
     }
 
@@ -331,7 +350,7 @@ class PackagedProductSystemTest {
         List<String> tables = owner.tableNames(schema);
         assertThat(tables).contains("project", "issue", "spec", "task", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
-        assertThat(installed.migrated()).hasSize(ShippedMigrations.count(cliJar))
+        assertThat(installed().migrated()).hasSize(ShippedMigrations.count(cliJar))
                 .allSatisfy(row -> assertThat(row.get("outcome")).isEqualTo("SUCCEEDED"));
         assertThat(privileges("history")).containsExactlyInAnyOrder("SELECT", "INSERT");
         assertThat(privileges("issue")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
@@ -342,9 +361,9 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("SYS-005: the owner sets up the project, registers the host key that the hook printed and grants directly for two sessions with the commands of the product")
     void ownerSetup() throws Exception {
-        assertThat(installed.setupOutput()).contains("Added 14 seed code(s)");
+        assertThat(installed().setupOutput()).contains("Added 14 seed code(s)");
         assertThat(Files.readString(etc.resolve("local.yaml"))).contains("ledger.attachments.active-key-id");
-        JsonNode who = session.data("ledger_whoami", hooked("ledger_whoami", Map.of()));
+        JsonNode who = session().data("ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(writer.author());
         assertThat(who.path("grants").toString()).contains("issue_create", "read", BASE_PROJECT);
     }
@@ -391,7 +410,7 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
     void unsignedWriteIsRefused() {
-        McpConnection client = session;
+        McpConnection client = session();
         int historyRows = owner.historyIds(schema).size();
         int receipts = owner.requestReceiptKeys(schema).size();
         JsonNode envelope = client.envelope("ledger_issue_save", Map.of("operationKey", UUID.randomUUID().toString(),
@@ -421,7 +440,7 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("SYS-006: the packaged server starts with the registered driver, the schema guard and the application account; mcp-check passes")
     void serverStartsAndMcpCheckPasses() throws Exception {
-        awaitHealthy(server.process(), port, server.log());
+        awaitHealthy(server().process(), port, server().log());
         JavaProcess.Result check = succeeds(cli(false, null, "mcp-check", "--url=" + address()));
         assertThat(check.out()).contains("/mcp");
     }
@@ -438,8 +457,8 @@ class PackagedProductSystemTest {
         succeeds(cli(true, null, "project-add", projectId, "SYSOWN", "SystemTest writes"));
         grantWriters();
 
-        assertThat(server.process().isAlive()).as("the server runs").isTrue();
-        McpConnection client = session;
+        assertThat(server().process().isAlive()).as("the server runs").isTrue();
+        McpConnection client = session();
 
         JsonNode created = write("ledger_issue_save", Map.of("project_id", projectId, "title", "first title",
                 "category", "ARC", "severity", "P2", "symptom", "symptom of the issue",
@@ -569,7 +588,7 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("E2E-005: the token of the admin web and the bearer token of the MCP server are different values, and the admin token is refused by the MCP server (401) while its own bearer is not")
     void adminTokenAndBearerDiffer() throws Exception {
-        assertThat(server.process().isAlive()).as("the server runs").isTrue();
+        assertThat(server().process().isAlive()).as("the server runs").isTrue();
         String ofTheAdminWeb = secret("admin", "ledger.admin.token");
 
         assertThat(ofTheAdminWeb.length()).isGreaterThanOrEqualTo(16);
@@ -609,7 +628,7 @@ class PackagedProductSystemTest {
         // the client held its session all the time; a new one works
         closeSession();
         session = McpConnection.open(address(), rotated);
-        JsonNode who = session.data("ledger_whoami", hooked("ledger_whoami", Map.of()));
+        JsonNode who = session().data("ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(writer.author());
 
         assertThat(owner.historyIdsAndOperationKeys(schema)).as("no write is lost").isEqualTo(history);
@@ -629,7 +648,7 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("ADM-025: a code set by another process (here code-set of the command line tool) while an MCP session is open is announced to the session as tools/list_changed, and the new tools/list shows UI_UX in the schema of ledger_issue_save")
     void aCodeOfAnotherProcessIsAnnounced() throws Exception {
-        assertThat(server.process().isAlive()).as("the server runs").isTrue();
+        assertThat(server().process().isAlive()).as("the server runs").isTrue();
         CountDownLatch changed = new CountDownLatch(1);
         McpConnection watching = McpConnection.open(address(),
                 Map.of("Authorization", "Bearer " + token()), _ -> changed.countDown());
@@ -658,7 +677,7 @@ class PackagedProductSystemTest {
         write("ledger_transition", Map.of("entity", "issue", "id", source, "expected_version", 1, "to", "MERGED",
                 "merged_into", target, "reason", REASON));
 
-        assertThat(session.data("ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases"))
+        assertThat(session().data("ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases"))
                 .filteredOn(item -> item.path("case_id").asLong() == recorded).singleElement().satisfies(item -> {
                     assertThat(item.path("issue").asString()).isEqualTo(source);
                     assertThat(item.path("observation").asString()).isEqualTo("seen again");
@@ -666,7 +685,7 @@ class PackagedProductSystemTest {
 
         Map<String, Object> late = new LinkedHashMap<>(recurrence(source));
         late.put("operationKey", UUID.randomUUID().toString());
-        assertThat(session.refusal("ledger_record_case", hooked("ledger_record_case", late))).isEqualTo("MERGED_ISSUE");
+        assertThat(session().refusal("ledger_record_case", hooked("ledger_record_case", late))).isEqualTo("MERGED_ISSUE");
     }
 
     private static Map<String, Object> recurrence(String issue) {
@@ -677,7 +696,7 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("E2E-001 / E2E-011: with the settings, the registered driver and the secrets of the instance both the MCP server and the admin web start and answer UP on /healthz, and neither listens on an address other than loopback")
     void bothServicesAreUpOnLoopbackOnly() throws Exception {
-        RunningServer running = server;
+        RunningServer running = server();
         List<String> unit = instance.serverArguments(true);
         List<String> arguments = new ArrayList<>();
         for (int i = 0; i < unit.size(); i++) {
@@ -701,11 +720,11 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("E2E-012: after refusals that are expected errors (an unsigned write, a wrong bearer, a migrate by the application account) no log and no output of a process holds a token or a password, and none holds a stack trace")
     void logsHoldNoSecretAndNoStackTrace() throws Exception {
-        assertThat(session.refusal("ledger_projects", Map.of())).isEqualTo("HOST_ATTESTATION_REQUIRED");
+        assertThat(session().refusal("ledger_projects", Map.of())).isEqualTo("HOST_ATTESTATION_REQUIRED");
         assertThat(bearerStatus(UUID.randomUUID().toString())).isEqualTo(401);
         assertThat(cli(true, null, "migrate", "--app-account=" + database.appUser(), "--ledger.schema.name=" + otherSchema).exit())
                 .isNotZero();
-        Process ofTheServer = server.process();
+        Process ofTheServer = server().process();
         close();
         assertThat(ofTheServer.isAlive()).as("the server ended, so its log is complete").isFalse();
         assertLogsAreClean();
@@ -876,7 +895,7 @@ class PackagedProductSystemTest {
 
     /** Archives the cue sheet as a file that a session of Codex sends with the attachment commands; answers the attachment. */
     private String archiveCueSheet(Writer as, String text) throws IOException {
-        McpConnection client = session;
+        McpConnection client = session();
         Path file = Files.writeString(work.resolve("cue-sheet.txt"), text, StandardCharsets.UTF_8);
         JavaProcess.Result prepared = cli(false, null, "attachments-prepare", file.toString());
         assertThat(prepared.exit()).as(prepared.streams()).isZero();
@@ -906,7 +925,7 @@ class PackagedProductSystemTest {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("every Java has SHA-256", impossible);
         }
-        McpConnection client = session;
+        McpConnection client = session();
         JsonNode begun = client.data("artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                 "files", List.of(Map.of("fileName", "review.txt", "mediaType", "text/plain", "size", notes.length, "sha256", sha256)))));
         client.data("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
@@ -923,7 +942,7 @@ class PackagedProductSystemTest {
         Map<String, Object> sent = hookedAs(as, tool, keyed);
         assertThat(sent.get("operationKey")).as("the hook leaves the operationKey as given").isEqualTo(operationKey);
         sentOperationKeys.add(operationKey);
-        return session.data(tool, sent);
+        return session().data(tool, sent);
     }
 
     /** Closes the clients and ends the server processes; safe to call again. */
@@ -954,7 +973,7 @@ class PackagedProductSystemTest {
      * writes a log of its own: an earlier log is never truncated, so the logs of the whole run can be read at its end.
      */
     private RunningServer startServer() throws IOException {
-        List<String> rendered = serverArguments;
+        List<String> rendered = renderedArguments();
         List<String> arguments = new ArrayList<>();
         for (int i = 0; i < rendered.size(); i++) {
             String argument = rendered.get(i);
@@ -974,7 +993,7 @@ class PackagedProductSystemTest {
 
     /** Ends the MCP server (the sessions of its clients stay open on the client side) and starts it again with the same settings. */
     private void restartServer() throws Exception {
-        Process running = server.process();
+        Process running = server().process();
         JavaProcess.stop(running);
         assertThat(running.isAlive()).as("the server process has ended").isFalse();
         RunningServer started = startServer();
@@ -997,7 +1016,7 @@ class PackagedProductSystemTest {
         String tool = "ledger_issue_save";
         Map<String, Object> keyed = new LinkedHashMap<>(input);
         keyed.put("operationKey", operationKey);
-        return session.data(tool, hooked(tool, keyed));
+        return session().data(tool, hooked(tool, keyed));
     }
 
     /** The input that creates an issue with this title in the project of the test. */

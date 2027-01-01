@@ -12,9 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,9 +73,7 @@ class SchemaMigrationRepairRefusalTest {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         contexts.add(context);
         for (int index = 0; index < doubles.length; index++) {
-            if (doubles[index] != null) {
-                context.getBeanFactory().registerSingleton("double" + index, doubles[index]);
-            }
+            context.getBeanFactory().registerSingleton("double" + index, doubles[index]);
         }
         context.register(LedgerRefusals.class, SchemaMigration.class);
         context.refresh();

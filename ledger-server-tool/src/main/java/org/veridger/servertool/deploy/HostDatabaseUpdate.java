@@ -112,7 +112,8 @@ public final class HostDatabaseUpdate implements HostUpdateDatabaseOperations {
     /** The longest the schema migration may take, waits for locks included. */
     static final Duration MIGRATION_LIMIT = Duration.ofHours(2);
 
-    private record Configuration(Path directory, Database database, Path pgDump, String owner, String driverHash) {
+    private record Configuration(Path directory, Database database, Path pgDump, String owner,
+            @Nullable String driverHash) {
         Path secret() {
             return directory.resolve(SECRET);
         }

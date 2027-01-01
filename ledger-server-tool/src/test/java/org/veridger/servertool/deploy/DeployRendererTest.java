@@ -105,7 +105,7 @@ class DeployRendererTest {
     @ParameterizedTest
     @MethodSource("units")
     @DisplayName("INS-015 each unit runs as the one service user, never root, with the hardening set and its own jar and settings file")
-    void ins015_theUnitsAreHardenedAndNotRoot(String path, String jar, String settingsFile, String readWritePaths) {
+    void ins015_theUnitsAreHardenedAndNotRoot(String path, String settingsFile, String readWritePaths) {
         String unit = file(render(withHosts()), path);
 
         assertThat(unit.lines().toList()).contains("User=veridger", "Group=veridger", "NoNewPrivileges=true",
@@ -142,8 +142,8 @@ class DeployRendererTest {
 
     static Stream<Arguments> units() {
         // ATA-036 / SYS-04: MCP writes attachments; admin writes only isolated driver-state and update subdirectories
-        return Stream.of(Arguments.of(MCP_UNIT, "ledger-mcp-server.jar", "mcp.yaml", "/var/lib/veridger/attachments"),
-                Arguments.of(ADMIN_UNIT, "ledger-admin-web.jar", "admin.yaml",
+        return Stream.of(Arguments.of(MCP_UNIT, "mcp.yaml", "/var/lib/veridger/attachments"),
+                Arguments.of(ADMIN_UNIT, "admin.yaml",
                         "/etc/veridger/driver-state /etc/veridger/update"));
     }
 
@@ -396,7 +396,7 @@ class DeployRendererTest {
     @ParameterizedTest
     @MethodSource("windowsServices")
     @DisplayName("INS-032 each WinSW configuration is well-formed XML with the id of its service, the Java of the parameters, the same arguments as the Linux unit, a restart after a failure and a log folder; it names no account")
-    void ins032_theWinswConfiguration(String id, String jar, String settingsFile) throws Exception {
+    void ins032_theWinswConfiguration(String id, String settingsFile) throws Exception {
         List<RenderedFile> files = render(personalPc());
         Document configuration = xml(file(files, HOME + "/lib/" + id + ".xml"));
 
@@ -420,8 +420,8 @@ class DeployRendererTest {
     }
 
     static Stream<Arguments> windowsServices() {
-        return Stream.of(Arguments.of("veridger", "ledger-mcp-server.jar", "mcp.yaml"),
-                Arguments.of("veridger-admin", "ledger-admin-web.jar", "admin.yaml"));
+        return Stream.of(Arguments.of("veridger", "mcp.yaml"),
+                Arguments.of("veridger-admin", "admin.yaml"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6294")
