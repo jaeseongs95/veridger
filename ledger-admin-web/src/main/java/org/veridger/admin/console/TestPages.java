@@ -37,9 +37,9 @@ public class TestPages {
     /** The rows of one page of the results of a run or of a case: fewer than a list of its own, so that the page stays within about a screen. */
     private static final int RESULT_LIMIT = 10;
 
-    /** The rows per page of a list of results: those asked for, else {@value #RESULT_LIMIT}. */
+    /** The rows per page of a list of results: those asked for or chosen, else up to {@value #RESULT_LIMIT}. */
     static int resultLimit(@Nullable Integer requested) {
-        return requested == null ? RESULT_LIMIT : Paging.limitOf(requested);
+        return Paging.limitOf(requested, RESULT_LIMIT);
     }
 
     private final Links links;

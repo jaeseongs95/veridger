@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A phone shows the groups first and the codes of one of them after it.
-import { Link, usePage } from "@inertiajs/react";
+import { usePage } from "@inertiajs/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { useKit } from "@/devices/kit";
@@ -11,6 +11,7 @@ import { href } from "@/lib/links";
 import { useCodeDialogs } from "@/pages/parts/codes/dialogs";
 import { CodeList } from "@/pages/parts/codes/list";
 import type { CodesProps } from "@/pages/parts/codes/types";
+import { Link } from "@/ui/link";
 
 const ALL = "ALL";
 

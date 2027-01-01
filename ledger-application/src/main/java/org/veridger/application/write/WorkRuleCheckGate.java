@@ -57,12 +57,31 @@ public class WorkRuleCheckGate {
     private final VerificationRepository verifications;
     private final Clock clock;
 
-    /** The current CHECK status of an issue or task, which the console shows before a completion. */
-    public RuleCheckStatus status(HistoryEntity entity, String targetId, ProjectId projectId) {
-        return evaluate(null, entity, targetId, projectId);
+    /**
+     * The current CHECK status of an issue or task, which the console shows before a completion. {@code passedVerification} is
+     * the passing verification that {@link VerificationGate#status} gives for it, as the page that shows the status read it in
+     * this transaction, or null when it gives none.
+     */
+    public RuleCheckStatus status(HistoryEntity entity, String targetId, ProjectId projectId,
+            @Nullable String passedVerification) {
+        return evaluate(null, entity, targetId, projectId, passedVerification);
     }
 
-    RuleCheckStatus evaluate(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
+    /** The status that a completion is decided on: the verification is read now, inside the transaction of the write. */
+    RuleCheckStatus evaluate(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
+        return evaluate(ctx, entity, targetId, projectId, null);
+    }
+
+    private @Nullable String passedVerification(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId) {
+        VerificationGate.Status verStatus = verificationGate.status(entity, targetId, projectId, ctx);
+        boolean passing = verStatus.missing() == null
+                && Objects.equals(VerificationVerdict.PASS.name(), verStatus.latestVerdict());
+        return passing ? verStatus.latestId() : null;
+    }
+
+    /** Without {@code ctx} (a page) the passing verification is {@code shown}; a write reads it here. */
+    private RuleCheckStatus evaluate(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
+            @Nullable String shown) {
         HeadSnapshot head = ctx != null ? ctx.workRuleHead(projectId, ackGate::loadHead) : ackGate.loadHead(projectId);
         if (head.enforce() != RulesEnforce.CHECK || head.revNo() <= 0) {
             return new RuleCheckStatus(false, head.revNo(), List.of());
@@ -72,12 +91,9 @@ public class WorkRuleCheckGate {
             return new RuleCheckStatus(true, head.revNo(), List.of());
         }
 
-        VerificationGate.Status verStatus = verificationGate.status(entity, targetId, projectId, ctx);
-        String latestId = verStatus.latestId();
-        boolean verPassing = verStatus.missing() == null && latestId != null
-                && Objects.equals(VerificationVerdict.PASS.name(), verStatus.latestVerdict());
+        String latestId = ctx == null ? shown : passedVerification(ctx, entity, targetId, projectId);
         List<VerificationRepository.Item> items = List.of();
-        if (verPassing) {
+        if (latestId != null) {
             Optional<List<VerificationRepository.Item>> batchItems = ctx == null
                     ? Optional.empty() : ctx.batchVerificationItems(latestId);
             items = batchItems.isPresent() ? batchItems.orElseThrow() : verifications.items(latestId);

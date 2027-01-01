@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The texts of the pages: the message bundles of the server and the texts that only the pages use (src/messages), bundled by vite-messages.ts.
+import { numberFormat } from "./intl";
 
 let bundle: Record<string, string> = {};
 let language = "en";
@@ -40,7 +41,7 @@ export function t(key: string, ...args: unknown[]): string {
     .replace(/\{(\d+),choice,((?:[^{}]|\{\d+})*)}/g, (_, index: string, choices: string) => chosen(Number(args[Number(index)]), choices))
     .replace(/\{(\d+)(,number,#)?}/g, (_, index: string, plain: string | undefined) => {
       const value = args[Number(index)];
-      if (typeof value === "number") return plain ? String(value) : value.toLocaleString(language);
+      if (typeof value === "number") return plain ? String(value) : numberFormat(language).format(value);
       return value === null || value === undefined ? "" : String(value);
     })
     .replaceAll("\u0000", "'");

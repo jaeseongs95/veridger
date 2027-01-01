@@ -2,44 +2,41 @@
 
 package org.veridger.application.tests;
 
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.TestTally;
 
 /**
- * The test cases that the issues and tasks of a milestone need in order to be completed, and how many of them are not met. A case that
- * several of them need counts once, and it is met by the rule of the test summary of the milestone ({@link TestStandings}). It reads in
- * the transaction of its caller.
+ * The test cases that the issues and tasks of a milestone need in order to be completed, and how many of them passed. A case that
+ * several of them need counts once, and it is met by the rule of the test summary of the milestone ({@link TestStandings}). Only the
+ * page of one milestone shows them: a list of milestones does not read the cases of each. It reads in the transaction of its caller.
  */
 @Component
 @RequiredArgsConstructor
 public class MilestoneItemTests {
 
     private final ProjectAttributeService attributes;
-    private final TestScopeRepository scopes;
     private final TestStandings standings;
 
-    /** The cases of one milestone, and those of them that are not met. */
-    public record Count(long total, long unmet) {
+    /** The cases of one milestone, and those of them that are met. */
+    public record Count(long total, long passed) {
 
         public static final Count NONE = new Count(0, 0);
     }
 
-    /** The counts by milestone; a milestone without such a case is left out, and all are when the test gate is off. */
-    public Map<String, Count> of(String project, Collection<String> milestoneIds) {
-        if (milestoneIds.isEmpty() || !attributes.of(project).testGate()) {
-            return Map.of();
+    /** The count of a milestone; none when the test gate is off. */
+    public Count of(String project, String milestoneId) {
+        return of(project, milestoneId, attributes.of(project));
+    }
+
+    /** As {@link #of(String, String)}, for a page that has read the attributes of the project. */
+    public Count of(String project, String milestoneId, ProjectAttributes read) {
+        if (!read.testGate()) {
+            return Count.NONE;
         }
-        Map<String, Count> counts = new HashMap<>();
-        standings.ofScopes(project, scopes.caseIdsByMilestone(project, milestoneIds)).forEach((milestone, scoped) -> {
-            TestTally tally = TestTally.of(scoped.standings().values());
-            counts.put(milestone, new Count(tally.members(), tally.unmet()));
-        });
-        return counts;
+        TestTally tally = standings.scopedTally(project, milestoneId, read.testCiGate());
+        return new Count(tally.members(), tally.met());
     }
 }

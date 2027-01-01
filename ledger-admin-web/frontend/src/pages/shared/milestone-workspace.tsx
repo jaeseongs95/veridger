@@ -172,7 +172,7 @@ export default function MilestoneWorkspace() {
       {ownKind && <ItemRows unlink={unlink} />}
       {kind === "test_case" && (view === "dropped" ? <DroppedRows /> : <CaseRows unlink={open ? unlinkCase : undefined} />)}
       {kind === "test_run" && <RunRows />}
-      <Pager paging={props.paging} total={props.total} shown={rows.length} sizes={ROW_SIZES} />
+      <Pager paging={props.paging} total={props.total} shown={rows.length} sizes={ROW_SIZES} part />
       {dialog === "edit" && (
         <MilestoneForm
           title={t("milestones.edit")}

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ReactNode } from "react";
 import { useKit } from "@/devices/kit";
+import { count } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
+import { cx } from "@/ui/cx";
 import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
 import { type Readiness, workspaceHref } from "./model";
-import { MilestoneProgress } from "./progress";
+import { MilestoneBar } from "./progress";
 
 interface Props {
   project: string;
@@ -22,26 +24,61 @@ interface Props {
   empty: ReactNode;
 }
 
-export function MilestoneRecords({ project, milestones, showStatus, selected, toggle, setAll, actions, empty }: Props) {
-  const { Records, device } = useKit();
-  const desktop = device === "desktop";
-  const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
-  // a word names the state; the kinds that are left stand beside it, so no sum does
-  const readiness = (m: Readiness) =>
-    m.status !== "ARCHIVED" && <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>;
-  const unchecked = (m: Readiness) => m.uncheckedRecords > 0 && t("milestones.left.records", m.uncheckedRecords);
-  // the state and the records not checked, and below them the progress with its numbers; all bars are of one length, so that the
-  // rows can be compared
-  const progress = (m: Readiness, before?: ReactNode) => (
-    <span className="block w-72 max-w-full py-1 whitespace-normal @max-3xl:w-60">
-      <span className="flex flex-wrap items-center gap-x-3">
-        {before}
-        {readiness(m)}
-        {unchecked(m)}
-      </span>
-      <MilestoneProgress m={m} className="text-xs" />
+/**
+ * What is left of a milestone in one line: the kinds of items that are not zero, or else the tests not passed. With nothing left it is
+ * the word of its state; the kinds say why one is not ready, so no word says that it is blocked.
+ */
+function Left({ m }: { m: Readiness }) {
+  const unmet = m.testsTotal - m.testsPassed;
+  const parts = [
+    m.unworkedItems > 0 && t("milestones.items.unworked", m.unworkedItems),
+    m.reportedItems > 0 && t("milestones.items.reported", m.reportedItems),
+    m.uncheckedRecords > 0 && t("milestones.left.records", m.uncheckedRecords),
+  ].filter(Boolean);
+  if (parts.length === 0 && unmet > 0) parts.push(t("milestones.left.unmet", unmet));
+  // a list that cuts long values leaves this one whole
+  if (parts.length > 0) return <span data-whole="">{parts.join(" · ")}</span>;
+  const word = m.status !== "ARCHIVED" && m.readinessState !== "BLOCKED" && (
+    <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>
+  );
+  const excluded = m.readinessState === "READY_TO_CLOSE" && m.closedUnverified > 0;
+  return (
+    <span data-whole="" className="inline-flex items-center gap-1.5">
+      {word}
+      {word && excluded && <span aria-hidden="true">·</span>}
+      {excluded && <span className="text-warn">{t("milestones.excluded", m.closedUnverified)}</span>}
     </span>
   );
+}
+
+/** The bar and the verified of the counted items; all bars are of one length, so that the rows can be compared. */
+function Progress({ m }: { m: Readiness }) {
+  const counted = m.items - m.closedUnverified;
+  if (counted <= 0) return null;
+  return (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap tabular-nums">
+      <MilestoneBar m={m} className="w-24 shrink-0" />
+      {count(m.verifiedItems)}/{count(counted)}
+    </span>
+  );
+}
+
+/** The passed of all tests of a milestone, marked while not all have passed. */
+function Tests({ m }: { m: Readiness }) {
+  if (m.testsTotal === 0) return null;
+  return (
+    <span className={cx("relative tabular-nums", m.testsPassed < m.testsTotal ? "font-semibold" : "text-muted")}>
+      <span aria-hidden="true">
+        {count(m.testsPassed)}/{count(m.testsTotal)}
+      </span>
+      <span className="sr-only">{t("milestones.tests.all", m.testsTotal, m.testsPassed)}</span>
+    </span>
+  );
+}
+
+export function MilestoneRecords({ project, milestones, showStatus, selected, toggle, setAll, actions, empty }: Props) {
+  const { Records } = useKit();
+  const status = (m: Readiness) => <Status state={m.status}>{label("milestoneStatus", m.status)}</Status>;
   return (
     <Records
       name="milestones"
@@ -57,26 +94,37 @@ export function MilestoneRecords({ project, milestones, showStatus, selected, to
           main: true,
           cell: (m) => {
             const description = m.description?.trim() && <MarkdownLine text={m.description} />;
-            return desktop ? (
-              <>
+            return (
+              // one line on every table, so that the rows are equally tall
+              <span className="block truncate">
                 {m.name}
                 {description && <span className="ml-3 font-normal text-muted">{description}</span>}
-              </>
-            ) : (
-              <>
-                <span className="block whitespace-normal break-words">{m.name}</span>
-                {description && <span className="block text-xs font-normal whitespace-normal break-words text-muted">{description}</span>}
-              </>
+              </span>
             );
           },
         },
         ...(showStatus ? [{ key: "status", header: t("common.status"), essential: true, cell: status }] : []),
-        { key: "progress", header: t("milestones.col.progress"), essential: true, cell: (m) => progress(m) },
+        { key: "left", header: t("milestones.col.left"), essential: true, cell: (m) => <Left m={m} /> },
+        { key: "progress", header: t("milestones.col.progress"), cell: (m) => <Progress m={m} /> },
+        // the tests give way before the progress
+        { key: "tests", header: t("milestones.col.tests"), wideOnly: true, cell: (m) => <Tests m={m} /> },
       ]}
       item={(m) => ({
-        // a long name in one word fills its line before it is cut
-        title: <span className="wrap-anywhere">{m.name}</span>,
-        status: progress(m, showStatus && status(m)),
+        title: <span className="block truncate">{m.name}</span>,
+        // two lines of a fixed height, also where one has nothing to say, so that the cards are equally tall
+        status: (
+          <span className="block w-screen max-w-full">
+            <span className="flex h-5 items-center gap-3 whitespace-nowrap">
+              {showStatus && status(m)}
+              <span className="min-w-0 truncate">
+                <Left m={m} />
+              </span>
+            </span>
+            <span className="flex h-5 items-center text-xs">
+              <Progress m={m} />
+            </span>
+          </span>
+        ),
       })}
       actions={actions}
       empty={empty}

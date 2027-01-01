@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Menu as Base } from "@base-ui/react/menu";
-import { Link } from "@inertiajs/react";
 import { Check, Ellipsis } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { t } from "@/lib/i18n";
 import { Button, ButtonLink } from "./button";
 import { cx } from "./cx";
+import { Link } from "@/ui/link";
 
 /** One thing that can be done: a place to go or something to run. */
 export interface Action {

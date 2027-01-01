@@ -3,6 +3,7 @@ import { router } from "@inertiajs/react";
 import { Bug } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { useAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import type { ProjectChoice } from "@/lib/types";
@@ -17,7 +18,8 @@ import { type ByMilestone, MilestoneFilter } from "../parts/tests/milestone-filt
 interface Props extends ByMilestone {
   choice: ProjectChoice;
   coverage: { kinds: OfKind[] } | null;
-  rows: Row[];
+  /** The records that the narrowed list shows; what they are stands once, under their kind in `coverage`. */
+  rows: Pick<Row, "kind" | "id">[];
   kind: string | null;
   standing: string | null;
   withoutRegression: boolean;
@@ -28,9 +30,13 @@ interface Props extends ByMilestone {
 
 function Body() {
   const props = useProps<Props>();
+  useAsked();
   const { choice, milestone, coverage, rows, kind, standing, withoutRegression, listing, listedRecord, entries } = props;
   const address = coverageAddress(choice.selected, milestone);
   const narrowed = [kind && label("entity", kind), standing && label("coverageStanding", standing), withoutRegression && t("coverage.withoutRegression")].filter(Boolean).join(" · ");
+  const key = (row: Pick<Row, "kind" | "id">) => `${row.kind} ${row.id}`;
+  const shown = new Set(rows.map(key));
+  const listed = (coverage?.kinds ?? []).flatMap((of) => of.rows).filter((row) => shown.has(key(row)));
   const total = (coverage?.kinds ?? []).filter((of) => !kind || of.kind.toLowerCase() === kind.toLowerCase()).reduce((sum, of) => sum + of.rows.length, 0);
   return (
     <>
@@ -55,7 +61,7 @@ function Body() {
                 <ButtonLink href={address({})}>{t("common.resetFilters")}</ButtonLink>
               </div>
             )}
-            <Rows kinds={coverage.kinds.filter((of) => !kind || of.kind.toLowerCase() === kind.toLowerCase())} rows={rows} address={address} />
+            <Rows kinds={coverage.kinds.filter((of) => !kind || of.kind.toLowerCase() === kind.toLowerCase())} rows={listed} address={address} />
           </Section>
           {/* what a count is made of lies over the page, so that the records do not move down */}
           <Dialog
@@ -75,6 +81,7 @@ function Body() {
 export default function CoveragePage() {
   const { Page, device } = useKit();
   const { choice, milestone, coverage } = useProps<Props>();
+  useAsked();
   // a phone has no room for the words in its head: without an icon the action stays in the menu under its name, not as a sign alone
   const icon = device === "phone" ? undefined : <Bug />;
   return (

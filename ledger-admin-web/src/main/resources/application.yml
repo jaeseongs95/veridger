@@ -15,7 +15,8 @@ spring:
       cache:
         cachecontrol:
           max-age: 1h
-          cache-private: true
+          # the files are the same for everyone and readable without a sign-in, so a shared cache may keep them
+          cache-public: true
   # A deployment reads the registration of the JDBC driver and the secrets through spring.config.import, set by the
   # service unit (for example optional:file:/etc/veridger/driver-state/jdbc-driver.yaml,
   # optional:configtree:/etc/veridger/secrets/common/ and optional:configtree:/etc/veridger/secrets/admin/:
@@ -26,7 +27,8 @@ server:
   port: 8865
   compression:
     enabled: true
-    mime-types: text/html,text/css,application/javascript,application/json,image/svg+xml
+    # beside the types that Spring Boot compresses by default
+    additional-mime-types: image/svg+xml
     min-response-size: 1KB
   # The reverse proxy on this host tells the original scheme and client address (X-Forwarded-Proto, X-Forwarded-For).
   # Tomcat believes these headers only from its internal proxies, and Boot's default list of them trusts every private

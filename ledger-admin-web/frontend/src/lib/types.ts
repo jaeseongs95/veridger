@@ -35,6 +35,8 @@ export interface AppInfo {
   codes: CodeName[];
   projects: Record<string, string>;
   sessions: SessionName[];
+  /** The page may be kept, to be shown again before the server has answered for it. */
+  keep?: boolean;
 }
 
 /** What a refused form adds to its page. */

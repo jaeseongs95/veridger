@@ -11,7 +11,8 @@ veridgerKind("INT");
 async function sentFor({ user, sent }: Opened, parameter: string, name: string, ...words: string[]) {
   const before = sent.length;
   await choose(user, severalFilter(name), ...words);
-  await waitFor(() => expect(sent).toHaveLength(before + words.length));
+  // the choices of one list are asked for once, when it closes
+  await waitFor(() => expect(sent).toHaveLength(before + 1));
   return new URL(sent.at(-1)!.url, "http://console.test").searchParams.getAll(parameter);
 }
 

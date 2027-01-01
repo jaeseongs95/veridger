@@ -2,7 +2,7 @@
 // How a confirmed purpose stands in a milestone, by its test cases.
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
-import { RecordLink } from "@/records/item/sections";
+import { RecordLink } from "@/records/item/references";
 import { cx } from "@/ui/cx";
 import { Disclosure } from "@/ui/layout";
 import { useFew } from "@/ui/more";

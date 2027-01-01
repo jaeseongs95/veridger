@@ -134,15 +134,14 @@
    "outside": [],
    "retired": [],
    "milestoneLeft": false,
-   "unmetPreview": [],
-   "unmetRest": [],
+   "unmetCases": [],
    "metCases": [],
+   "linkStandings": {},
    "completionWaivers": [],
    "dropped": [],
    "asked": [],
    "items": [],
    "droppedItems": [],
-   "hasMoreUnmet": false,
    "owes": false
   },
   "linkedMilestones": [

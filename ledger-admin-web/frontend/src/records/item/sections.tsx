@@ -5,9 +5,8 @@ import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
-import { href, recordHref } from "@/lib/links";
+import { href } from "@/lib/links";
 import { ButtonLink } from "@/ui/button";
-import { cx } from "@/ui/cx";
 import { Dialog } from "@/ui/dialog";
 import { DialogFooter } from "@/ui/dialog-footer";
 import { Section } from "@/ui/layout";
@@ -15,29 +14,11 @@ import { Markdown } from "@/ui/markdown";
 import { TextBox } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
-import { Code, CopyButton, CopyText, Evidence, None, TextLink, Time } from "@/ui/text";
+import { Code, CopyButton, CopyText, Evidence, None, Time } from "@/ui/text";
 import { useFileButtons } from "../file-buttons";
 import { AttachedFiles } from "../files";
+import { RecordLink, Who } from "./references";
 import type { AttachedFile, Change, Deliverable, ItemKind, ItemPage, VerificationState } from "./types";
-
-/** The session that did something: its name, the id as help. An id without a name is long and takes more lines. */
-export function Who({
-  id,
-  at,
-  className = "max-w-full",
-}: {
-  id: string | null | undefined;
-  at?: string | number | null;
-  className?: string;
-}) {
-  const names = useNames();
-  if (!id) return <None />;
-  return (
-    <span title={id} className={cx("inline-block align-bottom whitespace-normal break-words", className)}>
-      {names.session(id, at)}
-    </span>
-  );
-}
 
 /** A session among the properties of a record: its name, and its whole id to copy. */
 export const Author = ({ id, at }: { id: string | null | undefined; at?: string | number | null }) => (
@@ -90,23 +71,6 @@ export function TextParts({ parts: given }: { parts: ({ title: string; content: 
     />
   );
 }
-
-/** The number of a record as a link to its page, with its title or its state behind it. */
-export const RecordLink = ({ entity, id, children, inText }: { entity: string; id: string; children?: ReactNode; inText?: boolean }) => {
-  const page = recordHref(entity, id);
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-2.5">
-      {page ? (
-        <TextLink href={page} className="font-mono text-[0.92em] whitespace-nowrap" inText={inText}>
-          {id}
-        </TextLink>
-      ) : (
-        <span className="font-mono text-[0.92em]">{id}</span>
-      )}
-      {children}
-    </span>
-  );
-};
 
 export function DeliverableCard({ deliverable: d, title }: { deliverable: Deliverable; title?: ReactNode }) {
   const { attachedFiles } = useProps<Partial<ItemPage>>();

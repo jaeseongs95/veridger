@@ -2,11 +2,12 @@
 import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { asAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { label, stateLabel } from "@/lib/labels";
 import { href, type Query, recordHref } from "@/lib/links";
 import type { ProjectChoice } from "@/lib/types";
-import { RecordLink } from "@/records/item/sections";
+import { RecordLink } from "@/records/item/references";
 import { Dialog } from "@/ui/dialog";
 import { Disclosure, Meter, Section } from "@/ui/layout";
 import { PageRows, PART_ROWS, useFew } from "@/ui/more";
@@ -19,10 +20,10 @@ import { LastResultLine } from "./last-result";
 type Address = (query: Query) => string;
 
 /** The address of the coverage of the chosen project and milestone, narrowed to a kind, a standing or a list. */
-export const coverageAddress = (project: string | null, milestone: string | null): Address => (query) => href("/coverage", { project, milestone, ...query });
+export const coverageAddress = (project: string | null, milestone: string | null): Address => (query) => href("/coverage", { ...asAsked("/coverage", { project, milestone }), ...query });
 
-const Count = ({ to, children }: { to: string; children: ReactNode }) => (
-  <TextLink href={to} className="inline-flex min-h-6 touch:min-h-11 items-center gap-1.5 tabular-nums">
+const Count = ({ to, children, away }: { to: string; children: ReactNode; /** Leads to another page. */ away?: boolean }) => (
+  <TextLink href={to} samePage={!away} className="inline-flex min-h-6 touch:min-h-11 items-center gap-1.5 tabular-nums">
     {children}
   </TextLink>
 );
@@ -107,7 +108,7 @@ function Why({ row, address }: { row: Row; address: Address }) {
         <>
           {/* the next step instead of a count of none that opens an empty list; a standing of no case says the rest */}
           {row.standing !== "NO_CASE" && <span className="text-muted">{t("coverage.why.noCase")}</span>}
-          <Count to={href("/tests/new", { project: choice.selected })}>{t("coverage.why.addCase")}</Count>
+          <Count away to={href("/tests/new", { project: choice.selected })}>{t("coverage.why.addCase")}</Count>
         </>
       )}
       {row.casesLeftOut > 0 && <Count to={open("CASES_LEFT_OUT")}>{t("coverage.cases.leftOut", row.casesLeftOut)}</Count>}
@@ -130,7 +131,10 @@ const Standing = ({ row }: { row: Row }) => <Status state={row.standing}>{label(
 
 function Grid({ rows, address }: { rows: Row[]; address: Address }) {
   const { Records } = useKit();
+  const { listing } = useProps<{ listing: string | null }>();
   const [opened, setOpened] = useState<string | null>(null);
+  // the list behind a count takes the place of the popup of its record
+  if (listing && opened !== null) setOpened(null);
   const row = rows.find((one) => one.id === opened);
   const page = row ? recordHref(row.kind.toLowerCase(), row.id) : null;
   if (rows.length === 0) return <p className="text-muted">{t("coverage.rows.none")}</p>;
@@ -172,6 +176,7 @@ function Grid({ rows, address }: { rows: Row[]; address: Address }) {
 
 /** The records of each kind under its counts, the ones that need work first; the tabs are the one place that chooses a kind. */
 export function Rows({ kinds, rows, address }: { kinds: OfKind[]; rows: Row[]; address: Address }) {
+  const { standing, withoutRegression } = useProps<{ standing: string | null; withoutRegression: boolean }>();
   if (kinds.length === 0) return <p className="text-muted">{t("coverage.rows.none")}</p>;
   const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
   const listed = kinds.filter((of) => rows.some((row) => row.kind === of.kind));
@@ -188,7 +193,8 @@ export function Rows({ kinds, rows, address }: { kinds: OfKind[]; rows: Row[]; a
               <Summary of={of} address={address} />
               {/* fewer rows than a page of its own: the counts and the pager stay within about a screen */}
               <PageRows value={PART_ROWS}>
-                <Grid rows={sorted.filter((row) => row.kind === of.kind)} address={address} />
+                {/* another narrowing starts at the first page of the rows again */}
+                <Grid key={`${standing}/${withoutRegression}`} rows={sorted.filter((row) => row.kind === of.kind)} address={address} />
               </PageRows>
             </div>
           ),

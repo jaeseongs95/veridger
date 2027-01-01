@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
 import { t } from "@/lib/i18n";
@@ -10,6 +9,7 @@ import { cx } from "@/ui/cx";
 import { Parts } from "@/ui/parts";
 import { Status, type Tone } from "@/ui/status";
 import type { OverviewProps } from "./types";
+import { Link } from "@/ui/link";
 
 interface Bucket {
   value: string;

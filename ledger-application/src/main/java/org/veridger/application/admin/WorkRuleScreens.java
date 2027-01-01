@@ -445,7 +445,7 @@ public class WorkRuleScreens {
                 projectSet.setCode());
         Set<String> overriddenIds = computeOverridden(snapshot.rules());
 
-        SetWork work = workOfSet(projectSet.setCode(), fromRev, toRev);
+        SetWork work = workOfSet(projectSet.setCode(), fromRev, toRev, null, List.of());
         List<AckView> acks = read.acknowledgementsOfProject(project.id());
         var violations = read.violationsOfProject(project.id());
 
@@ -469,8 +469,8 @@ public class WorkRuleScreens {
         model.put("violationIssues", violationIssues(violations));
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
         putDraftKeys(model, projectSet, snapshot.rules(), work.drafts(), extraValue);
-        model.put("adrRefs", adrs.ofProject(ProjectId.of(project.id())).stream()
-                .map(adr -> new AdrRef(adr.id().value(), adr.title())).toList());
+        model.put("adrRefs", adrs.namesOfProject(ProjectId.of(project.id())).stream()
+                .map(adr -> new AdrRef(adr.id(), adr.title())).toList());
         model.put("linkSetKey", FormOperationKey.fresh());
         if (extraKey != null) {
             model.put(extraKey, extraValue);
@@ -515,7 +515,7 @@ public class WorkRuleScreens {
         List<String> linkedProjects = read.linkedProjectsOfSet(ruleSet.setCode());
         Map<String, String> projectNames = choices.projectNamesById();
 
-        SetWork work = workOfSet(ruleSet.setCode(), fromRev, toRev);
+        SetWork work = workOfSet(ruleSet.setCode(), fromRev, toRev, ruleSet.latestRevNo(), allRules);
 
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("ruleSet", ruleSet);
@@ -636,14 +636,17 @@ public class WorkRuleScreens {
         }
     }
 
-    private SetWork workOfSet(String setCode, @Nullable Long fromRev, @Nullable Long toRev) {
+    /** {@code loadedRules} are the rules of the set in the revision {@code loadedRev} when the page read them already. */
+    private SetWork workOfSet(String setCode, @Nullable Long fromRev, @Nullable Long toRev, @Nullable Long loadedRev,
+            List<RuleItemView> loadedRules) {
         List<SetRevView> revisions = read.revisionsOfSet(setCode);
         List<ProposalView> proposals = read.proposalsOfSet(setCode, null);
         // the rule that a proposal changes or retires, as it is in effect: a pending one is compared with it, a decided one is named by it
         boolean compared = !revisions.isEmpty() && proposals.stream()
                 .anyMatch(p -> p.targetRuleId() != null);
         Map<String, RuleItemView> publishedRules = !compared ? Map.of()
-                : read.rulesOfSetRev(setCode, revisions.getFirst().revNo()).stream()
+                : (Objects.equals(loadedRev, revisions.getFirst().revNo()) ? loadedRules
+                        : read.rulesOfSetRev(setCode, revisions.getFirst().revNo())).stream()
                         .collect(Collectors.toMap(RuleItemView::ruleId, rule -> rule));
         return new SetWork(read.draftsOfSet(setCode), publish.previewPublish(setCode), revisions,
                 computeRevDiff(setCode, revisions, fromRev, toRev), proposals, publishedRules);

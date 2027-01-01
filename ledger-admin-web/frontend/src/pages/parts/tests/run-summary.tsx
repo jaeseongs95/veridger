@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
 import { count as formatted } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
@@ -7,6 +6,7 @@ import { href } from "@/lib/links";
 import { Disclosure, Meter } from "@/ui/layout";
 import { Status, toneOf } from "@/ui/status";
 import { Code } from "@/ui/text";
+import { Link } from "@/ui/link";
 
 export interface Run {
   id: string;
@@ -46,6 +46,8 @@ export function RunSummary({ run, coverage, from }: { run: Run; coverage: Covera
           <li key={outcome}>
             <Link
               href={href(address, { outcome, from })}
+              preserveState
+              preserveScroll
               className="inline-flex min-h-11 min-w-11 flex-col justify-center hover:underline sm:flex-row sm:items-center sm:justify-start sm:gap-2"
             >
               <Status tone={count === 0 ? "neutral" : toneOf(outcome)}>{label("testOutcome", outcome)}</Status>

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Popover } from "@base-ui/react/popover";
-import { Link } from "@inertiajs/react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import type { Column, RecordsProps } from "@/devices/kit";
+import { sortAsAsked, useAsked } from "@/lib/asked";
 import { MIN_WIDTH, useColumns } from "@/lib/columns";
 import { t } from "@/lib/i18n";
 import { cx } from "@/ui/cx";
@@ -12,14 +12,16 @@ import { useRows } from "@/ui/more";
 import { useColumnMove } from "./column-drag";
 import { ColumnHandle } from "./column-handle";
 import { ColumnSettings, ColumnSettingsButton } from "./column-settings";
+import { Link } from "@/ui/link";
 
 function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   const { sort } = column;
+  useAsked();
   if (!sort) return column.header;
   const Arrow = sort.ariaSort === "ascending" ? ArrowUp : ArrowDown;
   return (
     <Link
-      href={sort.href}
+      href={sortAsAsked(sort.href)}
       preserveScroll
       preserveState
       draggable={false}
@@ -128,8 +130,8 @@ function Table<T>(props: TableProps<T>) {
   // a small table keeps its columns as they come, unless one had to leave: then the button brings it back
   const settingsShown = !plain || left.length > 0;
   // the column at the end, of the actions or of the button of the columns; the button says in words how many columns are left
-  // out, which takes more room
-  const endWidth = left.length > 0 ? 112 : tall ? 60 : 48;
+  // out, which takes as much room as its words do in the language and the text size of the person, beside the inset of the head
+  const endWidth = left.length > 0 ? Math.max(112, seen.button + 16) : tall ? 60 : 48;
   // what the columns of data, the boxes and the actions take; the empty column before the actions takes the room left over
   const taken =
     (selection ? selectionWidth : 0) +

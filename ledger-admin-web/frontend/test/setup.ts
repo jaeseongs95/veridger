@@ -51,11 +51,13 @@ const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => 
 const replaceable: [object, string][] = [[navigator, "clipboard"], [navigator, "credentials"], [window, "PublicKeyCredential"], [document, "referrer"]];
 const found = replaceable.map(([owner, name]) => Object.getOwnPropertyDescriptor(owner, name));
 afterEach(async () => {
-  // first: the frames below never come while the timers of a test are still fake
-  vi.useRealTimers();
   // without the globals of Vitest the library takes down nothing by itself; before the page, whose body closePage empties
   cleanup();
   closePage();
+  // jsdom draws its frames by a timer and sets no second one while it waits: one that it set as a fake timer must run, or no
+  // frame of a later test ever comes
+  if (vi.isFakeTimers()) vi.runOnlyPendingTimers();
+  vi.useRealTimers();
   await twoFrames();
   replaceable.forEach(([owner, name], index) => {
     const before = found[index];

@@ -136,7 +136,8 @@ class CoveragePagesTest {
             follow(browser, project, totals, "LEFT_OUT", kind.at("/leftOut").asInt(), token);
             follow(browser, project, totals, "RETURNED_RESULTS", kind.at("/returnedResults").asInt(), token);
         }
-        for (JsonNode row : page.at("/rows")) {
+        // what a record is stands under its kind; the rows of the page name those that it shows
+        for (JsonNode row : page.at("/coverage/kinds").valueStream().flatMap(kind -> kind.at("/rows").valueStream()).toList()) {
             String of = "&kind=" + row.at("/kind").asString().toLowerCase(Locale.ROOT) + "&record=" + row.at("/id").asString();
             follow(browser, project, totals, "CASES", row.at("/cases").asInt(), of);
             follow(browser, project, totals, "CASES_LEFT_OUT", row.at("/casesLeftOut").asInt(), of);

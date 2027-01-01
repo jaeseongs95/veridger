@@ -22,7 +22,7 @@ function pressed(options: Option[], value: string[], option: Option): string[] {
   return next.sort((a, b) => order.indexOf(a) - order.indexOf(b));
 }
 
-export function MultiSelect({ label, options, value, onChange, trigger }: { label: string; options: Option[]; value: string[]; onChange: (value: string[]) => void; trigger: ReactElement }) {
+export function MultiSelect({ label, options, value, onChange, onOpenChange, trigger }: { label: string; options: Option[]; value: string[]; onChange: (value: string[]) => void; onOpenChange?: (open: boolean) => void; trigger: ReactElement }) {
   const { touch } = useKit();
   const item = cx("flex items-center gap-2.5 rounded-sm px-2.5 item-highlight select-none", touch ? "min-h-11 py-1.5 text-base" : "min-h-8 py-1 text-sm");
   const mark = (checked: boolean) => (
@@ -31,7 +31,7 @@ export function MultiSelect({ label, options, value, onChange, trigger }: { labe
     </span>
   );
   return (
-    <Menu.Root>
+    <Menu.Root onOpenChange={onOpenChange}>
       <Menu.Trigger render={trigger} />
       <Menu.Portal>
         <Menu.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">

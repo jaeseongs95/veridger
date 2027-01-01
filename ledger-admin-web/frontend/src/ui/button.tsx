@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
 import type { ComponentProps, ReactNode } from "react";
 import { useKit } from "@/devices/kit";
 import { cx } from "./cx";
+import { Link } from "@/ui/link";
 
 export type Look = "primary" | "secondary" | "ghost" | "danger";
 

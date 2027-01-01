@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Logo, MAIN_ID } from "@/devices/shared";
 import { useApp } from "@/lib/app";
 import { t } from "@/lib/i18n";
+import { NotChecked } from "@/ui/standing";
 
 /** The page before the console: one card in the middle, without a menu. */
 export function EntryCard({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
@@ -25,7 +26,10 @@ export function Entry({ children }: { children: ReactNode }) {
         Veridger
       </p>
       <main id={MAIN_ID} className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start wrap-anywhere sm:items-center">
-        {children}
+        <div>
+          <NotChecked />
+          {children}
+        </div>
       </main>
       <footer className="text-center text-xs text-muted">
         <a href={sourceUrl} rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline-offset-3 hover:underline">

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.database.repository.MilestoneRepository;
@@ -29,8 +30,12 @@ public class MilestoneVerdicts {
     public record Unchecked(HistoryEntity kind, String id, RecordChecks.Standing standing) {
     }
 
-    /** A milestone, its state and the records that are not checked. */
-    public record Verdict(MilestoneRepository.Readiness row, MilestoneReadinessState state, List<Unchecked> unchecked) {
+    /**
+     * A milestone, its state and the records that are not checked; {@code coverage} is what was read of its records, null where
+     * the verdict did not need them.
+     */
+    public record Verdict(MilestoneRepository.Readiness row, MilestoneReadinessState state, List<Unchecked> unchecked,
+            RecordChecks.@Nullable Coverage coverage) {
     }
 
     /**
@@ -42,23 +47,29 @@ public class MilestoneVerdicts {
                 .filter(row -> row.status() != MilestoneStatus.ARCHIVED
                         && state(row, 0) == MilestoneReadinessState.READY_TO_CLOSE)
                 .map(MilestoneRepository.Readiness::id).toList();
-        Map<String, List<Unchecked>> unchecked = unchecked(project, ready);
+        Map<String, RecordChecks.Coverage> read = coverage(project, ready);
         return rows.stream().map(row -> {
-            List<Unchecked> own = unchecked.getOrDefault(row.id(), List.of());
-            return new Verdict(row, state(row, own.size()), own);
+            RecordChecks.Coverage coverage = read.get(row.id());
+            List<Unchecked> own = coverage == null ? List.of() : unchecked(coverage);
+            return new Verdict(row, state(row, own.size()), own, coverage);
         }).toList();
     }
 
     /** The records of each milestone that are neither checked nor waived, by milestone; none when the gate is off. */
     public Map<String, List<Unchecked>> unchecked(String project, List<String> milestoneIds) {
-        if (milestoneIds.isEmpty() || attributes.of(project).coverageGateOff()) {
-            return Map.of();
-        }
-        return recordChecks.milestones(project, milestoneIds).entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().kinds().stream()
-                        .flatMap(kind -> kind.rows().stream())
-                        .filter(row -> !RecordChecks.passes(row.standing()))
-                        .map(row -> new Unchecked(row.kind(), row.id(), row.standing())).toList()));
+        return coverage(project, milestoneIds).entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> unchecked(e.getValue())));
+    }
+
+    private Map<String, RecordChecks.Coverage> coverage(String project, List<String> milestoneIds) {
+        return milestoneIds.isEmpty() || attributes.of(project).coverageGateOff() ? Map.of()
+                : recordChecks.milestones(project, milestoneIds);
+    }
+
+    private static List<Unchecked> unchecked(RecordChecks.Coverage coverage) {
+        return coverage.kinds().stream().flatMap(kind -> kind.rows().stream())
+                .filter(row -> !RecordChecks.passes(row.standing()))
+                .map(row -> new Unchecked(row.kind(), row.id(), row.standing())).toList();
     }
 
     /** The state that the counts of a milestone and its number of unchecked records make. */

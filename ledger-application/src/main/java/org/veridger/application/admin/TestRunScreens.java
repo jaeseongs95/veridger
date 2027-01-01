@@ -3,7 +3,6 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +21,7 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestRunRepository.ResultGroup;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -92,29 +92,6 @@ public class TestRunScreens {
     private record RunResultsFilter(String list, String runId, boolean unmetOnly, @Nullable Object outcome, @Nullable String q) {
     }
 
-    /** The groups of the results of a run page, the gravest first; a pass on a retry stands before the other passes. */
-    private enum ResultGroup {
-        ERROR(TestOutcome.ERROR, null), FAIL(TestOutcome.FAIL, null), SKIP(TestOutcome.SKIP, null),
-        FLAKY(TestOutcome.PASS, true), PASS(TestOutcome.PASS, false);
-
-        private final TestOutcome outcome;
-        private final @Nullable Boolean flaky;
-
-        ResultGroup(TestOutcome outcome, @Nullable Boolean flaky) {
-            this.outcome = outcome;
-            this.flaky = flaky;
-        }
-
-        /** The group that a cursor names; a cursor is not signed, so another name is a damaged cursor. */
-        static ResultGroup of(@Nullable String name) {
-            return Arrays.stream(values()).filter(group -> Objects.equals(group.name(), name)).findFirst()
-                    .orElseThrow(() -> ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED));
-        }
-    }
-
-    private record Ranked(ResultGroup group, TestRunRepository.Result result) {
-    }
-
     private final ChoiceLists choices;
     private final MilestoneRepository milestoneRepo;
     private final ProjectAttributeService attributes;
@@ -182,12 +159,14 @@ public class TestRunScreens {
         RunResultsFilter key = new RunResultsFilter("run_results", runId, req.unmetOnly(),
                 FilterValues.shown(outcomes), q);
         Cursors.Position from = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).orElse(null);
-        List<Ranked> rawResults = gravestFirst(runId, from, req.unmetOnly(), outcomes, q, req.limit() + 1);
-        boolean truncated = rawResults.size() > req.limit();
-        List<Ranked> kept = truncated ? rawResults.subList(0, req.limit()) : rawResults;
-        List<TestRunRepository.Result> slice = kept.stream().map(Ranked::result).toList();
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, kept.getLast().group().name(),
-                kept.getLast().result().caseId()) : null;
+        // the gravest group first, so that the first page holds the gravest of the whole run
+        List<TestRunRepository.Result> found = runs.gravestResultPage(runId,
+                from == null ? ResultGroup.ERROR : groupOf(from.sortKey()), from == null ? "" : from.id(), req.unmetOnly(),
+                outcomes, q, req.limit() + 1);
+        boolean truncated = found.size() > req.limit();
+        List<TestRunRepository.Result> slice = truncated ? found.subList(0, req.limit()) : found;
+        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key,
+                ResultGroup.of(slice.getLast()).name(), slice.getLast().caseId()) : null;
         List<String> caseIds = slice.stream().map(TestRunRepository.Result::caseId).toList();
         Map<String, TestCaseRepository.Case> cases = caseRepo.cases(caseIds);
         Map<String, TestCaseResult> results = runs.resultsAmong(runId, caseIds);
@@ -211,27 +190,10 @@ public class TestRunScreens {
         return PageModel.of(model);
     }
 
-    /**
-     * The results of a run from the group that needs work most on, each group in the order of the case numbers, so that the
-     * first page holds the gravest of the whole run. The page starts after the case of {@code from} within its group.
-     */
-    private List<Ranked> gravestFirst(String runId, Cursors.@Nullable Position from, boolean unmetOnly,
-            List<TestOutcome> outcomes, @Nullable String q, int limit) {
-        ResultGroup start = from == null ? ResultGroup.ERROR : ResultGroup.of(from.sortKey());
-        List<Ranked> rows = new ArrayList<>();
-        for (ResultGroup group : ResultGroup.values()) {
-            if (rows.size() >= limit || group.compareTo(start) < 0 || (!outcomes.isEmpty() && !outcomes.contains(group.outcome))
-                    || (unmetOnly && group.outcome == TestOutcome.PASS)) {
-                continue;
-            }
-            String after = from != null && group == start ? from.id() : "";
-            int rest = limit - rows.size();
-            List<TestRunRepository.Result> found = group.flaky == null
-                    ? runs.resultPage(runId, after, unmetOnly, group.outcome, q, rest)
-                    : runs.resultPage(runId, after, unmetOnly, group.outcome, group.flaky, q, rest);
-            found.forEach(result -> rows.add(new Ranked(group, result)));
-        }
-        return rows;
+    /** The group that a cursor names; a cursor is not signed, so another name is a damaged cursor. */
+    private static ResultGroup groupOf(@Nullable String name) {
+        return Arrays.stream(ResultGroup.values()).filter(group -> Objects.equals(group.name(), name)).findFirst()
+                .orElseThrow(() -> ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED));
     }
 
     private boolean isCiGateOff(String project) {

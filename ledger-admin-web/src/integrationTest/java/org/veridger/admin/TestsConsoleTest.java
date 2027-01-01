@@ -438,8 +438,8 @@ class TestsConsoleTest {
         String taskPage = "/tasks/detail?id=" + task;
         Page before = owner.page(taskPage);
         assertThat(before.flag("/testsCard/hasScope")).isTrue();
-        assertThat(before.texts("/testsCard/unmetPreview", "/caseId")).containsExactly(gateCase);
-        assertThat(before.texts("/testsCard/unmetPreview", "/title")).containsExactly("Gate case 1");
+        assertThat(before.texts("/testsCard/unmetCases", "/caseId")).containsExactly(gateCase);
+        assertThat(before.texts("/testsCard/unmetCases", "/title")).containsExactly("Gate case 1");
         assertThat(before.flag("/statusChoices/testsBlocked")).isTrue();
 
         // Completing task without testsWaivedReason is refused (409)
@@ -994,9 +994,8 @@ class TestsConsoleTest {
         assertThat(shown.entry("/testsCard/items", "/text", "Audits").at("/standing").asString()).isEqualTo("NO_CASE");
         assertThat(shown.at("/testsCard/met").asInt()).isEqualTo(1);
         assertThat(shown.at("/testsCard/unmet").asInt()).isEqualTo(1);
-        assertThat(shown.texts("/testsCard/unmetPreview", "/caseId")).containsExactly(failing);
-        assertThat(shown.at("/testsCard/unmetRest").size()).isZero();
-        assertThat(shown.texts("/testsCard/metCases", "")).containsExactly(passing);
+        assertThat(shown.texts("/testsCard/unmetCases", "/caseId")).containsExactly(failing);
+        assertThat(shown.texts("/testsCard/metCases", "/caseId")).containsExactly(passing);
 
         Page casePage = page(owner, "/tests/" + passing);
         assertThat(casePage.text("/lastResult/commit")).isEqualTo(commit);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The head of a page on a tablet and a desktop.
-import { Head, Link } from "@inertiajs/react";
+import { Head } from "@inertiajs/react";
 import { ChevronRight } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { Button, ButtonLink, type Look } from "@/ui/button";
@@ -8,6 +8,7 @@ import { cx } from "@/ui/cx";
 import { type Action, Menu } from "@/ui/menu";
 import { Title } from "@/ui/more";
 import { type PageProps, useKit } from "./kit";
+import { Link } from "@/ui/link";
 
 export function ActionButton({ action, look }: { action: Action; look?: Look }) {
   const style = look ?? (action.danger ? "danger" : "secondary");

@@ -13,13 +13,14 @@ import { Field, Select, Textarea } from "@/ui/field";
 import { takeFocus } from "@/ui/focus";
 import { Form, usePageForm } from "@/ui/form";
 import { Disclosure, Meter, Section } from "@/ui/layout";
-import { Names, PAGE_ROWS, PageRows, useFew } from "@/ui/more";
+import { Names, PAGE_ROWS, PageRows, useFew, useParts } from "@/ui/more";
 import { Parts } from "@/ui/parts";
 import { Notice, Status } from "@/ui/status";
 import { useStepBack } from "@/ui/step-back";
 import { Code, None, TextLink, Time } from "@/ui/text";
-import { RecordLink, WaivedNotice, Who } from "./sections";
-import type { ItemPage, TestsCard } from "./types";
+import { RecordLink, Who } from "./references";
+import { WaivedNotice } from "./sections";
+import type { CaseStanding, ItemPage, TestsCard } from "./types";
 
 type Asked = TestsCard["asked"][number];
 
@@ -84,10 +85,79 @@ function MoveScope({ card }: { card: TestsCard }) {
   );
 }
 
+/**
+ * One page of the met or the unmet cases of the scope. The page holds the first of them; the server sends the others when the
+ * person turns past those.
+ */
+function useScopeCases(first: CaseStanding[], total: number, met: boolean) {
+  const { statusChoices } = useProps<ItemPage>();
+  const { entity, id } = statusChoices;
+  return useParts(first, total, async (from) => {
+    const query = { met: String(met), from: String(from) };
+    const address = entity === "task" ? href("/tasks/cases", { id, ...query }) : href(`/issues/${encodeURIComponent(id)}/cases`, query);
+    const response = await fetch(address, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`the cases answered ${response.status}`);
+    return (await response.json()) as CaseStanding[];
+  });
+}
+
+/** What stands under a list of cases: its pager, and that a part of it could not be fetched. */
+function Rest({ part }: { part: { more: ReactNode; failed: boolean } }) {
+  return (
+    <>
+      {part.failed && (
+        <Notice tone="bad" alert>
+          {t("testsCard.casesFailed")}
+        </Notice>
+      )}
+      {part.more}
+    </>
+  );
+}
+
+/** The cases that are met, by their number and what each is. */
+function MetCases({ card }: { card: TestsCard }) {
+  const part = useScopeCases(card.metCases, card.met, true);
+  const titles = Object.fromEntries(part.shown.map((one) => [one.caseId, one.title]));
+  return (
+    <>
+      <Cases paged title={t("testsCard.met")} ids={part.shown.map((one) => one.caseId)} titles={titles} />
+      <Rest part={part} />
+    </>
+  );
+}
+
+/** The cases that are not met, each with where it stands. */
+function UnmetCases({ card }: { card: TestsCard }) {
+  const { Records } = useKit();
+  const part = useScopeCases(card.unmetCases, card.unmet, false);
+  const standing = (one: CaseStanding) => <Status state={one.standing}>{label("testStanding", one.standing)}</Status>;
+  return (
+    <>
+      <Records
+        paged
+        name="tests-unmet"
+        label={t("testsCard.unmet")}
+        rows={part.shown}
+        rowKey={(one) => one.caseId}
+        href={(one) => recordHref("test_case", one.caseId)}
+        columns={[
+          { key: "standing", header: t("common.status"), essential: true, cell: standing },
+          { key: "id", header: t("col.id"), cell: (one) => <Code>{one.caseId}</Code> },
+          { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
+        ]}
+        item={(one) => ({ title: one.title, subtitle: one.caseId, status: standing(one) })}
+        empty={<None />}
+      />
+      <Rest part={part} />
+    </>
+  );
+}
+
 const Heading = ({ children }: { children: ReactNode }) => <h3 className="pt-2 font-medium">{children}</h3>;
 
 /** Cases that the card names by their number, each with what it is. */
-function Cases({ title, ids, titles = {}, hint }: { title: string; ids: string[]; titles?: Record<string, string>; hint?: string }) {
+function Cases({ title, ids, titles = {}, hint, paged }: { title: string; ids: string[]; titles?: Record<string, string>; hint?: string; paged?: boolean }) {
   const { Records } = useKit();
   const name = (id: string) => titles[id] ?? id;
   return (
@@ -96,6 +166,7 @@ function Cases({ title, ids, titles = {}, hint }: { title: string; ids: string[]
         <Heading>{title}</Heading>
         {hint && <p className="text-sm text-muted">{hint}</p>}
         <Records
+          paged={paged}
           name="tests-cases"
           label={title}
           rows={ids}
@@ -123,10 +194,7 @@ function ScopeLinks({ card }: { card: TestsCard }) {
   const how = (one: Link) => `${label("selectorMode", one.mode)} · ${label("selectorKind", one.kind)}`;
   const single = (one: Link) => one.kind === "CASE";
   const title = (one: Link) => (single(one) ? (card.caseTitles?.[one.pattern] ?? one.pattern) : one.pattern);
-  const standings = new Map([
-    ...card.metCases.map((id) => [id, "MET"] as const),
-    ...[...card.unmetPreview, ...card.unmetRest].map((one) => [one.caseId, one.standing] as const),
-  ]);
+  const standings = new Map(Object.entries(card.linkStandings));
   // a linked case that is not counted says why, or the empty cell would leave the reader guessing
   const uncounted = new Map([
     ...card.outside.map((id) => [id, "testsCard.tab.outside"] as const),
@@ -201,7 +269,6 @@ export function Tests({ card }: { card: TestsCard }) {
   const [opened, setOpened] = useState<{ asked?: number; item?: number; dropped?: string }>({});
   const { Records, device } = useKit();
   const step = useStepBack();
-  const unmet = [...card.unmetPreview, ...card.unmetRest];
   const scope = card.supported && card.hasScope;
   const droppedItems = useFew(card.droppedItems, 5);
   const itemTexts = useFew(card.items, PAGE_ROWS);
@@ -212,7 +279,6 @@ export function Tests({ card }: { card: TestsCard }) {
     <Status tone={one.met ? "good" : "bad"}>{t(one.met ? "testsCard.asked.met" : "testsCard.asked.missing")}</Status>
   );
   const itemStatus = (one: TestsCard["items"][number]) => <Status state={one.standing}>{label("itemStanding", one.standing)}</Status>;
-  const standing = (one: TestsCard["unmetPreview"][number]) => <Status state={one.standing}>{label("testStanding", one.standing)}</Status>;
   const close = () => step.back(() => setOpened({}));
   const closeWithdrawal = () => step.back(() => setWithdrawing(null));
   const detail = withdrawing ? (
@@ -249,7 +315,7 @@ export function Tests({ card }: { card: TestsCard }) {
       </p>
     </One>
   ) : null;
-  const others = (scope ? card.metCases.length + card.outside.length + card.retired.length : 0) + card.dropped.length;
+  const others = (scope ? card.met + card.outside.length + card.retired.length : 0) + card.dropped.length;
   const uncovered = card.items.every((one) => one.caseIds.length === 0);
   // the name of the tab says what is in it when it holds only the cases outside the milestone
   const onlyOutside = scope && card.outside.length === others;
@@ -292,10 +358,10 @@ export function Tests({ card }: { card: TestsCard }) {
       <Parts
         inside
         parts={[
-          (card.asked.length > 0 || (scope && unmet.length > 0)) && {
+          (card.asked.length > 0 || (scope && card.unmet > 0)) && {
             key: "tests-missing",
             title: t("testsCard.tab.missing"),
-            count: card.asked.filter((one) => !one.met).length + (scope ? unmet.length : 0),
+            count: card.asked.filter((one) => !one.met).length + (scope ? card.unmet : 0),
             content: (
               <>
                 {card.asked.length > 0 && (
@@ -320,26 +386,13 @@ export function Tests({ card }: { card: TestsCard }) {
                     />
                   </>
                 )}
-                {scope && unmet.length > 0 && (
+                {scope && card.unmet > 0 && (
                   <>
                     {/* alone in its tab, the list is named by the tab */}
                     {card.asked.length > 0 && <Heading>{t("testsCard.unmet")}</Heading>}
-                    <Records
-                      name="tests-unmet"
-                      label={t("testsCard.unmet")}
-                      rows={unmet}
-                      rowKey={(one) => one.caseId}
-                      href={(one) => recordHref("test_case", one.caseId)}
-                      columns={[
-                        { key: "standing", header: t("common.status"), essential: true, cell: standing },
-                        { key: "id", header: t("col.id"), cell: (one) => <Code>{one.caseId}</Code> },
-                        { key: "title", header: t("col.title"), main: true, cell: (one) => one.title },
-                      ]}
-                      item={(one) => ({ title: one.title, subtitle: one.caseId, status: standing(one) })}
-                      empty={<None />}
-                    />
+                    <UnmetCases card={card} />
                   </>
-            )}
+                )}
               </>
             ),
           },
@@ -416,7 +469,7 @@ export function Tests({ card }: { card: TestsCard }) {
             count: others,
             content: (
               <>
-                {scope && <Cases title={t("testsCard.met")} ids={card.metCases} titles={card.caseTitles} />}
+                {scope && <MetCases card={card} />}
                 {scope && <Cases title={t("testsCard.outside")} ids={card.outside} titles={card.caseTitles} />}
                 {scope && (
                   <Cases title={t("testsCard.retired")} ids={card.retired} titles={card.caseTitles} hint={t("testsCard.retiredHint")} />

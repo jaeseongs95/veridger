@@ -51,6 +51,7 @@ import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestRunRepository.ResultGroup;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.LookupCode;
@@ -347,7 +348,8 @@ class TestScreensBoundaryTest {
         when(h.runs.run("ACME-TR-0002")).thenReturn(Optional.of(okRun));
         when(h.ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.empty());
         when(h.runs.shardsOf("ACME-TR-0002")).thenReturn(List.of(new TestRunRepository.Shard(1, "sha", 2)));
-        when(h.runs.resultPage("ACME-TR-0002", "", true, TestOutcome.FAIL, "q", 2)).thenReturn(List.of(
+        when(h.runs.gravestResultPage("ACME-TR-0002", ResultGroup.ERROR, "", true,
+                List.of(TestOutcome.FAIL), "q", 2)).thenReturn(List.of(
                 new TestRunRepository.Result("ACME-TC-UNIT-0001", 1, TestOutcome.FAIL, false, 1, 5L, "bad"),
                 new TestRunRepository.Result("ACME-TC-UNIT-0002", 1, TestOutcome.FAIL, false, 1, 5L, "bad2")));
         when(h.cases.cases(List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of());
@@ -418,14 +420,16 @@ class TestScreensBoundaryTest {
                 "ACME-TR-0010", "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.PARSED, null, null,
                 "ci:1", NOW, NOW)));
         when(h.runs.shardsOf("ACME-TR-0010")).thenReturn(List.of());
-        when(h.runs.resultPage("ACME-TR-0010", "", false, null, null, 11)).thenReturn(List.of());
+        when(h.runs.gravestResultPage("ACME-TR-0010", ResultGroup.ERROR, "", false,
+                List.of(), null, 11)).thenReturn(List.of());
         PageModel emptyRd = h.runScreens.runDetail(new RunDetailRequest("ACME-TR-0010", false, List.of("   "), "   ", 10, null));
         assertThat(((RunItemView) Objects.requireNonNull(emptyRd.attributes().get("run"))).ingestError()).isNull();
 
         when(h.ingests.ofRun("P1", "ACME-TR-0010")).thenReturn(Optional.of(TestIngestRepository.Ingest.of("ing-warn", "P1", "M1",
                 "ACME-TR-0010", "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 1L, "warn",
                 "ci:1", NOW, NOW)));
-        when(h.runs.resultPage("ACME-TR-0010", "", false, null, null, 11)).thenReturn(List.of(
+        when(h.runs.gravestResultPage("ACME-TR-0010", ResultGroup.ERROR, "", false,
+                List.of(), null, 11)).thenReturn(List.of(
                 new TestRunRepository.Result("ACME-TC-UNIT-0010", 1, TestOutcome.PASS, false, 1, 5L, null)));
         when(h.cases.cases(List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of("ACME-TC-UNIT-0010", nullTagCase));
         when(h.runs.resultsAmong("ACME-TR-0010", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of("ACME-TC-UNIT-0010",

@@ -64,7 +64,7 @@ public class OAuthGrantsApiController {
             @RequestParam(name = "cursor", required = false) String cursor,
             @RequestParam(name = "limit", required = false) Integer limit) {
         return GrantPage.of(oauth.familyPageFiltered(new ConnectionFilter(true, clientId, null, null, null),
-                OAuthListCursor.after(cursor), Paging.limitOf(limit)));
+                OAuthListCursor.after(cursor), Paging.apiLimitOf(limit)));
     }
 
     @PostMapping("/api/oauth-grants/{familyId}/revoke")

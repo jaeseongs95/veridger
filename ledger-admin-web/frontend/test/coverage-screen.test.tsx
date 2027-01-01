@@ -13,11 +13,13 @@ const at = (link: HTMLElement) => new URL(link.getAttribute("href")!, "http://co
 const row = (id: string, standing: string, changes: Record<string, unknown> = {}) => ({
   kind: "TASK", id, title: `title of ${id}`, standing, regression: null, waiverReason: null, cases: 2, casesLeftOut: 0, droppedItems: 0, itemsWithoutCase: 0, recheck: 0, returnedResults: 0, ...changes,
 });
-const kinds = [{ kind: "TASK", rows: [row("T-1", "CONFIRMED"), row("T-2", "FAILED")], counts: { CONFIRMED: 1, FAILED: 1 }, leftOut: 1, returnedResults: 2 }];
+const records = [row("T-1", "CONFIRMED"), row("T-2", "FAILED", { casesLeftOut: 1, itemsWithoutCase: 3, waiverReason: "No bench", regression: false, returnedResults: 2, recheck: 1, droppedItems: 1 })];
+const kinds = [{ kind: "TASK", rows: records, counts: { CONFIRMED: 1, FAILED: 1 }, leftOut: 1, returnedResults: 2 }];
+const named = (rows: { kind: string; id: string }[]) => rows.map(({ kind, id }) => ({ kind, id }));
 
 async function coverage(props: Record<string, unknown> = {}) {
   const page = await sample("coverage");
-  return withProps(page, { coverage: { kinds }, rows: [row("T-1", "CONFIRMED"), row("T-2", "FAILED", { casesLeftOut: 1, itemsWithoutCase: 3, waiverReason: "No bench", regression: false, returnedResults: 2, recheck: 1, droppedItems: 1 })], ...props });
+  return withProps(page, { coverage: { kinds }, rows: named(records), ...props });
 }
 
 test("every count of the coverage opens what it counts, and the rows that need work come first", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8476", async () => {
@@ -76,7 +78,7 @@ test("a milestone that the project does not have stays chosen and is said so, an
 
 test("a record of a kind without a page of its own opens its counts with no link to a record", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8690", async () => {
   const rule = row("RULE-1", "FAILED", { kind: "RULE" });
-  const { user } = await openPage(await coverage({ milestone: null, coverage: { kinds: [{ kind: "RULE", rows: [rule], counts: { FAILED: 1 }, leftOut: 0, returnedResults: 0 }] }, rows: [rule] }), { device: "phone" });
+  const { user } = await openPage(await coverage({ milestone: null, coverage: { kinds: [{ kind: "RULE", rows: [rule], counts: { FAILED: 1 }, leftOut: 0, returnedResults: 0 }] }, rows: named([rule]) }), { device: "phone" });
 
   const opened = await openRow(user, /title of RULE-1/);
 

@@ -2,7 +2,8 @@
 // The filters of a tablet and a desktop: one row above the list, and a choice is applied at once.
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { askedFor, sameChoices, useAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import type { Query } from "@/lib/links";
 import { SearchBox } from "@/records/controls";
@@ -24,23 +25,40 @@ function usePill(active: boolean): string {
 
 type SelectFilter = Extract<Filter, { type: "select" }>;
 
-/** A choice of several values. Each press is applied at once and the list of choices stays open for the next one. */
-function MultiPill({ filter, open }: { filter: SelectFilter; open: (changed: Query) => void }) {
-  const given = chosenOf(filter.value);
-  // what was pressed, which the page tells back only when it was read again; a second press must not lose the first
-  const [picked, setPicked] = useState(given);
-  const told = given.join("\n");
-  useEffect(() => setPicked(chosenOf(filter.value)), [told]);
+/**
+ * A choice of several values. A press is shown at once and the list of choices stays open for the next one; what was chosen is
+ * asked for once, when the list closes. `atOnce` is for a list that the browser narrows itself: each press is applied.
+ */
+function MultiPill({ filter, open, atOnce }: { filter: SelectFilter; open: (changed: Query) => void; atOnce?: boolean }) {
+  useAsked();
+  const asked = atOnce ? undefined : askedFor(window.location.pathname)?.getAll(filter.name);
+  // a filter that always has a value gets it from the server when the address does not name one
+  const given = asked && (asked.length > 0 || !filter.required) ? asked : chosenOf(filter.value);
+  // what was pressed since the list was opened
+  const [ticked, setTicked] = useState<string[] | null>(null);
+  // the list can close in the same press that chooses, before the component is drawn again
+  const pressed = useRef<string[] | null>(null);
+  const picked = ticked ?? given;
   const shown = { ...filter, value: picked };
+  const choose = (value: string[]) => {
+    if (atOnce) return open({ [filter.name]: value });
+    pressed.current = value;
+    setTicked(value);
+  };
+  const toggled = (opened: boolean) => {
+    const value = pressed.current;
+    if (opened || !value) return;
+    pressed.current = null;
+    setTicked(null);
+    if (!sameChoices(value, given)) open({ [filter.name]: value });
+  };
   return (
     <MultiSelect
       label={filter.label}
       options={filter.options}
       value={picked}
-      onChange={(value) => {
-        setPicked(value);
-        open({ [filter.name]: value });
-      }}
+      onChange={choose}
+      onOpenChange={toggled}
       trigger={
         <button type="button" className={usePill(isActive(shown))}>
           <span className={cx("min-w-0 truncate", (isActive(shown) || filter.required) && "font-medium")}>
@@ -54,8 +72,8 @@ function MultiPill({ filter, open }: { filter: SelectFilter; open: (changed: Que
 }
 
 /** A choice that narrows a list; `open` gets the parameter it changes. */
-export function SelectPill({ filter, open }: { filter: SelectFilter; open: (changed: Query) => void }) {
-  return filter.multiple ? <MultiPill filter={filter} open={open} /> : <SinglePill filter={filter} open={open} />;
+export function SelectPill({ filter, open, atOnce }: { filter: SelectFilter; open: (changed: Query) => void; atOnce?: boolean }) {
+  return filter.multiple ? <MultiPill filter={filter} open={open} atOnce={atOnce} /> : <SinglePill filter={filter} open={open} />;
 }
 
 function SinglePill({ filter, open }: { filter: SelectFilter; open: (changed: Query) => void }) {

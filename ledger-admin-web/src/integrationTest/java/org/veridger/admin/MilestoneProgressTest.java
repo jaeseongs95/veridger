@@ -20,6 +20,7 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.tests.MilestoneItemTests;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.TestResultsCommand;
@@ -43,6 +44,7 @@ class MilestoneProgressTest {
     private final BatchService batches;
     private final GrantService grants;
     private final MilestoneService milestones;
+    private final MilestoneItemTests itemTests;
     private final TestSyncService tests;
     private final TestSql jdbc;
 
@@ -133,12 +135,14 @@ class MilestoneProgressTest {
 
         MilestoneService.Readiness found = readiness(project);
 
-        assertThat(List.of(found.itemTestsTotal(), found.itemTestsPassed(), found.testsTotal(), found.testsPassed()))
-                .containsExactly(3L, 1L, 4L, 2L);
+        assertThat(itemTests.of(project.project(), found.id())).isEqualTo(new MilestoneItemTests.Count(3, 1));
+        assertThat(List.of(found.testsTotal(), found.testsPassed())).containsExactly(4L, 2L);
 
         Seeded ungated = project("N");
         ask(ungated, "issue", item(ungated, MILESTONE, "issue", "no gate"),
                 seeds.testCase(ungated, "UNIT", "no gate", MILESTONE));
-        assertThat(List.of(readiness(ungated).itemTestsTotal(), readiness(ungated).testsTotal())).containsExactly(0L, 0L);
+        MilestoneService.Readiness without = readiness(ungated);
+        assertThat(itemTests.of(ungated.project(), without.id())).isEqualTo(MilestoneItemTests.Count.NONE);
+        assertThat(without.testsTotal()).isZero();
     }
 }

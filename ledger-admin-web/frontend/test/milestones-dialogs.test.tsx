@@ -14,7 +14,7 @@ async function milestone(id: string, name: string, changed: Record<string, unkno
   return {
     ...first!, id, name, description: "", status: "ACTIVE", readinessState: "EMPTY", version: 0, closedUnverified: 0, done: 0, remaining: 0, total: 0,
     openIssues: 0, openTasks: 0, openSpecs: 0, testsUnmet: 0, items: 0, verifiedItems: 0, reportedItems: 0, unworkedItems: 0,
-    itemTestsTotal: 0, testsTotal: 0, ...changed,
+    testsTotal: 0, testsPassed: 0, uncheckedRecords: 0, ...changed,
   };
 }
 const ready = (id: string, name: string, changed: Record<string, unknown> = {}) => milestone(id, name, { readinessState: "READY_TO_CLOSE", done: 1, total: 1, ...changed });

@@ -31,10 +31,14 @@ export interface Readiness {
   reportedIssues: number;
   reportedSpecs: number;
   reportedTasks: number;
-  itemTestsTotal: number;
-  itemTestsPassed: number;
   testsTotal: number;
   testsPassed: number;
+}
+
+/** The tests that the issues and tasks of a milestone need; only the page of one milestone gets them. */
+export interface ItemTests {
+  total: number;
+  passed: number;
 }
 
 /** The records of a milestone and how far each is checked. */

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Link } from "@inertiajs/react";
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { shouldIntercept } from "@inertiajs/core";
+import { type ReactNode, useState } from "react";
 import { t } from "@/lib/i18n";
 import { cx } from "./cx";
+import { Link } from "@/ui/link";
 
 /** A part of a page with its name. Parts are told apart by space and one line, not by a box in a box. */
 export const Section = ({
@@ -73,53 +74,87 @@ export interface Tab {
   /** The number is told to a screen reader only. */
   quietCount?: boolean;
   current: boolean;
+  /** Shows the tab with what the page already has; its address stays a link, which also opens it in a new window. */
+  onShow?: () => void;
 }
 
 /** The pages of one subject, as a row that goes on to a second line on a narrow screen, so that every page is in sight. */
 export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; className?: string }) {
   return (
     <nav aria-label={label} className={cx("flex flex-wrap gap-x-5 border-b", className)}>
-      {tabs.map((tab) => (
-        <Link
-          key={tab.href}
-          href={tab.href}
-          preserveScroll
-          aria-current={tab.current ? "page" : undefined}
-          className="-mb-px flex min-h-11 shrink-0 items-center gap-1.5 touch:min-w-11 touch:justify-center border-b-2 border-transparent text-muted -outline-offset-2 hover:text-ink aria-[current]:border-ink aria-[current]:font-medium aria-[current]:text-ink"
-        >
-          {tab.label}
-          {tab.count !== undefined && <span className={tab.quietCount ? "sr-only" : "text-xs text-muted tabular-nums"}>{tab.count}</span>}
-        </Link>
-      ))}
+      {tabs.map((tab) => {
+        const look = "-mb-px flex min-h-11 shrink-0 items-center gap-1.5 touch:min-w-11 touch:justify-center border-b-2 border-transparent text-muted -outline-offset-2 hover:text-ink aria-[current]:border-ink aria-[current]:font-medium aria-[current]:text-ink";
+        const words = (
+          <>
+            {tab.label}
+            {tab.count !== undefined && <span className={tab.quietCount ? "sr-only" : "text-xs text-muted tabular-nums"}>{tab.count}</span>}
+          </>
+        );
+        const { onShow } = tab;
+        if (!onShow) {
+          return (
+            <Link key={tab.href} href={tab.href} preserveScroll aria-current={tab.current ? "page" : undefined} className={look}>
+              {words}
+            </Link>
+          );
+        }
+        return (
+          <a
+            key={tab.href}
+            href={tab.href}
+            aria-current={tab.current ? "page" : undefined}
+            className={look}
+            onClick={(event) => {
+              // a press that asks for a new window or a download is left to the browser
+              if (!shouldIntercept(event)) return;
+              event.preventDefault();
+              onShow();
+            }}
+          >
+            {words}
+          </a>
+        );
+      })}
     </nav>
   );
 }
 
-/** A part that most readers do not need, closed until it is asked for. Inside a card it is `plain`: a box in a box is noise. */
-export const Disclosure = ({
+/**
+ * A part that most readers do not need, closed until it is asked for. Inside a card it is `plain`: a box in a box is noise. What
+ * is `later` is drawn at the first opening and kept then; the search of the browser does not find it before that.
+ */
+export function Disclosure({
   title,
   open,
   plain,
+  later,
   children,
 }: {
   title: ReactNode;
   open?: boolean;
   plain?: boolean;
+  later?: boolean;
   children: ReactNode;
-}) => (
-  <details open={open} className={cx("group", !plain && "rounded-md border bg-surface")}>
-    <summary
-      className={cx(
-        "flex min-h-8 touch:min-h-11 list-none items-center gap-2 rounded-md font-medium [&::-webkit-details-marker]:hidden",
-        plain ? "w-fit pr-2 text-sm text-muted hover:text-ink" : "min-h-11 px-4 py-2 hover:bg-hover",
-      )}
-    >
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted transition-transform group-open:rotate-90" />
-      {title}
-    </summary>
-    <div className={plain ? "pt-2" : "border-t p-4"}>{children}</div>
-  </details>
-);
+}) {
+  const [opened, setOpened] = useState(false);
+  if (open && !opened) setOpened(true);
+  return (
+    // the event tells of an opening from elsewhere, such as by the browser; a press draws at once, without waiting for it
+    <details open={open} onToggle={(event) => event.currentTarget.open && setOpened(true)} className={cx("group", !plain && "rounded-md border bg-surface")}>
+      <summary
+        onClick={() => setOpened(true)}
+        className={cx(
+          "flex min-h-8 touch:min-h-11 list-none items-center gap-2 rounded-md font-medium [&::-webkit-details-marker]:hidden",
+          plain ? "w-fit pr-2 text-sm text-muted hover:text-ink" : "min-h-11 px-4 py-2 hover:bg-hover",
+        )}
+      >
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted transition-transform group-open:rotate-90" />
+        {title}
+      </summary>
+      <div className={plain ? "pt-2" : "border-t p-4"}>{(!later || opened) && children}</div>
+    </details>
+  );
+}
 
 /** How much of something is done. */
 export const Meter = ({ done, total, className }: { done: number; total: number; className?: string }) => (

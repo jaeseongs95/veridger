@@ -158,6 +158,8 @@ export function closePage(): void {
   document.documentElement.removeAttribute("data-theme");
   localStorage.clear();
   sessionStorage.clear();
+  // the number of rows of a list, which the next test would read
+  document.cookie = "LEDGER_ADMIN_ROWS=; Path=/; Max-Age=0";
 }
 
 /**

@@ -187,7 +187,8 @@ public class TestCaseScreens {
                         Objects.equals(canonical, a.newCaseId())))
                 .toList();
         // the newest milestone of the project first, as every list of milestones of the console has them
-        List<String> newestFirst = milestones.list(project, true).reversed().stream().map(MilestoneService.Milestone::id).toList();
+        List<MilestoneService.Milestone> allNewestFirst = milestones.list(project, true).reversed();
+        List<String> newestFirst = allNewestFirst.stream().map(MilestoneService.Milestone::id).toList();
         List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical).stream()
                 .sorted(Comparator.comparingInt(m -> newestFirst.indexOf(m.milestoneId()))).toList();
 
@@ -205,11 +206,12 @@ public class TestCaseScreens {
         List<CaseSpecView> specViews = caseViews.specs(project, canonical);
         Set<String> linkedIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> linkedIds.add(m.milestoneId()));
-        List<MilestoneService.Milestone> availableMilestones = milestones.list(project, false).reversed().stream()
-                .filter(m -> !linkedIds.contains(m.id())).toList();
+        List<MilestoneService.Milestone> availableMilestones = allNewestFirst.stream()
+                .filter(m -> m.status().acceptsWork() && !linkedIds.contains(m.id())).toList();
 
         // the owner of the console reads every project, so a record of any of them that the case checks is named
-        Set<String> readable = Stream.concat(Stream.of(project), choices.projects().stream().map(ProjectView::id))
+        Map<String, String> projectNames = choices.projectNamesById();
+        Set<String> readable = Stream.concat(Stream.of(project), projectNames.keySet().stream())
                 .collect(Collectors.toUnmodifiableSet());
         CaseRow checked = caseRows.checked(found, readable);
         List<CaseResultView> resultViews = results.rows().stream().map(e -> {
@@ -247,7 +249,7 @@ public class TestCaseScreens {
         model.put("editForm", editForm);
         model.put("editFormFailed", failedEdit != null);
         model.put("tagChoices", caseViews.tagChoices(project, caseTags, editForm.tags()));
-        model.put("projectName", choices.projectName(project));
+        model.put("projectName", projectNames.getOrDefault(project, project));
         model.put("availableMilestones", availableMilestones);
         model.put("milestoneLinkOperationKey", FormOperationKey.fresh());
         model.put("milestoneUnlinkOperationKeys", unlinkKeys);

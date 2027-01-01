@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { CodeValue, Paging } from "@/lib/types";
-import type { Readiness } from "../milestones/model";
+import type { ItemTests, Readiness } from "../milestones/model";
 
 export interface Tests {
   enabled: boolean;
@@ -93,6 +93,7 @@ export interface WorkspaceProps {
   projectName: string;
   milestone: Readiness;
   tests: Tests;
+  itemTests: ItemTests;
   beforeReleaseRules: Rule[];
   purposeChecks: PurposeCheck[];
   recordCoverage: RecordCoverage | null;

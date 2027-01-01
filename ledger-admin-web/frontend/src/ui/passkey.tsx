@@ -4,6 +4,7 @@ import { useState } from "react";
 import { t } from "@/lib/i18n";
 import { passkeyErrorKey, passkeysSupported } from "@/lib/passkey";
 import { Button, type Look } from "./button";
+import { Lock } from "./lock";
 import { Notice } from "./status";
 
 /** Runs a passkey ceremony and tells why it did not end. */
@@ -34,16 +35,18 @@ export function PasskeyButton({
   };
   return (
     <div className="grid gap-3">
-      <Button
-        look={look}
-        icon={<KeyRound />}
-        disabled={busy || !passkeysSupported()}
-        aria-busy={busy}
-        onClick={press}
-        className={className}
-      >
-        {busy ? t("passkey.busy") : children}
-      </Button>
+      <Lock className="contents">
+        <Button
+          look={look}
+          icon={<KeyRound />}
+          disabled={busy || !passkeysSupported()}
+          aria-busy={busy}
+          onClick={press}
+          className={className}
+        >
+          {busy ? t("passkey.busy") : children}
+        </Button>
+      </Lock>
       {/* the words of a button that cannot be pressed are not told when they change */}
       <output className="sr-only">{busy && t("passkey.busy")}</output>
       {error && (

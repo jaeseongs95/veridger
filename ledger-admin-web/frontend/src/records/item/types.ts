@@ -57,7 +57,7 @@ export interface VerificationState {
   waivers: { reason: string; waivedAt: string }[];
 }
 
-interface CaseStanding {
+export interface CaseStanding {
   caseId: string;
   title: string;
   standing: string;
@@ -79,15 +79,17 @@ export interface TestsCard {
   outside: string[];
   retired: string[];
   milestoneLeft: boolean;
-  unmetPreview: CaseStanding[];
-  unmetRest: CaseStanding[];
-  metCases: string[];
+  /** The first cases of each list; the server sends the others when the person turns the pages. */
+  unmetCases: CaseStanding[];
+  metCases: CaseStanding[];
+  /** How the cases that a link names stand, for those in the scope. */
+  linkStandings: Record<string, string>;
   completionWaivers: { reason: string; waivedAt: string }[];
   dropped: { caseId: string; title: string; droppedBy: string; droppedAt: string; reason: string }[];
   asked: { historyId: number; caseId: string; title: string; askedBy: string; askedAt: string; reason: string; met: boolean }[];
   items: { no: number; text: string; caseIds: string[]; standing: string }[];
   droppedItems: string[];
-  /** The titles of the cases that the card names only by their number: linked, met, outside the milestone and retired. */
+  /** The titles of the cases that the card names only by their number: linked, outside the milestone and retired. */
   caseTitles?: Record<string, string>;
 }
 

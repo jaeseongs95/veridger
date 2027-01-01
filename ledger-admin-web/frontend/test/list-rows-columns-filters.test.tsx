@@ -2,7 +2,7 @@
 // The lists, their columns, filters and page sizes.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { followSystemTheme, setTheme, useTheme } from "@/lib/theme";
@@ -12,9 +12,24 @@ import { choose, openPage, sample, severalFilter, columnsOfAHundredPixels } from
 
 veridgerKind("UNIT");
 
+/** What the server is told about the rows of a list, or undefined while it is told nothing. */
+const toldRows = () => /(?:^|; )LEDGER_ADMIN_ROWS=([^;]*)/.exec(document.cookie)?.[1];
+const forgetRows = () => {
+  document.cookie = "LEDGER_ADMIN_ROWS=; Path=/; Max-Age=0";
+};
+
+beforeEach(forgetRows);
+
 afterEach(() => {
   vi.restoreAllMocks();
+  forgetRows();
 });
+
+/** Rows of `height` pixels from 200 pixels down, in the window of 768. */
+const rowsOf = (height: number) =>
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 200, 800, this.tagName === "TR" ? height : 0);
+  });
 
 /** The page sizes that the server offers (`Paging.SIZES`); the sample pages were taken before it offered ten and fifteen. */
 const SIZES = [10, 15, 25, 50, 100];
@@ -41,30 +56,68 @@ test(
 }));
 
 test(
-  "a list that the address gives no size is read again with the chosen number of rows",
+  "a list that the address gives no size tells the server the chosen number of rows and is not asked for again",
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8645", async () => {
-    const { sent } = await openPage("issues", { props: { sizes: SIZES }, storage: { "veridger.rows": "10" } });
+    // twelve rows would fit: the choice wins over them
+    rowsOf(40);
 
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.url).toContain("limit=10");
-}));
+    const { sent } = await openPage("issues", { props: { sizes: SIZES }, storage: { "veridger.rows": "50" } });
+
+    await waitFor(() => expect(toldRows()).toBe("50"));
+    expect(sent).toHaveLength(0);
+  }),
+);
 
 test("with no choice the rows of a page are those that the window shows", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8646", async () => {
-  // rows of 40 pixels from 200 pixels down, in a window of 768: twelve fit, so the size is ten
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return new DOMRect(0, 200, 800, this.tagName === "TR" ? 40 : 0);
-  });
+  // twelve rows fit, so the size is ten
+  rowsOf(40);
 
   const { sent } = await openPage("issues", { props: { sizes: SIZES } });
 
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.url).toContain("limit=10");
+  await waitFor(() => expect(toldRows()).toBe("fit-10"));
+  expect(sent).toHaveLength(0);
+}));
+
+test("a list answered with few rows finds that the window shows more, up to the rows of a list without a choice", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8923", async () => {
+  const page = await sample("issues");
+  // twenty-four rows of 20 pixels fit, then fifty-four of 9
+  for (const height of [20, 9]) {
+    forgetRows();
+    rowsOf(height);
+
+    const { sent } = await openPage(page, { props: { sizes: SIZES, paging: { ...(page.props.paging as object), limit: 10 } } });
+
+    await waitFor(() => expect(toldRows(), `rows of ${height} pixels`).toBe(height === 20 ? "fit-15" : "fit-25"));
+    expect(sent).toHaveLength(0);
+  }
+}));
+
+test("a list that is a part of a page does not tell what the window shows of it", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8924", async () => {
+  // the results of a run: twelve rows would fit
+  rowsOf(40);
+
+  await openPage("test-run", { props: { sizes: SIZES } });
+
+  // the rows are there to be measured
+  const list = screen.getByRole("navigation", { name: t("paging.label") }).previousElementSibling!;
+  expect(list.querySelector("tbody tr, :scope > li")).not.toBeNull();
+  expect(toldRows()).toBeUndefined();
+}));
+
+test("a number of rows chosen before there was a cookie is told to the server when the console is loaded", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8925", async () => {
+  // a page without a list, which tells the number by itself
+  await openPage("attachments", { storage: { "veridger.rows": "15" } });
+
+  expect(toldRows()).toBe("15");
 }));
 
 test("a chosen number of rows is remembered", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8647", async () => {
-  const { user } = await openPage("issues");
+  const { user, sent } = await openPage("issues");
   await user.selectOptions(screen.getByRole("combobox", { name: t("paging.size") }), "50");
   expect(localStorage.getItem("veridger.rows")).toBe("50");
+  expect(toldRows()).toBe("50");
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]!.url).toContain("limit=50");
 }));
 
 test(
@@ -91,8 +144,8 @@ test("the priority of the specifications is chosen from the priorities they have
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   // what is sent is the value of each priority
   await choose(user, button, "P1", "urgent");
-  await waitFor(() => expect(sent).toHaveLength(2));
-  expect(new URL(sent[1]!.url, "http://console.test").searchParams.getAll("priority")).toEqual(["P1", "urgent"]);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(new URL(sent[0]!.url, "http://console.test").searchParams.getAll("priority")).toEqual(["P1", "urgent"]);
 }));
 
 test("a filter that is on says its name beside its value", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8650", async () => {

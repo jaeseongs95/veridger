@@ -357,10 +357,10 @@ class WorkRuleReadBoundaryTest {
         RecordVerificationService verifications = s.bean(RecordVerificationService.class);
 
         // Check gate status when enforce == NONE and when enforce == CHECK at rev 0
-        assertThat(checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId())).enforced()).isFalse();
+        assertThat(checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId()), null).enforced()).isFalse();
         attrs.set(s.projectId(), List.of(ProjectAttrInput.single(ProjectAttrDef.RULES_ENFORCE, "CHECK")), null,
                 TestOwners.OWNER);
-        assertThat(checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId())).enforced()).isFalse();
+        assertThat(checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId()), null).enforced()).isFalse();
         assertThat(read.ruleCheckTable(s.projectId(), DeliverableTarget.TASK, "T-1", null)).isEmpty();
 
         // Publish only non-required rules (SHOULD, REVIEWER-only MUST, GENERAL MUST) + overridden MUST BEFORE_COMPLETE
@@ -381,7 +381,7 @@ class WorkRuleReadBoundaryTest {
 
         // Both ruleCheckTable and checkGate treat empty required list as satisfied
         assertThat(read.ruleCheckTable(s.projectId(), DeliverableTarget.TASK, "T-1", null)).isEmpty();
-        RuleCheckStatus noReqStatus = checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId()));
+        RuleCheckStatus noReqStatus = checkGate.status(HistoryEntity.TASK, "T-1", ProjectId.of(s.projectId()), null);
         assertThat(noReqStatus.enforced()).isTrue();
         assertThat(noReqStatus.hasMissing()).isFalse();
 

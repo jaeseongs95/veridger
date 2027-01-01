@@ -21,7 +21,7 @@ class TemplateFragmentContractTest {
     @Test
     @DisplayName("the document of every page names its language")
     void theDocumentNamesItsLanguage() throws IOException {
-        assertThat(document()).contains("<html lang=\\\"\").append(language)");
+        assertThat(document()).contains("<html lang=\\\"\").append(locale.toLanguageTag())");
     }
 
     /** The source that writes the document a page starts with. */

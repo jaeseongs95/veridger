@@ -8,6 +8,7 @@ import { label } from "@/lib/labels";
 import type { ProjectView, Refusal } from "@/lib/types";
 import { NoMatch } from "@/records/list";
 import { Dialog } from "@/ui/dialog";
+import { Lock } from "@/ui/lock";
 import { Field, FieldGroup, Input } from "@/ui/field";
 import { useFew } from "@/ui/more";
 import { Badge, Notice } from "@/ui/status";
@@ -111,79 +112,81 @@ export default function OAuthConsentPage() {
           action="/oauth/authorize/consent"
           onKeyDown={holdComposingEnter}
           onSubmit={once}
-          className="space-y-4"
         >
-          {fields}
-          <Field label={t("oauth.consent.authorLabel")} hint={t("oauth.consent.authorHint")} error={fieldErrors.author}>
-            {(control) => (
-              <Input
-                {...control}
-                name="author"
-                value={author}
-                onChange={(event) => setAuthor(event.target.value)}
-                spellCheck={false}
-                required
-              />
-            )}
-          </Field>
-          <Field label={t("oauth.consent.noteLabel")} hint={t("oauth.consent.noteHint")} error={fieldErrors.note}>
-            {(control) => <Input {...control} name="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} />}
-          </Field>
-          {props.projects.length === 0 && <p className="text-muted">{t("oauth.consent.projectsNone")}</p>}
-          <Notice>
-            {t("oauth.consent.keepsGrants")}{" "}
-            <a
-              href="/grants"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline"
-            >
-              {t("oauth.consent.revokeHere")}
-            </a>
-          </Notice>
-          {props.projects.length > 0 && (
-            <FieldGroup
-              className="grid-cols-[minmax(0,1fr)] gap-2 [&>legend]:sr-only"
-              legend={t("oauth.consent.projectScopesToggle")}
-              error={fieldErrors.projectScopes}
-            >
-              <p className="text-sm text-muted">{t("oauth.consent.projectsHint")}</p>
-              {props.projects.length > 8 && (
-                // no name, so it is not sent; Enter here must not send the form, which would approve
+          {/* the browser sends this form itself, past the guard of the pages */}
+          <Lock className="space-y-4">
+            {fields}
+            <Field label={t("oauth.consent.authorLabel")} hint={t("oauth.consent.authorHint")} error={fieldErrors.author}>
+              {(control) => (
                 <Input
-                  type="text"
-                  inputMode="search"
-                  aria-label={t("ui.findByName")}
-                  placeholder={t("ui.findByName")}
-                  value={search}
-                  onChange={(event) => find(event.target.value)}
-                  onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+                  {...control}
+                  name="author"
+                  value={author}
+                  onChange={(event) => setAuthor(event.target.value)}
+                  spellCheck={false}
+                  required
                 />
               )}
-              {listed.every((project) => !visible(project.id)) && <NoMatch onReset={() => find("")} />}
-              <ul className="divide-y border-y">
-                {listed
-                  .filter((project) => visible(project.id))
-                  .map((project) => (
-                    <li key={project.id}>
-                      <ConsentProject
-                        project={project}
-                        value={of(project.id)}
-                        scopes={props.scopes}
-                        providedPresets={props.providedPresets}
-                        onOpen={() => setPicking(project.id)}
-                      />
-                    </li>
-                  ))}
-              </ul>
-              {/* the choices are made in a popup outside of this form, so the form carries them itself */}
-              {chosen.map((one) => (
-                <input key={one} type="hidden" name="projectScopes" value={one} />
-              ))}
-              {others.more}
-            </FieldGroup>
-          )}
-          <ConsentDecision clientName={props.client.clientName} redirectHost={props.redirectHost} />
+            </Field>
+            <Field label={t("oauth.consent.noteLabel")} hint={t("oauth.consent.noteHint")} error={fieldErrors.note}>
+              {(control) => <Input {...control} name="note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} />}
+            </Field>
+            {props.projects.length === 0 && <p className="text-muted">{t("oauth.consent.projectsNone")}</p>}
+            <Notice>
+              {t("oauth.consent.keepsGrants")}{" "}
+              <a
+                href="/grants"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-6 touch:min-h-11 items-center text-accent underline"
+              >
+                {t("oauth.consent.revokeHere")}
+              </a>
+            </Notice>
+            {props.projects.length > 0 && (
+              <FieldGroup
+                className="grid-cols-[minmax(0,1fr)] gap-2 [&>legend]:sr-only"
+                legend={t("oauth.consent.projectScopesToggle")}
+                error={fieldErrors.projectScopes}
+              >
+                <p className="text-sm text-muted">{t("oauth.consent.projectsHint")}</p>
+                {props.projects.length > 8 && (
+                  // no name, so it is not sent; Enter here must not send the form, which would approve
+                  <Input
+                    type="text"
+                    inputMode="search"
+                    aria-label={t("ui.findByName")}
+                    placeholder={t("ui.findByName")}
+                    value={search}
+                    onChange={(event) => find(event.target.value)}
+                    onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+                  />
+                )}
+                {listed.every((project) => !visible(project.id)) && <NoMatch onReset={() => find("")} />}
+                <ul className="divide-y border-y">
+                  {listed
+                    .filter((project) => visible(project.id))
+                    .map((project) => (
+                      <li key={project.id}>
+                        <ConsentProject
+                          project={project}
+                          value={of(project.id)}
+                          scopes={props.scopes}
+                          providedPresets={props.providedPresets}
+                          onOpen={() => setPicking(project.id)}
+                        />
+                      </li>
+                    ))}
+                </ul>
+                {/* the choices are made in a popup outside of this form, so the form carries them itself */}
+                {chosen.map((one) => (
+                  <input key={one} type="hidden" name="projectScopes" value={one} />
+                ))}
+                {others.more}
+              </FieldGroup>
+            )}
+            <ConsentDecision clientName={props.client.clientName} redirectHost={props.redirectHost} />
+          </Lock>
         </form>
       </section>
       <Dialog open={!!picked} onClose={() => setPicking(null)} title={picked?.displayName ?? ""} description={picked?.id} wide>
