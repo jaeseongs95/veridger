@@ -8,11 +8,8 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.DatabaseEncodingRepository;
-import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
-import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.ApplicationAccountAccess;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaGuard;
@@ -40,10 +37,6 @@ public final class TestSchemaServices {
     /** The encoding probes of the dialect that the {@code sqlBuilder} reports, over the data source. */
     public static DatabaseEncodingRepository encodings(DataSource dataSource, SqlBuilder sqlBuilder) {
         return SchemaServices.service(DatabaseEncodingRepository.class, dataSource, sqlBuilder);
-    }
-
-    public static SessionClockRepository sessionClock(DataSource dataSource) {
-        return SchemaServices.service(SessionClockRepository.class, dataSource);
     }
 
     public static SchemaMigrator migrator(DataSource dataSource, SchemaProperties properties, Clock clock) {
@@ -75,24 +68,14 @@ public final class TestSchemaServices {
      * The start check of the application over the data source, made as at a start: a refusal stops the container, which throws
      * it wrapped in a {@code BeanCreationException}.
      */
-    public static SchemaGuard guard(DataSource dataSource, SchemaProperties properties, Clock clock) {
-        return SchemaServices.service(SchemaGuard.class, dataSource, properties, clock);
+    public static void startCheck(DataSource dataSource, SchemaProperties properties, Clock clock) {
+        SchemaServices.service(SchemaGuard.class, dataSource, properties, clock);
     }
 
     /** Whether the account can use the schema, asked over the data source, which is the connections of that account. */
     public static ApplicationAccountAccess accountAccess(@Nullable String account, DataSource dataSource,
             SchemaProperties properties) {
         return SchemaServices.accountAccess(account, dataSource, properties);
-    }
-
-    /** The step after the schema file that made the table of the milestones of the history rows. */
-    public static HistoryMilestoneFillRepository historyMilestoneFill(DataSource dataSource) {
-        return SchemaServices.service(HistoryMilestoneFillRepository.class, dataSource);
-    }
-
-    /** The step of the schema file that made the tables of the tags of the test cases. */
-    public static TestTagFillRepository testTagFill(DataSource dataSource) {
-        return SchemaServices.service(TestTagFillRepository.class, dataSource);
     }
 
     public static UtcSessionCheck utcCheck(DataSource dataSource, Clock clock) {

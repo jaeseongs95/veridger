@@ -53,14 +53,14 @@ class StartCheckAccessTest {
         return (InfrastructureException) thrown;
     }
 
-    /** The guard over the connections of the application account, which checks when the container makes it. */
-    private static SchemaGuard guard(DataSource app, String schema) {
-        return TestSchemaServices.guard(app, properties(schema), Clock.systemUTC());
+    /** The start check over the connections of the application account, which runs when the container makes the guard. */
+    private static void startCheck(DataSource app, String schema) {
+        TestSchemaServices.startCheck(app, properties(schema), Clock.systemUTC());
     }
 
     /** What stops the start of the container that makes the guard. */
     private static InfrastructureException refusedStart(DataSource app, String schema) {
-        Throwable stopped = catchThrowable(() -> guard(app, schema));
+        Throwable stopped = catchThrowable(() -> startCheck(app, schema));
         assertThat(stopped).isInstanceOf(BeanCreationException.class).cause().isInstanceOf(InfrastructureException.class);
         return (InfrastructureException) Objects.requireNonNull(Objects.requireNonNull(stopped).getCause());
     }
@@ -72,7 +72,7 @@ class StartCheckAccessTest {
         try (SchemaCopy schema = migratedAndGranted()) {
             schema.allowUsage(ACCOUNT);
             RecordingDataSource app = new RecordingDataSource(schema.app());
-            guard(app, schema.name());
+            startCheck(app, schema.name());
 
             List<String> tables = GrantTemplate.packaged().tables();
             assertThat(tables).allSatisfy(table -> assertThat(app.statements())
@@ -88,7 +88,7 @@ class StartCheckAccessTest {
                     schema.grantSelect(ACCOUNT, table);
                 }
             }
-            guard(app, schema.name());
+            startCheck(app, schema.name());
         }
     }
 
@@ -109,7 +109,7 @@ class StartCheckAccessTest {
             assertThat(verified.args()).containsExactly(ACCOUNT, schema.name());
 
             schema.allowUsage(ACCOUNT);
-            guard(app, schema.name());
+            startCheck(app, schema.name());
             TestSchemaServices.verifier(app, properties(schema.name())).verify();
         }
     }
