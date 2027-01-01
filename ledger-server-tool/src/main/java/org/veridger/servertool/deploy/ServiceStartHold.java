@@ -118,18 +118,27 @@ public final class ServiceStartHold {
             throw failure;
         }
         if (recordFile != null) {
-            Files.deleteIfExists(recordFile);
+            discard(recordFile);
         }
     }
 
     /**
-     * Ends the hold of services that have their start type from a new registration. Without the record, a service that the
-     * operator disables from now on is not taken for one that a run left disabled.
+     * Ends the hold of services that have their start type from a new registration. Without the record in {@code lib}, a
+     * service that the operator disables from now on is not taken for one that a run left disabled. The record of an earlier
+     * run goes too, also when this run held no service.
      */
-    public void end() throws IOException {
+    public void end(Path lib) throws IOException {
         former.clear();
-        if (recordFile != null) {
-            Files.deleteIfExists(recordFile);
+        discard(lib.resolve(RECORD));
+    }
+
+    private static void discard(Path record) throws IOException {
+        Path folder = record.toAbsolutePath().getParent();
+        if (folder == null || !Files.isDirectory(folder)) {
+            return;
+        }
+        try (PinnedDirectory pinned = PinnedDirectory.open(folder.toRealPath())) {
+            pinned.deleteIfExists(RECORD);
         }
     }
 

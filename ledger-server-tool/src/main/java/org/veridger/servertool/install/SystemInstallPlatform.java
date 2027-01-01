@@ -227,7 +227,7 @@ final class SystemInstallPlatform implements InstallPlatform {
 
     @Override
     public void endHold(InstallPlan plan) throws IOException {
-        startHold.end();
+        startHold.end(plan.lib());
     }
 
     private ServiceStartHold.ServiceControl serviceControl(InstallPlan plan) {
