@@ -25,7 +25,8 @@ public final class CliOptions {
 
     /** The words after the command name. */
     public static List<String> operands(CommandContext context) {
-        return context.parsedInput().arguments().stream().map(argument -> Objects.requireNonNull(argument.value())).toList();
+        return context.parsedInput().arguments().stream()
+                .<String>map(argument -> Objects.requireNonNull(argument.value())).toList();
     }
 
     /** The names of the options that the line gives. */

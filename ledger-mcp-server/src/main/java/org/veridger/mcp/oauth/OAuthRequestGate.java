@@ -123,7 +123,7 @@ final class OAuthRequestGate extends OncePerRequestFilter {
             return true;
         }
         // as for a form, the state is looked at before the body, so that the answer does not depend on it
-        if (!hasType(request, response, MediaType.APPLICATION_JSON) || !acceptsJson(request, response)
+        if (refusesType(request, response, MediaType.APPLICATION_JSON) || !acceptsJson(request, response)
                 || !isOn(response)) {
             return false;
         }
@@ -135,7 +135,7 @@ final class OAuthRequestGate extends OncePerRequestFilter {
     }
 
     private boolean admitsForm(HttpServletRequest request, HttpServletResponse response) {
-        if (!hasType(request, response, MediaType.APPLICATION_FORM_URLENCODED) || !acceptsJson(request, response)) {
+        if (refusesType(request, response, MediaType.APPLICATION_FORM_URLENCODED) || !acceptsJson(request, response)) {
             return false;
         }
         if (request.getQueryString() != null) {
@@ -175,15 +175,16 @@ final class OAuthRequestGate extends OncePerRequestFilter {
         return false;
     }
 
-    private boolean hasType(HttpServletRequest request, HttpServletResponse response, MediaType expected) {
+    /** Whether the body is not of the expected type, which is then answered. */
+    private boolean refusesType(HttpServletRequest request, HttpServletResponse response, MediaType expected) {
         String header = request.getContentType();
         // the size filter has already refused a Content-Type that cannot be parsed
         MediaType type = VisibleText.hasVisibleGlyph(header) ? MediaType.parseMediaType(header) : null;
         if (type != null && expected.includes(type)) {
-            return true;
+            return false;
         }
-        return refuse(request, response,
-                new HttpMediaTypeNotSupportedException(type, List.of(expected), HttpMethod.POST));
+        refuse(request, response, new HttpMediaTypeNotSupportedException(type, List.of(expected), HttpMethod.POST));
+        return true;
     }
 
     private boolean acceptsJson(HttpServletRequest request, HttpServletResponse response) {

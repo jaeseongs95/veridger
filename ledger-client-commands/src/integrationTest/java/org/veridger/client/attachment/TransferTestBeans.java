@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -54,7 +55,7 @@ final class TransferTestBeans {
         List<Object> values = new ArrayList<>(List.of(doubles));
         for (Object otherwise : List.of(JsonMapper.builder().build(), TransferHttp.busyWaits(), DownloadClient.IDLE,
                 new TransferConfiguration().idleReadExecutor())) {
-            if (List.of(JsonMapper.class, BackOff.class, Duration.class, AsyncTaskExecutor.class).stream()
+            if (Stream.of(JsonMapper.class, BackOff.class, Duration.class, AsyncTaskExecutor.class)
                     .noneMatch(type -> type.isInstance(otherwise) && values.stream().anyMatch(type::isInstance))) {
                 values.add(otherwise);
             }
