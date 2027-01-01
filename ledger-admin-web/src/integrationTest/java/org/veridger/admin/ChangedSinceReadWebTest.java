@@ -73,7 +73,8 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("INT")
 @AdminTest
 @RequiredArgsConstructor
-// alone: the settings of the OAuth server are one for the whole server
+// alone: the settings of the OAuth server and the policy of the admin sessions are one for the whole server
+@ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ_WRITE)
 @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
 class ChangedSinceReadWebTest {
 

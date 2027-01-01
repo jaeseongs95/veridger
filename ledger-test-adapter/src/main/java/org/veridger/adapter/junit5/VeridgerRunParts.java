@@ -133,9 +133,10 @@ public final class VeridgerRunParts {
     /**
      * Joins the files of the newest run below the roots into the files that are asked for. A root holds files of JVMs, or one
      * level of folders that hold them. The files of an earlier run at the outputs are gone whatever happens; an output that can
-     * be written is written also when the other one cannot.
+     * be written is written also when the other one cannot. Not so when an output cannot be held against other runs, because
+     * another run holds it or its lock file cannot be opened: then nothing is written and the earlier files stay.
      *
-     * @throws IOException when a file that was asked for could not be written
+     * @throws IOException when an output cannot be held, or a file that was asked for could not be written
      */
     public static Joined join(List<Path> roots, @Nullable Path manifestOut, @Nullable Path resultsOut, String tool)
             throws IOException {

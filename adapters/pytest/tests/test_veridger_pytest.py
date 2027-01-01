@@ -2278,6 +2278,30 @@ class TestDecorated:
 
     def test_one(self):
         pass
+
+
+class TestClauseNotRun:
+    try:
+        pass
+    except OSError as slow:
+        pass
+
+    @slow
+    def test_one(self):
+        pass
+
+
+class TestClauseRan:
+    # the clause removes the name of the class, which then is that of the module again
+    fast = pytest.mark.skip
+    try:
+        raise OSError
+    except OSError as fast:
+        pass
+
+    @fast
+    def test_one(self):
+        pass
 """
 
 
@@ -2304,7 +2328,8 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
     assert {name.removeprefix("test_scopes."): row.get("disabled", False) for name, row in static.items()} == {
         "TestOuter.test_above": True, "TestOuter.test_slow": False, "TestOuter.test_fast": True,
         "TestOuter.TestInner.test_slow": True, "TestOuter.TestInner.test_fast": False, "TestOwnName.test_fast": False,
-        "TestMarked.test_one": False, "TestDecorated.test_one": True}
+        "TestMarked.test_one": False, "TestDecorated.test_one": True, "TestClauseNotRun.test_one": True,
+        "TestClauseRan.test_one": False}
 
 
 # each takes the mark that the name stands for where it is read, in the ways in which Python gives a name its value
