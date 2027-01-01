@@ -111,9 +111,8 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
         @Serial
         private static final long serialVersionUID = 1L;
 
-        private ServerFailure(Exception failure) {
+        private ServerFailure() {
             super("server_error");
-            addSuppressed(failure);
         }
     }
 
@@ -131,9 +130,13 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
             // RFC 7591 section 3.2.2: a registration that cannot be processed is answered with its error document
             throw OAuthClientAuthentication.refusal(OAuthErrorCode.INVALID_CLIENT_METADATA);
         } catch (IOException lost) {
-            throw new ServerFailure(new UncheckedIOException(lost));
+            ServerFailure carrier = new ServerFailure();
+            carrier.addSuppressed(new UncheckedIOException(lost));
+            throw carrier;
         } catch (RuntimeException failure) {
-            throw new ServerFailure(failure);
+            ServerFailure carrier = new ServerFailure();
+            carrier.addSuppressed(failure);
+            throw carrier;
         }
     }
 
@@ -158,7 +161,9 @@ final class OAuthClientRegistration implements AuthenticationConverter, Authenti
         } catch (OAuth2AuthenticationException refused) {
             throw refused;
         } catch (RuntimeException failure) {
-            throw new ServerFailure(failure);
+            ServerFailure carrier = new ServerFailure();
+            carrier.addSuppressed(failure);
+            throw carrier;
         }
     }
 
