@@ -93,22 +93,25 @@ test(
       vi.spyOn(Storage.prototype, "removeItem"),
     ];
     spies.forEach((spy) => spy.mockImplementation(blocked));
-    const { user, sent } = await openPage("issues");
-    const choose = async (menu: string, item: string) => {
-      await user.click(screen.getByRole("button", { name: menu }));
-      await user.click(await screen.findByRole("menuitem", { name: item }));
-    };
+    try {
+      const { user, sent } = await openPage("issues");
+      const choose = async (menu: string, item: string) => {
+        await user.click(screen.getByRole("button", { name: menu }));
+        await user.click(await screen.findByRole("menuitem", { name: item }));
+      };
 
-    await choose(t("ui.account"), t("theme.dark"));
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    await choose(t("ui.account"), t("theme.light"));
-    expect(document.documentElement.dataset.theme).toBe("light");
-    await choose("스튜디오 편집기", "결제 정산 서비스");
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]!.url).toContain("project=PAYMENTS");
-    spies.forEach((spy) => spy.mockRestore());
-    // a choice that the storage did not take stays with the module: one that it takes ends that for the tests after this one
-    act(() => setTheme("system"));
+      await choose(t("ui.account"), t("theme.dark"));
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      await choose(t("ui.account"), t("theme.light"));
+      expect(document.documentElement.dataset.theme).toBe("light");
+      await choose("스튜디오 편집기", "결제 정산 서비스");
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]!.url).toContain("project=PAYMENTS");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      // a choice that the storage did not take stays with the module: one that it takes ends that for the tests after this one
+      act(() => setTheme("system"));
+    }
   }),
 );
 

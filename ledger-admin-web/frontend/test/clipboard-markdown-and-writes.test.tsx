@@ -17,7 +17,6 @@ import app from "./app.json";
 veridgerKind("UNIT");
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
   Reflect.deleteProperty(navigator, "clipboard");
   window.history.replaceState(null, "", "/");

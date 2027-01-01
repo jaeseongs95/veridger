@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Enter while an input method composes, and where the focus of a dialog starts and goes back to.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, expect, test } from "vitest";
@@ -40,7 +40,6 @@ const browser = (event: Event) => {
   event.preventDefault();
 };
 afterEach(() => {
-  cleanup();
   window.removeEventListener("submit", browser);
   posted = [];
 });
