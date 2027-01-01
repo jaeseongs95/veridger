@@ -59,7 +59,6 @@ class McpAddressTest {
     private static final String TOKEN = "the-token-of-the-server";
     private static final String CALL = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"note\":\"한글\"}";
 
-    @AutoClose
     @AutoClose("shutdownNow")
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose

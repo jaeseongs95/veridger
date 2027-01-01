@@ -34,7 +34,6 @@ import org.veridger.testing.BroadAccess;
 @ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class ConnectTest {
 
-    @AutoClose
     @AutoClose("shutdownNow")
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
