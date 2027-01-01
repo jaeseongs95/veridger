@@ -161,8 +161,9 @@ class BatchMilestonePins {
                 }
             });
             case BatchOpInput.TestLink s -> BatchLockPlanner.projectId(s.projectId()).ifPresent(p -> {
+                // a change holds the milestone that the scope reads now, and a move the one it names as well
+                addScopeMilestone(Set.of(p.value()), s.entity(), s.id(), keys);
                 if (readsItemMilestones(s)) {
-                    addScopeMilestone(Set.of(p.value()), s.entity(), s.id(), keys);
                     addItemMilestones(SCOPE_OWNERS, p, s.entity(), s.id(), keys);
                 } else {
                     addNamedMilestone(p, s.milestoneId(), s.milestone(), keys);
