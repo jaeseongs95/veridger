@@ -149,8 +149,8 @@ public final class VeridgerRunParts {
 
     private static Joined joinHeld(List<Path> roots, @Nullable Path manifestOut, @Nullable Path resultsOut, String tool)
             throws IOException {
-        SafeFileWriter.clearStaleOutput(manifestOut == null ? null : manifestOut.toString());
-        SafeFileWriter.clearStaleOutput(resultsOut == null ? null : resultsOut.toString());
+        clearEarlier(manifestOut);
+        clearEarlier(resultsOut);
         List<Part> parts = new ArrayList<>();
         for (Path root : roots) {
             read(root, parts);
@@ -178,6 +178,18 @@ public final class VeridgerRunParts {
             throw all;
         }
         return new Joined(newest, tests, results, leftOut);
+    }
+
+    /**
+     * Clears the file of an earlier run at an output. A path that is refused for its text holds none: the write of that output
+     * tells why, and the other output is cleared and written.
+     */
+    private static void clearEarlier(@Nullable Path out) throws IOException {
+        try {
+            SafeFileWriter.clearStaleOutput(out == null ? null : out.toString());
+        } catch (SafeFileWriter.UnusablePathException unusable) {
+            LOG.log(System.Logger.Level.DEBUG, "nothing to clear at " + out + ": " + unusable.getMessage());
+        }
     }
 
     /** Writes one file from the parts with an ending and answers its lines, or adds why it cannot to {@code refused}. */
