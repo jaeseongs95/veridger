@@ -72,10 +72,13 @@ public final class InstalledProduct implements AutoCloseable {
     /** The token that every agent of this computer reaches the MCP server with. */
     @Getter
     private String agentToken = "";
+    /** The computer that the product is installed for; it is stopped with the product. */
+    private final Computer own;
     private final StepFact<McpConnection> client = new StepFact<>("the start of the MCP server");
 
     private InstalledProduct(Path work) throws IOException {
         this.work = work;
+        own = new Computer(work.resolve("hook-home"), work.resolve("keys"));
         runs = Files.createDirectories(work.resolve("runs"));
         instance = InstalledInstance.on(work);
     }
@@ -211,7 +214,7 @@ public final class InstalledProduct implements AutoCloseable {
 
     /** The computer that the product is installed for: its hook signs the calls of its sessions. */
     public Computer computer() {
-        return new Computer(work.resolve("hook-home"), work.resolve("keys"));
+        return own;
     }
 
     /** One more computer, with a hook and keys of its own; it is stopped by the one who asked for it. */
@@ -343,7 +346,7 @@ public final class InstalledProduct implements AutoCloseable {
                 () -> client.take().ifPresent(McpConnection::close),
                 () -> servers.reversed().forEach(JavaProcess::stop),
                 // always: a call of the hook starts the resident program when none runs; with none running, stop does nothing
-                () -> succeeded(hook("stop")),
+                own::close,
                 this::checkLogs,
                 () -> new OwnerDatabase(database).dropSchemaIfExists(schema),
                 () -> FolderTree.delete(work));

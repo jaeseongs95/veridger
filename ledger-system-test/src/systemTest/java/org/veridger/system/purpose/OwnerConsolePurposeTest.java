@@ -154,7 +154,7 @@ class OwnerConsolePurposeTest {
         assertThat(moved).as("the columns after a move").isNotEqualTo(usual);
 
         String widened = moved.getFirst();
-        widen(page, widened, 1400);
+        widen(page, widened);
         assertThat(width(page, widened)).isGreaterThan(1300);
         List<String> chosen = columns(page);
 
@@ -185,10 +185,10 @@ class OwnerConsolePurposeTest {
                 + edge.replace("'", "\\'") + "')";
     }
 
-    private static void widen(DevToolsBrowser page, String edge, int by) {
+    private static void widen(DevToolsBrowser page, String edge) {
         double x = page.evaluate(headOf(edge) + ".getBoundingClientRect().x + 12").asDouble();
         double y = page.evaluate(headOf(edge) + ".getBoundingClientRect().y + 8").asDouble();
-        page.drag(x, y, x + by, y);
+        page.drag(x, y, x + 1400, y);
     }
 
     private static double width(DevToolsBrowser page, String edge) {

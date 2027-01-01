@@ -115,16 +115,16 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         if (plainWrapperOrNull(service) != null) {
             return null;
         }
-        return accountCommand(Path.of(DeployLayout.UNIT_DIRECTORY, service + ".service"), RUNUSER_PATHS);
+        return accountCommand(Path.of(DeployLayout.UNIT_DIRECTORY, service + ".service"));
     }
 
     /** {@code runuser} for the account that {@code unit} names; empty where either is missing. */
-    static List<String> accountCommand(Path unit, List<Path> tools) throws IOException {
+    private static List<String> accountCommand(Path unit) throws IOException {
         if (!Files.isRegularFile(unit)) {
             return List.of();
         }
         Optional<String> account = SystemdUnits.serviceAccountOf(Files.readAllLines(unit));
-        Optional<Path> tool = tools.stream().filter(Files::isExecutable).findFirst();
+        Optional<Path> tool = RUNUSER_PATHS.stream().filter(Files::isExecutable).findFirst();
         if (account.isEmpty() || tool.isEmpty()) {
             return List.of();
         }

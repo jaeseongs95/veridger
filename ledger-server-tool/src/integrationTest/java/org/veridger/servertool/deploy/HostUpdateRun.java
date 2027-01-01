@@ -73,7 +73,7 @@ final class HostUpdateRun {
             context.registerBean(Supplier.class, () -> standardInput);
             context.registerBean(HostAccounts.class, () -> accounts);
             context.registerBean(HostDatabaseUpdate.PosixFileWriter.class, () -> posix);
-            context.registerBean(HostUpdateApplier.class, () -> applier());
+            context.registerBean(HostUpdateApplier.class, HostUpdateRun::applier);
             context.register(DriverLoader.class, DatabaseVersionFailureAnalyzer.class, HostDatabaseUpdate.class,
                     ConsoleSecretInput.class, HostUpdateCommand.class);
             context.refresh();

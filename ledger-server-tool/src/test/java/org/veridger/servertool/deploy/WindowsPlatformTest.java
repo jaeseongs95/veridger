@@ -13,7 +13,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -127,9 +127,14 @@ class WindowsPlatformTest {
         platform.prepare(layout, tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"), List.of(tmp.resolve("WinSW.exe")));
     }
 
+    /** A path at or below {@code folder}; Mockito also asks with no path, while a call is stubbed again. */
+    private static Path below(Path folder) {
+        return argThat((@Nullable Path path) -> path != null && path.startsWith(folder));
+    }
+
     /** What an earlier release left on the folders of the uses and their secrets: the installer and the service account. */
     private void secretsAsAnEarlierReleaseLeftThem() throws IOException {
-        when(access.save(argThat(path -> path != null && path.startsWith(secrets)))).thenAnswer(call -> {
+        when(access.save(below(secrets))).thenAnswer(call -> {
             Path path = call.getArgument(0);
             return new WindowsAccess.Saved(path,
                     ServicePrincipalAcl.ownerAndService(INSTALLER, SERVICE, Files.isDirectory(path)));
@@ -223,7 +228,7 @@ class WindowsPlatformTest {
     @DisplayName("a run over secrets that the account of the host updater can read already leaves them as they are")
     void aRunAfterThatChangesNothing() throws IOException {
         installed();
-        when(access.save(argThat(path -> path != null && path.startsWith(secrets)))).thenAnswer(call -> {
+        when(access.save(below(secrets))).thenAnswer(call -> {
             Path path = call.getArgument(0);
             return new WindowsAccess.Saved(path,
                     ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), Files.isDirectory(path)));
@@ -231,7 +236,7 @@ class WindowsPlatformTest {
 
         prepare();
 
-        verify(access, never()).set(argThat(path -> path != null && path.startsWith(secrets)), any());
+        verify(access, never()).set(below(secrets), any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8782")
@@ -270,7 +275,7 @@ class WindowsPlatformTest {
             for (Path path : before.keySet()) {
                 AclAccess.set(path, List.of(WindowsAccess.allow(other, ServicePrincipalAcl.READ_FOLDER, false)));
             }
-            when(access.save(argThat(path -> path != null && path.startsWith(common))))
+            when(access.save(below(common)))
                     .thenThrow(new AccessDeniedException(common.toString()));
 
             prepare();

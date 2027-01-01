@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,6 +35,7 @@ public final class HealthPolling {
     /** The answer was no: asked again while the polling has waits left. */
     private static final class Down extends Exception {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final IOException failure;

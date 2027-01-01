@@ -29,9 +29,9 @@ final class DeployTestBeans {
     private static AnnotationConfigApplicationContext context() {
         AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
         context.registerBean(ProcessUser.class, () -> _ -> () -> "tester");
-        context.registerBean(CliOutput.class, () -> new RecordingOutput());
+        context.registerBean(CliOutput.class, RecordingOutput::new);
         context.registerBean(CliMessages.class, () -> CliMessages.of(List.of("server-messages")));
-        context.registerBean(ValidatorFactory.class, () -> Validation.buildDefaultValidatorFactory(),
+        context.registerBean(ValidatorFactory.class, Validation::buildDefaultValidatorFactory,
                 definition -> definition.setDestroyMethodName("close"));
         context.registerBean(Validator.class, () -> context.getBean(ValidatorFactory.class).getValidator());
         context.register(DeployFiles.class, HostFiles.class, SystemHostAccounts.class, WindowsAccess.class, LinuxPlatform.class,
