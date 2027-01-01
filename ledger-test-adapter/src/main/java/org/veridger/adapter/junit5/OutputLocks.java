@@ -27,6 +27,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>An output whose lock file cannot be made or opened is refused: whether another run has it cannot be told then. Only on a
  * file system that cannot lock a file at all is the output used without a lock: that says nothing of another run.
+ *
+ * <p>An output whose path is refused for its text alone ({@link SafeFileWriter.UnusablePathException}) takes no lock either:
+ * no run writes or clears anything through it, and the write of it fails with the reason.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OutputLocks implements AutoCloseable {
@@ -82,6 +85,9 @@ final class OutputLocks implements AutoCloseable {
                 return files.contains(held);
             }
             channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+        } catch (SafeFileWriter.UnusablePathException unusable) {
+            LOG.log(System.Logger.Level.DEBUG, "nothing to keep from other runs at " + rawPath + ": " + unusable.getMessage());
+            return true;
         } catch (IOException refused) {
             String reason = refused instanceof AccessDeniedException denied
                     ? "access is denied to " + denied.getFile() : refused.getMessage();
