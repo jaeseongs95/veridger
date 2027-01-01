@@ -19,6 +19,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
@@ -466,7 +467,7 @@ class ServiceAccountSystemTest {
         private List<String> allowed(Path file) throws IOException {
             AclFileAttributeView view = Files.getFileAttributeView(file, AclFileAttributeView.class);
             return Objects.requireNonNull(view, "a file system with ACLs").getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW)
-                    .map(AclEntry::principal).map(principal -> principal.getName()).toList();
+                    .map(AclEntry::principal).map(UserPrincipal::getName).toList();
         }
 
         private void awaitHealthy(int port) throws Exception {
