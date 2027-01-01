@@ -836,11 +836,14 @@ public class TestRunRepository {
             + "s.non_ci_publish_seq AS publish_seq, s.non_ci_result_at AS result_at " + STATES_OF_MILESTONES
             + "s.non_ci_publish_seq IS NOT NULL AND s.non_ci_publish_seq > tcm.linked_seq";
     private static final String AMONG_CASES = " AND s.case_id IN (:ids) AND tcm.case_id IN (:ids)";
+    private static final String COUNTED_STATES_OF_CASES = COUNTED_STATES_OF_MILESTONES + AMONG_CASES;
+    private static final String COUNTED_NON_CI_STATES_OF_CASES = COUNTED_NON_CI_STATES_OF_MILESTONES + AMONG_CASES;
 
     /** As {@link #countedStatesAmong} for several milestones at once: the states by milestone, then by case. */
     public Map<String, Map<String, CaseState>> countedStatesAmong(String project, Collection<String> milestoneIds,
             Collection<String> caseIds, boolean includeCi) {
-        String query = includeCi ? COUNTED_STATES_OF_MILESTONES : COUNTED_NON_CI_STATES_OF_MILESTONES;
+        String ofMilestones = includeCi ? COUNTED_STATES_OF_MILESTONES : COUNTED_NON_CI_STATES_OF_MILESTONES;
+        String ofCases = includeCi ? COUNTED_STATES_OF_CASES : COUNTED_NON_CI_STATES_OF_CASES;
         Map<String, Map<String, CaseState>> out = new HashMap<>();
         // each list is bound twice
         List<List<String>> chunks = InLists.chunks(caseIds, 4);
@@ -848,11 +851,11 @@ public class TestRunRepository {
             if (chunks.size() > 1) {
                 // more than one chunk of ids: the states of the milestones are read once and those of the asked cases kept
                 Set<String> asked = new HashSet<>(caseIds);
-                keepStates(jdbc.sql(query).param("project", project).param("milestones", milestones), asked::contains, out);
+                keepStates(jdbc.sql(ofMilestones).param("project", project).param("milestones", milestones), asked::contains, out);
                 continue;
             }
             for (List<String> chunk : chunks) {
-                keepStates(jdbc.sql(query + AMONG_CASES).param("project", project).param("milestones", milestones)
+                keepStates(jdbc.sql(ofCases).param("project", project).param("milestones", milestones)
                         .param("ids", chunk), _ -> true, out);
             }
         }
