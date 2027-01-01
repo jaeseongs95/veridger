@@ -4,6 +4,7 @@ package org.veridger.application.read;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ReadGate;
@@ -23,32 +24,33 @@ public class McpDetailReadService {
     private final AdrReadService adrs;
     private final ReviewGuidelineNotices notices;
 
-    public Noticed<VerifiedDetailService.Issue> issue(String actor, String id) {
+    public Noticed<VerifiedDetailService.Issue> issue(@Nullable String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
         return noticed(session, verifiedDetails.issue(id, session.allowedProjects()));
     }
 
-    public Noticed<VerifiedDetailService.Spec> spec(String actor, String id) {
+    public Noticed<VerifiedDetailService.Spec> spec(@Nullable String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
         return noticed(session, verifiedDetails.spec(id, session.allowedProjects()));
     }
 
-    public Noticed<VerifiedDetailService.Task> task(String actor, String id) {
+    public Noticed<VerifiedDetailService.Task> task(@Nullable String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
         return noticed(session, verifiedDetails.task(id, session.allowedProjects()));
     }
 
-    public Noticed<GetWithDetailsService.Detailed> get(String actor, List<String> ids, Boolean includeDetails) {
+    public Noticed<GetWithDetailsService.Detailed> get(@Nullable String actor, List<String> ids,
+            @Nullable Boolean includeDetails) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
         return noticed(session, get.get(ids, includeDetails, session.allowedProjects()));
     }
 
-    public AdrReadService.AdrDetail adr(String actor, String id) {
+    public AdrReadService.AdrDetail adr(@Nullable String actor, String id) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
         return adrs.detail(id, session.allowedProjects());
     }
 
-    public Page<AdrReadService.AdrItem> adrs(String actor, AdrReadService.ListQuery query) {
+    public Page<AdrReadService.AdrItem> adrs(@Nullable String actor, AdrReadService.ListQuery query) {
         readGate.openProjectRead(actor, query.project());
         return adrs.list(query);
     }

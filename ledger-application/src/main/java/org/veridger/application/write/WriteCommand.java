@@ -12,7 +12,7 @@ public sealed interface WriteCommand
         RuleDecideCommand, RulesPublishCommand {
 
     /** The idempotency key as text; the server never makes one up, so an absent or empty key is refused (VALIDATION_FAILED, path {@code operationKey}). */
-    String operationKey();
+    @Nullable String operationKey();
 
     @Nullable String reason();
 }

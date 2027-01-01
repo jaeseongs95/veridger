@@ -226,7 +226,7 @@ class TestIngestSteps {
      * is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
-    public Start start(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
+    public Start start(@Nullable String actor, @Nullable String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         return startAccepted(author, project, ingestId);
     }
@@ -285,7 +285,8 @@ class TestIngestSteps {
      * caller is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
-    public ManifestStart startManifest(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
+    public ManifestStart startManifest(@Nullable String actor, @Nullable String operationKey, ProjectId project,
+            String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         return startManifestAccepted(author, project, ingestId);
     }

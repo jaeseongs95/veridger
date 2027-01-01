@@ -125,7 +125,8 @@ class TestJobSteps {
      * The caller has to hold the grant of the call on the project, as for the call itself.
      */
     @Transactional(readOnly = true)
-    public boolean answeredWithoutJob(@Nullable String actor, ReceiptOperation operation, String operationKey, String projectId) {
+    public boolean answeredWithoutJob(@Nullable String actor, ReceiptOperation operation,
+            @Nullable String operationKey, String projectId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, target(operation, ProjectId.of(projectId)));
         Key key = new Key(author.value(), OperationKey.parse(operationKey).toString());

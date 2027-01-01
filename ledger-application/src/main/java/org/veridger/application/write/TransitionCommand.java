@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * {@code casesToReturn} names the test cases that a reviewer who returns the work asks back ({@link CaseDemands}), and
  * {@code itemsToReturn} the items of the text of a specification or a task that its text lost ({@link ItemChecks}).
  */
-public record TransitionCommand(String operationKey, @Nullable String entity, @Nullable String id,
+public record TransitionCommand(@Nullable String operationKey, @Nullable String entity, @Nullable String id,
         @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,
         @Nullable String evidenceSha256, @Nullable String mergedInto, @Nullable String attachmentId,
         @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,

@@ -18,7 +18,7 @@ import org.veridger.domain.value.VisibleText;
  * @param supersededBy the accepted record that supersedes this one; the record ends {@code SUPERSEDED}
  * @param links        the links to add or remove
  */
-public record AdrSaveCommand(String operationKey, @Nullable String id, @Nullable Long expectedVersion,
+public record AdrSaveCommand(@Nullable String operationKey, @Nullable String id, @Nullable Long expectedVersion,
         @Nullable String projectId, @Nullable String title, @Nullable String context, @Nullable String decision,
         @Nullable String alternatives, @Nullable String consequences, @Nullable String ownerActorId,
         @Nullable String originRef, @Nullable String status, List<@Nullable String> supersedes,
@@ -38,7 +38,7 @@ public record AdrSaveCommand(String operationKey, @Nullable String id, @Nullable
         }
     }
 
-    public AdrSaveCommand(String operationKey, @Nullable String id, @Nullable Long expectedVersion,
+    public AdrSaveCommand(@Nullable String operationKey, @Nullable String id, @Nullable Long expectedVersion,
             @Nullable String projectId, @Nullable String title, @Nullable String context, @Nullable String decision,
             @Nullable String alternatives, @Nullable String consequences, @Nullable String ownerActorId,
             @Nullable String originRef, @Nullable String status, @Nullable List<@Nullable String> supersedes,

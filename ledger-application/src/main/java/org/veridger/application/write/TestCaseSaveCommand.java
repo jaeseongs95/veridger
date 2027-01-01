@@ -16,7 +16,7 @@ import org.veridger.domain.value.VisibleText;
  * can be linked to milestones; later links are made one by one, and the records that it checks link it ({@code op=test_link}). The test that checks the
  * case is not written here: it carries the number of the case, and the sync of its suite links it.
  */
-public record TestCaseSaveCommand(String operationKey, @Nullable String projectId, @Nullable String id,
+public record TestCaseSaveCommand(@Nullable String operationKey, @Nullable String projectId, @Nullable String id,
         @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title, @Nullable String summary,
         @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
         @Nullable String postconditions, @Nullable String environment, @Nullable String priority,

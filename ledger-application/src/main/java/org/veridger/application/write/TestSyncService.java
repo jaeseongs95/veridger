@@ -50,13 +50,14 @@ public class TestSyncService {
 
     /** The receipt of an earlier call of {@code ledger_test_sync} or of this key, looked up before a file is read. */
     @Transactional(readOnly = true)
-    public ReceiptService.LoadedReceipt syncReceipt(@Nullable String actor, String operationKey, String projectId) {
+    public ReceiptService.LoadedReceipt syncReceipt(@Nullable String actor, @Nullable String operationKey,
+            String projectId) {
         return sync.receiptOf(actor, operationKey, Scope.TEST_SYNC, projectId);
     }
 
     /** As {@link #syncReceipt} for an author that is proven already. */
     @Transactional(readOnly = true)
-    public ReceiptService.LoadedReceipt syncReceipt(AuthorId author, String operationKey) {
+    public ReceiptService.LoadedReceipt syncReceipt(AuthorId author, @Nullable String operationKey) {
         return sync.receiptOf(author, operationKey);
     }
 
@@ -68,13 +69,14 @@ public class TestSyncService {
 
     /** As {@link #syncReceipt} for {@code ledger_test_results}: a receipt of the key, of whatever call. */
     @Transactional(readOnly = true)
-    public ReceiptService.LoadedReceipt resultsReceipt(@Nullable String actor, String operationKey, String projectId) {
+    public ReceiptService.LoadedReceipt resultsReceipt(@Nullable String actor, @Nullable String operationKey,
+            String projectId) {
         return results.receiptOf(actor, operationKey, Scope.TEST_UPLOAD, projectId);
     }
 
     /** As {@link #resultsReceipt} for an author that is proven already. */
     @Transactional(readOnly = true)
-    public ReceiptService.LoadedReceipt resultsReceipt(AuthorId author, String operationKey) {
+    public ReceiptService.LoadedReceipt resultsReceipt(AuthorId author, @Nullable String operationKey) {
         return results.receiptOf(author, operationKey);
     }
 
