@@ -125,12 +125,13 @@ function Results({ onClose }: { onClose: () => void }) {
     .map((item) => ({ key: item.key, title: navLabel(item), address: navHref(item, project), icon: item.icon }))
     .filter((page) => page.title.toLowerCase().includes(text.toLowerCase()));
   const [before] = useState(recent);
-  const records: Target[] = (text ? found.hits : before).flatMap((hit) => {
+  const waiting = text !== found.text;
+  // the answer of older words is neither shown nor open to Enter
+  const records: Target[] = (!text ? before : waiting ? [] : found.hits).flatMap((hit) => {
     const address = recordHref(hit.entity, hit.id);
     return address ? [{ key: hit.id, title: hit.title, address, hit }] : [];
   });
   const items = [...records, ...pages];
-  const waiting = text !== found.text;
   const late = useLate(waiting);
   return (
     <Combobox.Root
@@ -168,7 +169,7 @@ function Results({ onClose }: { onClose: () => void }) {
             ? t("ui.find.failed")
             : items.length === 0 && !waiting
               ? t("ui.nothingFound")
-              : found.more
+              : found.more && !waiting
                 ? t("ui.find.more")
                 : null}
       </output>
