@@ -15,6 +15,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -52,6 +54,7 @@ class TimeZoneServiceTest {
     private static final Instant NOON = Instant.parse("2026-11-05T10:00:00Z");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8748")
+    @ResourceLock(Resources.TIME_ZONE)
     @Test
     @DisplayName("SVC-TZ-02: with JVM and DB session in Asia/Seoul stored and returned instants are UTC")
     void tz02_otherZones() {
@@ -103,7 +106,7 @@ class TimeZoneServiceTest {
     @MethodSource("clockReadings")
     @DisplayName("SVC-TZ-03: grant expiry at exact clock reading")
     void tz03_grantExpiry(String reading, Scenario s) {
-        String actor = "claude:tz03";
+        String actor = s.actorWithoutGrants();
         s.ctx().clock().set(Instant.parse(reading).minusSeconds(1));
         s.bean(GrantService.class).grant(new GrantCommand(actor, s.projectId(), List.of("issue_create"), reading, null),
                 TestOwners.OWNER);

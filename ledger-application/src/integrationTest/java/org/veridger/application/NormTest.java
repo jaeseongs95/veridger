@@ -115,9 +115,10 @@ class NormTest {
                                 + "AND evidence_sha256 IS NULL")
                         .param(param).query(Long.class).single()),
                 new Blank("grant note", s -> {
-                    s.bean(GrantService.class).grant(new GrantService.GrantCommand("claude:note", s.projectId(),
+                    String author = s.actorWithoutGrants();
+                    s.bean(GrantService.class).grant(new GrantService.GrantCommand(author, s.projectId(),
                             List.of("issue_create"), null, "   "), TestOwners.OWNER);
-                    return "claude:note";
+                    return author;
                 }, (s, param) -> s.ctx().jdbc()
                         .sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND note IS NULL")
                         .param(param).query(Long.class).single()));

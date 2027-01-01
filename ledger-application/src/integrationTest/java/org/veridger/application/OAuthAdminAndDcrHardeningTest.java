@@ -81,8 +81,12 @@ class OAuthAdminAndDcrHardeningTest {
                 OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
     }
 
+    private static void deleteRotationRequests(LedgerAppContext ctx) {
+        ctx.jdbc().sql("DELETE FROM oauth_key_request").update();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
     void oauthSettingCeilingAndNarrowing(LedgerAppContext ctx) {
@@ -150,7 +154,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
     void dcrRedirectHostAllowlistRegisterAndAuthorize(LedgerAppContext ctx) {
@@ -202,7 +206,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
     void pendingConsentBindingAndClear(LedgerAppContext ctx) {
@@ -265,7 +269,7 @@ class OAuthAdminAndDcrHardeningTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
     void signingKeyRotationRequestAndStartupFulfillment(LedgerAppContext ctx, @TempDir Path keyDir) {
@@ -274,6 +278,9 @@ class OAuthAdminAndDcrHardeningTest {
         OAuthKeyAdminService keyAdmin = ctx.bean(OAuthKeyAdminService.class);
         OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
         TestClock clock = ctx.bean(TestClock.class);
+
+        // any earlier request, fulfilled or not, holds back the next rotation
+        deleteRotationRequests(ctx);
 
         // Initial startup key
         OAuthSigningKey key1 = OAuthFlows.installKey(ctx, keyDir);
@@ -320,12 +327,8 @@ class OAuthAdminAndDcrHardeningTest {
             OAuthKeyRequest req2 = keyAdmin.requestRotation("after cooldown", OWNER);
             assertThat(req2.isPending()).isTrue();
         } finally {
-            // a request left pending would be seen by the other tests of the shared context
-            if (bootstrap.hasPendingRotationRequest()) {
-                PreparedKeys cleanupPrepared = keyStore.prepareOnDisk(keyDir, bootstrap.retiredKeyIds(), true);
-                OAuthSigningKey key3 = bootstrap.reconcileDatabase(cleanupPrepared.keys(), cleanupPrepared.newlyGeneratedKeyId());
-                keyStore.selectActiveKey(key3.keyId());
-            }
+            // the requests are dated by a clock that was moved forward: they would refuse the rotations of later tests
+            deleteRotationRequests(ctx);
         }
     }
 

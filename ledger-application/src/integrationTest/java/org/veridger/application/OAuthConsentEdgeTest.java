@@ -131,13 +131,14 @@ class OAuthConsentEdgeTest {
                 new ProjectGrantSelection("NOPE", List.of("issue_create"))), null), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
 
-        ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, "oauth:edge-skip", Arrays.asList(null,
+        String author = "oauth:edge-skip-" + s.code();
+        ApprovalHandoff skipped = consent.approve(new ApproveCommand(query, author, Arrays.asList(null,
                 new ProjectGrantSelection(null, List.of("issue_create")), new ProjectGrantSelection(" ", List.of("issue_create")),
                 new ProjectGrantSelection(s.projectId(), null), new ProjectGrantSelection(s.projectId(), List.of()),
                 new ProjectGrantSelection(s.projectId(), Arrays.asList(null, " "))), " "), OAuthFlows.OWNER);
         assertThat(skipped.issuedGrants()).isZero();
 
-        ApprovalHandoff granted = consent.approve(new ApproveCommand(query, "oauth:edge-skip", List.of(
+        ApprovalHandoff granted = consent.approve(new ApproveCommand(query, author, List.of(
                 new ProjectGrantSelection(" " + s.projectId() + " ", List.of("issue_create"))), "edge note"),
                 OAuthFlows.OWNER);
         assertThat(granted.issuedGrants()).isEqualTo(1);

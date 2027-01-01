@@ -108,7 +108,7 @@ class OAuthSettingsBoundsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9889")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("a token policy outside its bounds, or whose refresh token does not outlive the access token, is refused with the form field and stores nothing")
     void tokenLifetimesHaveBounds(LedgerAppContext ctx) {
@@ -132,7 +132,7 @@ class OAuthSettingsBoundsTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9890")
-    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ)
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("the retention of the cleanup has no upper limit but the one of local.yaml: more than a year is stored; a time that the column cannot hold is refused")
     void retentionMayBeLongerThanAYear(LedgerAppContext ctx) {

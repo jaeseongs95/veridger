@@ -345,7 +345,7 @@ class ReceiptTest {
     @DisplayName("SVC-RCP-06: a grant failure leaves no receipt, the retry after the grant works")
     void rcp06_grant(Scenario s) {
         String id = Scenario.uuid();
-        String actor = "claude:late-grant";
+        String actor = s.actorWithoutGrants();
         Expect.fails(() -> s.bean(SaveService.class).save(actor, create(s, id, "i")),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(receipts(s, id)).isZero();

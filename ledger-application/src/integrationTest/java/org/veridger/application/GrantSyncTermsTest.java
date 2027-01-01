@@ -77,7 +77,7 @@ class GrantSyncTermsTest {
     @Test
     @DisplayName("a new note alone is stored, and the expiry stays")
     void theNoteAloneIsStored(Scenario s) {
-        String author = "claude:terms-note";
+        String author = s.actorWithoutGrants();
         grant(s, author, SCOPES, MIDDLE, "first");
 
         sync(s, author, SCOPES, MIDDLE, "second");
@@ -92,7 +92,7 @@ class GrantSyncTermsTest {
     @Test
     @DisplayName("a form sent back as it was shown, or with nothing given, leaves every row as it is")
     void unchangedTermsKeepTheRows(Scenario s) {
-        String author = "claude:terms-same";
+        String author = s.actorWithoutGrants();
         grant(s, author, SCOPES, MIDDLE, "same");
         Map<String, SessionGrant> before = live(s, author);
 
@@ -106,7 +106,7 @@ class GrantSyncTermsTest {
     @Test
     @DisplayName("a permission added to grants of different expiries leaves those expiries alone while the owner keeps the shown one")
     void addingAScopeKeepsMixedExpiries(Scenario s) {
-        String author = "claude:terms-mixed";
+        String author = s.actorWithoutGrants();
         grant(s, author, List.of("read"), null, null);
         grant(s, author, List.of("issue_create"), EARLY, null);
         grant(s, author, List.of("issue_update"), LATE, null);
@@ -128,7 +128,7 @@ class GrantSyncTermsTest {
     @Test
     @DisplayName("one save revokes, adds and gives the rest the new expiry; the closed rows stay as history")
     void changesOfScopesAndTermsGoTogether(Scenario s) {
-        String author = "claude:terms-all";
+        String author = s.actorWithoutGrants();
         grant(s, author, List.of("read", "issue_create"), MIDDLE, "n");
 
         assertThat(sync(s, author, List.of("read", "task_create"), LATE, "n"))
@@ -159,7 +159,7 @@ class GrantSyncTermsTest {
     @Test
     @DisplayName("an expiry in the past is refused and changes nothing")
     void aPastExpiryIsRefused(Scenario s) {
-        String author = "claude:terms-past";
+        String author = s.actorWithoutGrants();
         grant(s, author, SCOPES, MIDDLE, null);
         Map<String, SessionGrant> before = live(s, author);
 

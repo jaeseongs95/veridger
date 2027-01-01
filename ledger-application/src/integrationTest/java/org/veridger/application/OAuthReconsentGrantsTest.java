@@ -56,7 +56,7 @@ class OAuthReconsentGrantsTest {
     @DisplayName("a consent keeps the expiry of a live permission, chosen again or not, and adds only what is missing")
     void theLivePermissionsStay(Scenario s, @TempDir Path keys) {
         OAuthFlows.installKey(s.ctx(), keys);
-        String author = "oauth:reconsent-keep";
+        String author = "oauth:reconsent-keep-" + s.code();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("read", "issue_create"), EXPIRY,
                 "for the day"), TestOwners.OWNER);
         Map<String, SessionGrant> before = live(s, author);
@@ -75,7 +75,7 @@ class OAuthReconsentGrantsTest {
     @DisplayName("an expired permission is missing: a consent gives it again")
     void anExpiredPermissionIsGivenAgain(Scenario s, @TempDir Path keys) {
         OAuthFlows.installKey(s.ctx(), keys);
-        String author = "oauth:reconsent-expired";
+        String author = "oauth:reconsent-expired-" + s.code();
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("read"), EXPIRY, null),
                 TestOwners.OWNER);
         s.ctx().clock().set(Instant.parse("2026-11-05T11:00:00Z"));
