@@ -6,10 +6,9 @@
 
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { test } = require('node:test');
+const { after, test } = require('node:test');
 const { veridgerCase, veridgerKind } = require('../js/veridger-sdk.js');
 
 veridgerKind('INT');
@@ -23,6 +22,8 @@ for (const name of Object.keys(process.env)) {
 
 const REPOSITORY = path.resolve(__dirname, '../..');
 const BUILD = path.join(REPOSITORY, 'build', 'frameworks');
+// on Windows a process that is ending still holds its files for a moment
+const REMOVAL = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
 const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
   'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];
 // npm is run by the node that runs this file, without a shell: npm-cli.js lies beside node on Windows and in lib/ elsewhere
@@ -129,43 +130,37 @@ function versionsOf(framework) {
   return fs.readdirSync(__dirname).filter((name) => name.startsWith(`${framework}-`)).sort((a, b) => a.localeCompare(b));
 }
 
-/**
- * The folder with the packages of a version, which every run shares and none changes: a lock file has one of its own, and it takes its
- * name only when it is whole. Of two runs that install at the same time one gives the folder its name, and the other takes that one.
- */
+// the packages of each version that this run has installed, and every folder that it has made for them
+const installed = new Map();
+const folders = [];
+
+/** Several runs may go on at the same time, so each installs for itself, and only once, and removes that when its tests have ended. */
 function packagesOf(version) {
-  const locked = fs.readFileSync(path.join(__dirname, version, 'package-lock.json'));
-  const packages = path.join(BUILD, `${version}-${createHash('sha256').update(locked).digest('hex').slice(0, 16)}`);
-  if (fs.existsSync(packages)) {
-    return packages;
-  }
-  fs.mkdirSync(BUILD, { recursive: true });
-  const installing = fs.mkdtempSync(path.join(BUILD, `${version}-installing-`));
-  try {
+  if (!installed.has(version)) {
+    fs.mkdirSync(BUILD, { recursive: true });
+    const packages = fs.mkdtempSync(path.join(BUILD, `${version}-`));
+    folders.push(packages);
     for (const name of ['package.json', 'package-lock.json']) {
-      fs.copyFileSync(path.join(__dirname, version, name), path.join(installing, name));
+      fs.copyFileSync(path.join(__dirname, version, name), path.join(packages, name));
     }
     const npm = spawnSync(process.execPath, [NPM_CLI, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
-      { cwd: installing, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', shell: false });
+      { cwd: packages, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', shell: false });
     assert.strictEqual(npm.status, 0, `npm ci of ${version} failed: ${npm.error || npm.stderr}`);
-    try {
-      fs.renameSync(installing, packages);
-    } catch (error) {
-      if (!fs.existsSync(packages)) {
-        throw error;
-      }
-    }
-  } finally {
-    fs.rmSync(installing, { recursive: true, force: true });
+    installed.set(version, packages);
   }
-  return packages;
+  return installed.get(version);
 }
 
-/** A project that only this test has, inside the folder of the packages, so that node finds them; it goes away with the test. */
-function install(t, version) {
+after(() => {
+  for (const packages of folders) {
+    fs.rmSync(packages, REMOVAL);
+  }
+});
+
+/** A project that only this test has, inside the folder of the packages, so that node finds them; it goes away with them. */
+function install(version) {
   const packages = packagesOf(version);
   const project = fs.mkdtempSync(path.join(packages, 'project-'));
-  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   fs.copyFileSync(path.join(packages, 'package.json'), path.join(project, 'package.json'));
   const adapter = path.join(project, 'node_modules', PACKAGE);
   fs.mkdirSync(adapter, { recursive: true });
@@ -200,8 +195,8 @@ function run(name, project, files, ...options) {
   return { output, results, tests, outcomes: Object.fromEntries(results.map((line) => [line.case_id, line.outcome])) };
 }
 
-function checkVersion(t, name, version) {
-  const project = install(t, version);
+function checkVersion(name, version) {
+  const project = install(version);
   /** @type {{ devDependencies: Record<string, string> }} */
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, version, 'package.json'), 'utf8'));
   const wanted = fixture.devDependencies[name];
@@ -230,8 +225,8 @@ function checkVersion(t, name, version) {
 test('the Jest reporter keeps the result of every test case whose name jest-each filled in', veridgerCase('PG_LEDGER_MCP-TC-INT-10662',
   async (t) => {
     for (const version of versionsOf('jest')) {
-      await t.test(version, (each) => {
-        const ran = run('jest', install(each, version), { 'each.test.js': EACH });
+      await t.test(version, () => {
+        const ran = run('jest', install(version), { 'each.test.js': EACH });
         const expected = Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`SHOP-TC-UNIT-010${k + 1}`, k === 8 ? 'FAIL' : 'PASS']));
         assert.deepStrictEqual(ran.outcomes, expected, ran.output);
       });
@@ -245,7 +240,7 @@ async function checkVersions(t, name) {
     .match(new RegExp(`real runs of .*?\\b${name} (\\d+(?:(?:, | and )\\d+)*)`, 'i'));
   assert.deepStrictEqual(versions, documented[1].match(/\d+/g).map((major) => `${name}-${major}`));
   for (const version of versions) {
-    await t.test(version, (each) => checkVersion(each, name, version));
+    await t.test(version, () => checkVersion(name, version));
   }
 }
 
@@ -258,8 +253,8 @@ test('the Vitest reporter records what a real run of every supported version did
 test('the Vitest reporter keeps the result of every test case whose name a position or a row number filled in',
   veridgerCase('PG_LEDGER_MCP-TC-INT-10761', async (t) => {
     for (const version of versionsOf('vitest')) {
-      await t.test(version, (each) => {
-        const ran = run('vitest', install(each, version), { 'each.test.js': POSITIONS });
+      await t.test(version, () => {
+        const ran = run('vitest', install(version), { 'each.test.js': POSITIONS });
         assert.deepStrictEqual(ran.outcomes, { 'SHOP-TC-UNIT-0201': 'PASS', 'SHOP-TC-UNIT-0202': 'FAIL' }, ran.output);
       });
     }
