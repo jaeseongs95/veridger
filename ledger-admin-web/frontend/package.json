@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c .oxlintrc.json --type-aware --tsconfig tsconfig.json --deny-warnings src test vite.config.ts vite-messages.ts",
+    "lint": "oxlint -c .oxlintrc.json --type-aware --tsconfig tsconfig.json --deny-warnings src test vite.config.ts vite-messages.ts vite-precompress.ts",
     "test": "vitest run"
   },
   "dependencies": {

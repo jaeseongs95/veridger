@@ -35,8 +35,8 @@ class AssetCachingTest {
         Matcher script = Pattern.compile("<script type=\"module\" src=\"(/app/assets/[^\"]+)\"").matcher(document);
         assertThat(script.find()).as("the page names its script").isTrue();
 
-        assertThat(cacheOf(browser, script.group(1))).contains("max-age=31536000", "private", "immutable");
-        assertThat(cacheOf(browser, "/app/theme-init.js")).contains("max-age=3600", "private").doesNotContain("immutable");
+        assertThat(cacheOf(browser, script.group(1))).contains("max-age=31536000", "public", "immutable");
+        assertThat(cacheOf(browser, "/app/theme-init.js")).contains("max-age=3600", "public").doesNotContain("immutable");
     }
 
     private String cacheOf(Browser browser, String address) throws Exception {

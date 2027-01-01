@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { messages } from "./vite-messages.ts";
+import { precompress } from "./vite-precompress.ts";
 
 /**
  * A path in the case that the disk has, with the drive letter as it was given, as Vite writes its root. This file is read before
@@ -17,7 +18,7 @@ function onDisk(path: string): string {
 
 export default defineConfig({
   base: "/app/",
-  plugins: [react(), tailwindcss(), messages()],
+  plugins: [react(), tailwindcss(), messages(), precompress()],
   resolve: { alias: { "@": onDisk(fileURLToPath(new URL("./src", import.meta.url))) } },
   build: {
     outDir: "../build/frontend/app",
