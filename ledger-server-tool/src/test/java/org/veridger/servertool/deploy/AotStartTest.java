@@ -3,9 +3,11 @@
 package org.veridger.servertool.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +17,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
@@ -430,6 +433,63 @@ class AotStartTest {
         assertThat(uncached).extracting(AotStart.Uncached::program).containsExactly("mcp", "admin");
         assertThat(uncached).allSatisfy(each -> assertThat(each.refusal()).startsWith(unknown + ": "));
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8890")
+    @Test
+    @DisplayName("a folder that cannot be listed below one that is walked ends no build with an exception: below a folder of "
+            + "secrets the services that read it are not trained and the folder is named, below the builds no program changes over")
+    void aFolderThatCannotBeListedFailsOnlyWhatWalksIt() throws Exception {
+        Path ofTheSecrets = Files.createDirectories(etc.resolve("secrets").resolve("mcp").resolve("closed"));
+        Runnable reopen = closeToThisProcess(ofTheSecrets);
+        try {
+            List<AotStart.Uncached> uncached = AotStart.build(jvm(), lib, etc, "java", driver());
+
+            assertThat(uncached).singleElement().satisfies(each -> {
+                assertThat(each.program()).isEqualTo("mcp");
+                assertThat(each.refusal()).startsWith(ofTheSecrets + ": ");
+            });
+            for (AotStart.Program program : List.of(AotStart.Program.ADMIN, AotStart.Program.SERVER_TOOL)) {
+                assertThat(named(program).resolveSibling("app.aot")).hasContent("cache");
+            }
+        } finally {
+            reopen.run();
+        }
+
+        reopen = closeToThisProcess(Files.createDirectory(lib.resolve("run").resolve("closed")));
+        try {
+            assertThat(AotStart.build(jvm(), lib, etc, "java", driver()))
+                    .extracting(AotStart.Uncached::program, AotStart.Uncached::refusal)
+                    .containsExactly(tuple("mcp", null), tuple("admin", null), tuple("server-tool", null));
+        } finally {
+            reopen.run();
+        }
+    }
+
+    /** Makes the folder one that this process cannot list, unless it is root; what is returned lets it again. */
+    private static Runnable closeToThisProcess(Path folder) throws IOException {
+        if (Files.getFileStore(folder).supportsFileAttributeView(PosixFileAttributeView.class)) {
+            Set<PosixFilePermission> mode = Files.getPosixFilePermissions(folder);
+            Files.setPosixFilePermissions(folder, Set.of());
+            return () -> {
+                try {
+                    Files.setPosixFilePermissions(folder, mode);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+            };
+        }
+        List<AclEntry> acl = AclAccess.read(folder);
+        UserPrincipal other = folder.getFileSystem().getUserPrincipalLookupService()
+                .lookupPrincipalByName("NT SERVICE\\EventLog");
+        AclAccess.set(folder, List.of(WindowsAccess.allow(other, ServicePrincipalAcl.READ_FOLDER, false)));
+        return () -> {
+            try {
+                AclAccess.set(folder, acl);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        };
     }
 
     private static void letAnotherAccountWrite(Path file) throws IOException {
