@@ -51,6 +51,7 @@ import org.veridger.domain.value.Sha256;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
+import org.veridger.files.HeldFolder;
 import org.veridger.files.NewFile;
 import org.veridger.files.OwnedPath;
 import org.veridger.files.PathGuards;
@@ -399,7 +400,8 @@ public final class AotStart {
     private static boolean trainAs(HostCommands commands, Program program, Path lib, Path etc, String java, List<String> options,
             Path folder, List<String> as) throws IOException, InterruptedException {
         Path output = Files.createTempDirectory(folder, "tmp");
-        try {
+        // open before the account has it: a folder that the account closed cannot be opened any more
+        try (HeldFolder held = HeldFolder.open(output)) {
             UserPrincipal caller = Files.getOwner(output);
             // "... -u <account> --"
             UserPrincipal owner = output.getFileSystem().getUserPrincipalLookupService()
@@ -420,7 +422,7 @@ public final class AotStart {
             try {
                 succeeded = run(commands, train, folder).succeeded();
             } finally {
-                takeBack(output, caller);
+                takeBack(output, held, caller);
             }
             if (!succeeded || !Files.isRegularFile(made, LinkOption.NOFOLLOW_LINKS)
                     || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
@@ -439,10 +441,9 @@ public final class AotStart {
      * Makes a folder that another account had the caller's alone. The owner comes first: an account that still owns the folder
      * could change the mode again.
      */
-    private static void takeBack(Path folder, UserPrincipal caller) throws IOException {
+    private static void takeBack(Path folder, HeldFolder held, UserPrincipal caller) throws IOException {
         own(folder, caller);
-        // it is in the folder of the build, which only the caller can change
-        FileModes.reopen(folder);
+        held.makePrivate();
     }
 
     /**

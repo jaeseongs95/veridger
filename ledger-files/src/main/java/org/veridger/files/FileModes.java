@@ -7,7 +7,6 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
@@ -23,7 +22,7 @@ import org.jspecify.annotations.NullUnmarked;
  * The modes of the files of the product, one place for what depends on the kind of the file system ({@link FileKind}): where the
  * file system has POSIX permissions a file is given its mode, where it has not it is left to the protection of the folder it is
  * in (a Windows file system: the ACL it inherits, and the read-only flag for a file that must not be changed). Every inspection and
- * change of an existing file uses {@link LinkOption#NOFOLLOW_LINKS}, save for the one change of {@link #reopen}.
+ * change of an existing file uses {@link LinkOption#NOFOLLOW_LINKS}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileModes {
@@ -68,25 +67,6 @@ public final class FileModes {
         if (FileKind.of(file) == FileKind.POSIX) {
             setPermissions(file, mode);
         }
-    }
-
-    /**
-     * Gives a folder that is the caller's own again {@link #PRIVATE_DIRECTORY}, also where its mode lets nobody in; nothing
-     * where the file system has no POSIX permissions. Refuses a link and anything but a folder.
-     *
-     * <p>Only for a folder in a folder that no other account can change. A change that does not follow links opens the folder
-     * first, which the mode of a closed folder refuses to everyone but root, so this one is made by its path. That is safe here
-     * alone: nobody else can rename the folder or put a link in its place between the check and the change.
-     */
-    public static void reopen(Path folder) throws IOException {
-        if (FileKind.of(folder) != FileKind.POSIX) {
-            return;
-        }
-        BasicFileAttributes attributes = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (!attributes.isDirectory() || attributes.isSymbolicLink() || attributes.isOther()) {
-            throw new FileSystemException(folder.toString(), null, "not a folder of its own");
-        }
-        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString(PRIVATE_DIRECTORY));
     }
 
     /** Makes the file one that cannot be changed: {@link #PRIVATE_READ_ONLY} where there are modes, else the read-only flag. */
