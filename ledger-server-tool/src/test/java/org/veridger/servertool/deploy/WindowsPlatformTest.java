@@ -130,7 +130,11 @@ class WindowsPlatformTest {
 
     /** A path at or below {@code folder}; Mockito also asks with no path, while a call is stubbed again. */
     private static ArgumentMatcher<Path> below(Path folder) {
-        return (@Nullable Path path) -> path != null && path.startsWith(folder);
+        return path -> isBelow(path, folder);
+    }
+
+    private static boolean isBelow(@Nullable Path path, Path folder) {
+        return path != null && path.startsWith(folder);
     }
 
     /** What an earlier release left on the folders of the uses and their secrets: the installer and the service account. */
