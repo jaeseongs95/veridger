@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -75,8 +76,12 @@ class RealSchedulerProcessTest {
                 assertThat(SystemHookAutostart.runCommand(List.of("schtasks.exe", "/Run", "/TN", entry.name()),
                         Duration.ofSeconds(30), null, READERS)).returns(0, SystemHookAutostart.CommandOutput::exitCode);
             }
-            Waits.untilOrFail("the scheduler runs the start of the program", Duration.ofSeconds(60),
-                    () -> Files.exists(folder.resolve("start")));
+            Path mark = folder.resolve("start");
+            Waits.untilOrFail("the scheduler runs the start of the program", Duration.ofSeconds(60), () -> Files.exists(mark));
+            // it holds its jar until it has ended, and on Windows the folder of the test cannot be deleted before
+            long program = Long.parseLong(Files.readString(mark));
+            Waits.untilOrFail("the program ends", Duration.ofSeconds(60),
+                    () -> ProcessHandle.of(program).filter(ProcessHandle::isAlive).isEmpty());
         } finally {
             if (autostart.isRegistered(entry.name())) {
                 autostart.remove(entry.name());
@@ -88,7 +93,7 @@ class RealSchedulerProcessTest {
         assertThat(autostart.isRegistered(entry.name())).isFalse();
     }
 
-    /** A jar in the place of the client hook, whose program leaves a file with the name of its argument beside the jar. */
+    /** A jar in the place of the client hook, whose program leaves its process id beside the jar, in a file with the name of its argument. */
     private static Path program(Path jar) throws IOException {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
@@ -105,7 +110,9 @@ class RealSchedulerProcessTest {
     static final class Marks {
         static void main(String[] arguments) throws IOException, URISyntaxException {
             Path jar = Path.of(Marks.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-            Files.createFile(jar.resolveSibling(arguments[0]));
+            // whoever sees the file reads the whole id
+            Path written = Files.writeString(jar.resolveSibling(arguments[0] + ".part"), Long.toString(ProcessHandle.current().pid()));
+            Files.move(written, jar.resolveSibling(arguments[0]), StandardCopyOption.ATOMIC_MOVE);
         }
     }
 }
