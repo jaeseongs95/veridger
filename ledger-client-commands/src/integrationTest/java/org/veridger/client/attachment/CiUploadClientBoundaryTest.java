@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,6 +51,9 @@ class CiUploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
+    @AutoClose
+    private final TransferTestBeans.Containers containers = new TransferTestBeans.Containers();
+
     /** The client with the call whose settings hold the credentials. */
     private record Uploader(CiUploadClient client, CommandCall call) {
 
@@ -58,13 +62,9 @@ class CiUploadClientBoundaryTest {
         }
     }
 
-    private static Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
-        CiUploadClient uploads;
-        try (var context = TransferTestBeans.context(mock(InstallDefaults.class), chunkUploader, MAPPER)) {
-            uploads = context.getBean(CiUploadClient.class);
-        }
+    private Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
         return new Uploader(
-                uploads,
+                containers.bean(CiUploadClient.class, mock(InstallDefaults.class), chunkUploader, MAPPER),
                 Calls.with(env, new RecordingOutput(), mock(CliMessages.class)));
     }
 

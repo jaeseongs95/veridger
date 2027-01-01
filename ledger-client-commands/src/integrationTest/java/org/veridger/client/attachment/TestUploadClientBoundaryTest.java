@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,16 +37,15 @@ class TestUploadClientBoundaryTest {
     @TempDir
     Path tmp;
 
+    @AutoClose
+    private final TransferTestBeans.Containers containers = new TransferTestBeans.Containers();
+
     private TestUploadClient client() {
-        try (var context = TransferTestBeans.context()) {
-            return context.getBean(TestUploadClient.class);
-        }
+        return containers.bean(TestUploadClient.class);
     }
 
-    private static TestUploadClient recordingClient(List<Duration> waits) {
-        try (var context = TransferTestBeans.context(RecordingBackOff.of(waits, 0))) {
-            return context.getBean(TestUploadClient.class);
-        }
+    private TestUploadClient recordingClient(List<Duration> waits) {
+        return containers.bean(TestUploadClient.class, RecordingBackOff.of(waits, 0));
     }
 
     private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {

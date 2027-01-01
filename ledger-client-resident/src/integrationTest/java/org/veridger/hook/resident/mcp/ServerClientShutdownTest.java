@@ -8,6 +8,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,9 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.web.client.RestClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.hookclient.CallMemory;
 import org.veridger.testing.Waits;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The client of the MCP address to the server when the program ends while the server has not answered. */
 @VeridgerKind("INT")
@@ -28,9 +31,16 @@ class ServerClientShutdownTest {
     void theEndOfTheProgramDoesNotWaitForTheServer() throws Exception {
         try (AnnotationConfigApplicationContext program = new AnnotationConfigApplicationContext();
                 ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            // as the program: two definitions of one name stop the start
+            program.setAllowBeanDefinitionOverriding(false);
             program.addBeanFactoryPostProcessor(new LazyInitializationBeanFactoryPostProcessor());
             program.registerBean(RestClient.Builder.class, () -> RestClient.builder());
-            program.register(McpConfiguration.class);
+            // what the components take from the rest of the program: the address is made to hear of the end
+            program.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
+            program.registerBean(CallMemory.class, () -> CallMemory.ofHeap(Runtime.getRuntime().maxMemory(), Duration.ZERO));
+            // every component of this package, which the program finds beside the configuration
+            program.register(McpConfiguration.class, McpAddress.class, ServerConnections.class, ServerCalls.class,
+                    McpFailures.class, FileToolList.class, FileTools.class, ConnectCommand.class);
             program.refresh();
             RestClient server = program.getBean("serverClient", RestClient.class);
             URI uri = new URI("http", null, silent.getInetAddress().getHostAddress(), silent.getLocalPort(), "/", null, null);

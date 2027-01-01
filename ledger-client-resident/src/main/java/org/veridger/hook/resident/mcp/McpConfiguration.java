@@ -38,12 +38,13 @@ class McpConfiguration {
     }
 
     /**
-     * The connections to the server. A redirect is an answer like any other, so the token goes to the saved server only. The end
-     * of the program does not wait for an answer. It is for {@link #serverClient} alone: the transfers have a client of their own.
+     * The HTTP client of the requests to the server. A redirect is an answer like any other, so the token goes to the saved server
+     * only. The end of the program does not wait for an answer. It is for {@link #serverClient} alone: the transfers have a client
+     * of their own.
      */
     @Bean(destroyMethod = "shutdownNow", defaultCandidate = false)
     @Lazy
-    HttpClient serverConnections() {
+    HttpClient serverHttpClient() {
         return new JdkHttpClientBuilder().build(HttpClientSettings.defaults().withRedirects(HttpRedirects.DONT_FOLLOW));
     }
 
@@ -53,8 +54,8 @@ class McpConfiguration {
      */
     @Bean
     @Lazy
-    RestClient serverClient(RestClient.Builder builder, @Qualifier("serverConnections") HttpClient connections) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(connections);
+    RestClient serverClient(RestClient.Builder builder, @Qualifier("serverHttpClient") HttpClient http) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
         factory.enableCompression(false);
         return builder.requestFactory(factory).build();
     }

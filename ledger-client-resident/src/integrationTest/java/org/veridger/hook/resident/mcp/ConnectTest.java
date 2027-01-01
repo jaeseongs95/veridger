@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,11 +35,15 @@ import org.veridger.testing.BroadAccess;
 @ResourceLock(HookBeans.LOGGING_OF_THE_JVM)
 class ConnectTest {
 
-    @AutoClose("shutdownNow")
     private final HttpClient http = HttpClient.newHttpClient();
     @AutoClose
     private final FakeServer server = new FakeServer();
     private final StateFolder state;
+
+    @AfterEach
+    void endTheClientOfTheTest() {
+        http.shutdownNow();
+    }
 
     ConnectTest(@TempDir Path home) {
         state = RunningProgram.state(home);
