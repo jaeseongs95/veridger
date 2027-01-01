@@ -130,7 +130,8 @@ class ReceiptAndJsonTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0139")
     @Test
     void opk013_anOperationKeyRoundTripsThroughReceiptAndHistory() {
-        OperationKey key = new OperationKey("k한" + "x".repeat(125) + "-");
+        // a receipt is committed once per author and key: a new key each time, of the full length
+        OperationKey key = new OperationKey("k한" + UUID.randomUUID() + "x".repeat(89) + "-");
         assertThat(key.value()).hasSize(128);
         Receipt stored = ctx.tx(() -> receipts.insert(reserve(key)));
         assertThat(stored.operationKey()).isEqualTo(key);

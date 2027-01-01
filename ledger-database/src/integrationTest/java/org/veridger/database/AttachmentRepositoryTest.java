@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.AttachmentFileRepository;
@@ -45,6 +46,15 @@ class AttachmentRepositoryTest {
     private static final Sha256 SHA_A = Sha256.of("a".repeat(64));
     private static final Sha256 SHA_B = Sha256.of("b".repeat(64));
 
+    /** An attachment and upload id that no other run has. */
+    private static String newId() {
+        return UUID.randomUUID().toString();
+    }
+
+    private static StorageKey newStorageKey() {
+        return StorageKey.of(UUID.randomUUID().toString().replace("-", ""));
+    }
+
     private static UploadStaging staging(String id, String attachmentId, int seq, String opKey, StorageKey storageKey) {
         return new UploadStaging(id, attachmentId, seq, AUTHOR, opKey, "file-" + seq + ".txt", "text/plain",
                 100L + seq, SHA_A, 0L, 0L, 0L, null, storageKey, "key-a", UploadState.STAGING,
@@ -55,11 +65,12 @@ class AttachmentRepositoryTest {
     @Test
     void bundleStagingTracksPerFileRowsExtendsBundleExpiryAndEnforcesOperationKeyUniqueness(LedgerTestContext ctx) {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
-        String bundleId = "aaaaaaaa-0000-0000-0000-000000000001";
-        String up0 = "aaaaaaaa-0000-0000-0000-000000000010";
-        String up1 = "aaaaaaaa-0000-0000-0000-000000000011";
-        UploadStaging row0 = staging(up0, bundleId, 0, "op-bundle", StorageKey.of("1".repeat(32)));
-        UploadStaging row1 = staging(up1, bundleId, 1, "op-bundle", StorageKey.of("2".repeat(32)));
+        String bundleId = newId();
+        String up0 = newId();
+        String up1 = newId();
+        String operationKey = "op-bundle-" + bundleId;
+        UploadStaging row0 = staging(up0, bundleId, 0, operationKey, newStorageKey());
+        UploadStaging row1 = staging(up1, bundleId, 1, operationKey, newStorageKey());
 
         // the declared open bytes cover every upload: they are read as a difference
         long openBefore = uploads.declaredOpenBytes();
@@ -69,7 +80,7 @@ class AttachmentRepositoryTest {
             uploads.insert(row1);
         });
 
-        assertThat(uploads.findByOwnerAndOperationKey(AUTHOR.value(), "op-bundle")).containsExactly(row0, row1);
+        assertThat(uploads.findByOwnerAndOperationKey(AUTHOR.value(), operationKey)).containsExactly(row0, row1);
         assertThat(uploads.findByAttachmentId(bundleId)).containsExactly(row0, row1);
         assertThat(uploads.declaredOpenBytes()).isEqualTo(openBefore + 201L);
 
@@ -83,8 +94,7 @@ class AttachmentRepositoryTest {
                 .as("stale next_sequence fails conditional advance").isFalse();
 
         // Duplicate (owner, operation_key, seq) violates uniqueness
-        UploadStaging dup = staging("aaaaaaaa-0000-0000-0000-000000000012", "aaaaaaaa-0000-0000-0000-000000000099",
-                0, "op-bundle", StorageKey.of("3".repeat(32)));
+        UploadStaging dup = staging(newId(), newId(), 0, operationKey, newStorageKey());
         assertThatThrownBy(() -> ctx.txVoid(() -> uploads.insert(dup)))
                 .isInstanceOf(DuplicateKeyException.class);
     }
@@ -97,11 +107,13 @@ class AttachmentRepositoryTest {
         AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
-        String attachmentId = "bbbbbbbb-0000-0000-0000-000000000002";
-        AttachmentStorage first = new AttachmentStorage(attachmentId, 0, 0, StorageKey.of("4".repeat(32)), "grace-a",
-                T0);
-        AttachmentStorage second = new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("5".repeat(32)), "grace-b",
-                T0.plusSeconds(30));
+        String attachmentId = newId();
+        // the files of a key id are counted over every attachment: key ids of this run
+        String keys = "grace-" + attachmentId.substring(0, 8);
+        String keyA = keys + "-a";
+        String keyB = keys + "-b";
+        AttachmentStorage first = new AttachmentStorage(attachmentId, 0, 0, newStorageKey(), keyA, T0);
+        AttachmentStorage second = new AttachmentStorage(attachmentId, 0, 1, newStorageKey(), keyB, T0.plusSeconds(30));
         long bytesBefore = files.totalBytes();
 
         ctx.txVoid(() -> {
@@ -109,13 +121,13 @@ class AttachmentRepositoryTest {
             files.insert(new AttachmentFile(attachmentId, 0, "report.md", "text/markdown", 120L, SHA_A));
             files.insert(new AttachmentFile(attachmentId, 1, "log.txt", "text/plain", 80L, SHA_B));
             storages.insert(first);
-            storages.insert(new AttachmentStorage(attachmentId, 1, 0, StorageKey.of("6".repeat(32)), "grace-a", T0));
+            storages.insert(new AttachmentStorage(attachmentId, 1, 0, newStorageKey(), keyA, T0));
         });
 
         assertThat(files.ofAttachment(attachmentId)).hasSize(2);
         assertThat(files.totalBytes() - bytesBefore).isEqualTo(200L);
         assertThat(storages.current(attachmentId, 0)).contains(first);
-        assertThat(storages.currentFilesOfKey("grace-a")).isEqualTo(2L);
+        assertThat(storages.currentFilesOfKey(keyA)).isEqualTo(2L);
 
         ctx.txVoid(() -> storages.insert(second));
 
@@ -125,8 +137,8 @@ class AttachmentRepositoryTest {
         assertThat(storages.isReplaced(second.storageKey())).isFalse();
         assertThat(storages.holdsStorageKey(first.storageKey())).isTrue();
         assertThat(uploads.holdsStorageKey(first.storageKey())).isFalse();
-        assertThat(storages.currentKeyIds()).filteredOn(key -> key.startsWith("grace-"))
-                .containsExactlyInAnyOrder("grace-a", "grace-b");
+        assertThat(storages.currentKeyIds()).filteredOn(key -> key.startsWith(keys))
+                .containsExactlyInAnyOrder(keyA, keyB);
         assertThat(storages.replacedAt(first.storageKey())).contains(second.createdAt());
         assertThat(storages.replacedAt(second.storageKey())).isEmpty();
     }
@@ -139,13 +151,15 @@ class AttachmentRepositoryTest {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
         QuotaCounters start = uploads.quotaCounters();
 
-        ctx.txVoid(() -> uploads.addStagingBytes(300L));
-        assertThat(uploads.quotaCounters()).isEqualTo(new QuotaCounters(start.stagingBytes() + 300L, start.keptBytes()));
-        ctx.txVoid(() -> uploads.moveStagingToKept(200L));
-        assertThat(uploads.quotaCounters())
-                .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
-
-        ctx.txVoid(() -> uploads.setQuotaCounters(start));
+        try {
+            ctx.txVoid(() -> uploads.addStagingBytes(300L));
+            assertThat(uploads.quotaCounters()).isEqualTo(new QuotaCounters(start.stagingBytes() + 300L, start.keptBytes()));
+            ctx.txVoid(() -> uploads.moveStagingToKept(200L));
+            assertThat(uploads.quotaCounters())
+                    .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
+        } finally {
+            ctx.txVoid(() -> uploads.setQuotaCounters(start));
+        }
         assertThat(uploads.quotaCounters()).isEqualTo(start);
     }
 
@@ -171,58 +185,61 @@ class AttachmentRepositoryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0204")
     @Test
     @DisplayName("the bundle records, the files and the current copies are read by keyset pages and id ranges of the primary key")
-    void bundlesAreReadByKeysetPagesAndIdRanges(LedgerTestContext ctx) {
-        AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
-        AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
-        AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
-        String before = "dddddddc-ffff-ffff-ffff-ffffffffffff";
-        String[] ids = new String[4];
-        ctx.txVoid(() -> {
-            for (int i = 0; i < ids.length; i++) {
-                ids[i] = "dddddddd-0000-0000-0000-00000000000" + (i + 1);
-                attachments.insert(new Attachment(ids[i], AUTHOR, T0.plusSeconds(100 - i)));
-                files.insert(new AttachmentFile(ids[i], 0, "a.txt", "text/plain", 10L + i, SHA_A));
-                files.insert(new AttachmentFile(ids[i], 1, "b.txt", "text/plain", 20L + i, SHA_B));
-                for (int seq = 0; seq < 2; seq++) {
-                    storages.insert(new AttachmentStorage(ids[i], seq, 0, StorageKey.of(String.format("d%031x", i * 2 + seq)),
-                            "key-a", T0));
+    void bundlesAreReadByKeysetPagesAndIdRanges() {
+        // the pages run over every attachment of the database: a database of its own
+        try (LedgerTestContext ctx = LedgerTestContext.create()) {
+            AttachmentRepository attachments = ctx.bean(AttachmentRepository.class);
+            AttachmentFileRepository files = ctx.bean(AttachmentFileRepository.class);
+            AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
+            String before = "dddddddc-ffff-ffff-ffff-ffffffffffff";
+            String[] ids = new String[4];
+            ctx.txVoid(() -> {
+                for (int i = 0; i < ids.length; i++) {
+                    ids[i] = "dddddddd-0000-0000-0000-00000000000" + (i + 1);
+                    attachments.insert(new Attachment(ids[i], AUTHOR, T0.plusSeconds(100 - i)));
+                    files.insert(new AttachmentFile(ids[i], 0, "a.txt", "text/plain", 10L + i, SHA_A));
+                    files.insert(new AttachmentFile(ids[i], 1, "b.txt", "text/plain", 20L + i, SHA_B));
+                    for (int seq = 0; seq < 2; seq++) {
+                        storages.insert(new AttachmentStorage(ids[i], seq, 0, StorageKey.of(String.format("d%031x", i * 2 + seq)),
+                                "key-a", T0));
+                    }
                 }
-            }
-            // the second file of the third bundle was rekeyed twice: its current copy is revision 2
-            storages.insert(new AttachmentStorage(ids[2], 1, 1, StorageKey.of("de".repeat(16)), "key-b", T0.plusSeconds(1)));
-            storages.insert(new AttachmentStorage(ids[2], 1, 2, StorageKey.of("df".repeat(16)), "key-c", T0.plusSeconds(2)));
-        });
+                // the second file of the third bundle was rekeyed twice: its current copy is revision 2
+                storages.insert(new AttachmentStorage(ids[2], 1, 1, StorageKey.of("de".repeat(16)), "key-b", T0.plusSeconds(1)));
+                storages.insert(new AttachmentStorage(ids[2], 1, 2, StorageKey.of("df".repeat(16)), "key-c", T0.plusSeconds(2)));
+            });
 
-        assertThat(attachments.pageAfter(before, 3)).extracting(Attachment::id).containsExactly(ids[0], ids[1], ids[2]);
-        assertThat(attachments.pageAfter(ids[2], 3)).as("the page after the last id of a page continues with the next record")
-                .extracting(Attachment::id).containsExactly(ids[3]);
-        assertThat(attachments.pageAfter(ids[3], 3)).as("past the last record the page is empty").isEmpty();
-        assertThat(attachments.pageAfter("", 1)).as("an empty id starts at the first record").hasSize(1);
+            assertThat(attachments.pageAfter(before, 3)).extracting(Attachment::id).containsExactly(ids[0], ids[1], ids[2]);
+            assertThat(attachments.pageAfter(ids[2], 3)).as("the page after the last id of a page continues with the next record")
+                    .extracting(Attachment::id).containsExactly(ids[3]);
+            assertThat(attachments.pageAfter(ids[3], 3)).as("past the last record the page is empty").isEmpty();
+            assertThat(attachments.pageAfter("", 1)).as("an empty id starts at the first record").hasSize(1);
 
-        assertThat(files.inRange(before, ids[1])).extracting(f -> f.attachmentId() + "/" + f.seq())
-                .as("the lower id is open, the upper id is closed, files are in key order")
-                .containsExactly(ids[0] + "/0", ids[0] + "/1", ids[1] + "/0", ids[1] + "/1");
-        assertThat(files.inRange(ids[1], ids[1])).isEmpty();
-        assertThat(files.inRange(ids[1], ids[3])).extracting(AttachmentFile::attachmentId)
-                .containsExactly(ids[2], ids[2], ids[3], ids[3]);
+            assertThat(files.inRange(before, ids[1])).extracting(f -> f.attachmentId() + "/" + f.seq())
+                    .as("the lower id is open, the upper id is closed, files are in key order")
+                    .containsExactly(ids[0] + "/0", ids[0] + "/1", ids[1] + "/0", ids[1] + "/1");
+            assertThat(files.inRange(ids[1], ids[1])).isEmpty();
+            assertThat(files.inRange(ids[1], ids[3])).extracting(AttachmentFile::attachmentId)
+                    .containsExactly(ids[2], ids[2], ids[3], ids[3]);
 
-        assertThat(files.ofAttachments(null)).isEmpty();
-        assertThat(files.ofAttachments(List.of())).isEmpty();
-        assertThat(files.ofAttachments(List.of(" ", ""))).isEmpty();
-        String missingAtt = "dddddddd-0000-0000-0000-000000000099";
-        var grouped = files.ofAttachments(java.util.Arrays.asList(ids[0], ids[2], null, " ", missingAtt, ids[0]));
-        assertThat(grouped.keySet()).containsExactly(ids[0], ids[2], missingAtt);
-        assertThat(grouped.get(ids[0])).extracting(AttachmentFile::fileName).containsExactly("a.txt", "b.txt");
-        assertThat(grouped.get(ids[2])).extracting(AttachmentFile::fileName).containsExactly("a.txt", "b.txt");
-        assertThat(grouped.get(missingAtt)).isEmpty();
+            assertThat(files.ofAttachments(null)).isEmpty();
+            assertThat(files.ofAttachments(List.of())).isEmpty();
+            assertThat(files.ofAttachments(List.of(" ", ""))).isEmpty();
+            String missingAtt = "dddddddd-0000-0000-0000-000000000099";
+            var grouped = files.ofAttachments(java.util.Arrays.asList(ids[0], ids[2], null, " ", missingAtt, ids[0]));
+            assertThat(grouped.keySet()).containsExactly(ids[0], ids[2], missingAtt);
+            assertThat(grouped.get(ids[0])).extracting(AttachmentFile::fileName).containsExactly("a.txt", "b.txt");
+            assertThat(grouped.get(ids[2])).extracting(AttachmentFile::fileName).containsExactly("a.txt", "b.txt");
+            assertThat(grouped.get(missingAtt)).isEmpty();
 
-        assertThat(storages.currentsInRange(before, ids[3])).extracting(c -> c.attachmentId() + "/" + c.seq() + "/" + c.rev())
-                .as("one current copy per file, the highest revision")
-                .containsExactly(ids[0] + "/0/0", ids[0] + "/1/0", ids[1] + "/0/0", ids[1] + "/1/0", ids[2] + "/0/0",
-                        ids[2] + "/1/2", ids[3] + "/0/0", ids[3] + "/1/0");
-        assertThat(storages.currentsInRange(ids[2], ids[3])).extracting(AttachmentStorage::attachmentId)
-                .containsExactly(ids[3], ids[3]);
-        assertThat(storages.currentsInRange(ids[3], ids[3])).isEmpty();
+            assertThat(storages.currentsInRange(before, ids[3])).extracting(c -> c.attachmentId() + "/" + c.seq() + "/" + c.rev())
+                    .as("one current copy per file, the highest revision")
+                    .containsExactly(ids[0] + "/0/0", ids[0] + "/1/0", ids[1] + "/0/0", ids[1] + "/1/0", ids[2] + "/0/0",
+                            ids[2] + "/1/2", ids[3] + "/0/0", ids[3] + "/1/0");
+            assertThat(storages.currentsInRange(ids[2], ids[3])).extracting(AttachmentStorage::attachmentId)
+                    .containsExactly(ids[3], ids[3]);
+            assertThat(storages.currentsInRange(ids[3], ids[3])).isEmpty();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0207")
@@ -231,20 +248,20 @@ class AttachmentRepositoryTest {
     void batchStorageKeyLookupsResolveHeldRowsAndStatuses(LedgerTestContext ctx) {
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
-        String attId = "eeeeeeee-0000-0000-0000-000000000001";
-        StorageKey rev0Key = StorageKey.of("a".repeat(32));
-        StorageKey rev1Key = StorageKey.of("b".repeat(32));
-        StorageKey gapRev0Key = StorageKey.of("c".repeat(32));
-        StorageKey gapRev2Key = StorageKey.of("d".repeat(32));
-        StorageKey stagingKey = StorageKey.of("e".repeat(32));
-        StorageKey missingKey = StorageKey.of("f".repeat(32));
+        String attId = newId();
+        StorageKey rev0Key = newStorageKey();
+        StorageKey rev1Key = newStorageKey();
+        StorageKey gapRev0Key = newStorageKey();
+        StorageKey gapRev2Key = newStorageKey();
+        StorageKey stagingKey = newStorageKey();
+        StorageKey missingKey = newStorageKey();
 
         AttachmentStorage rev0 = new AttachmentStorage(attId, 0, 0, rev0Key, "k1", T0);
         AttachmentStorage rev1 = new AttachmentStorage(attId, 0, 1, rev1Key, "k2", T0.plusSeconds(45));
         AttachmentStorage gapRev0 = new AttachmentStorage(attId, 1, 0, gapRev0Key, "k1", T0.plusSeconds(10));
         AttachmentStorage gapRev2 = new AttachmentStorage(attId, 1, 2, gapRev2Key, "k2", T0.plusSeconds(90));
-        UploadStaging staged = staging("eeeeeeee-0000-0000-0000-000000000010",
-                "eeeeeeee-0000-0000-0000-000000000002", 0, "batch-op", stagingKey);
+        String stagedId = newId();
+        UploadStaging staged = staging(stagedId, newId(), 0, "batch-op-" + stagedId, stagingKey);
 
         ctx.txVoid(() -> {
             storages.insert(rev0);
@@ -280,7 +297,7 @@ class AttachmentRepositoryTest {
                 .doesNotContainKey(stagingKey)
                 .doesNotContainKey(missingKey);
 
-        assertThat(storages.currentsOfAttachment("eeeeeeee-0000-0000-0000-000000000099")).isEmpty();
+        assertThat(storages.currentsOfAttachment(newId())).isEmpty();
         assertThat(storages.currentsOfAttachment(attId))
                 .hasSize(2)
                 .containsEntry(0, rev1)

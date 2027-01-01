@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -38,6 +40,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testplatform.database.TestSql;
+import org.veridger.testplatform.database.StoredRows;
 
 /** REPO-001, REPO-002, REPO-005, SCH-012, SCH-016 to SCH-018 and the catalog half of ANSI-004 / ANSI-014. */
 @VeridgerKind("INT")
@@ -397,6 +400,7 @@ class SchemaCatalogTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0460")
+    @ResourceLock(value = StoredRows.ADMIN_SESSIONS, mode = ResourceAccessMode.READ)
     @Test
     @DisplayName("admin session policy defaults to 1440 minutes (1 day)")
     void theAdminSessionPolicyDefaultsToOneDay() {

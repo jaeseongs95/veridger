@@ -22,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceAccessMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -73,6 +75,7 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.StoredRows;
 
 /**
  * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped links and non-CI failure preservation,
@@ -326,7 +329,7 @@ class DatabaseAuditRegressionTest {
         runs.applyRun(pid, msId, published, seq, at);
     }
 
-    /** Changes the default of an attribute for every project; the test puts the old one back. */
+    /** Changes the default of an attribute for every project: only in a database of the test's own. */
     private void changeDefault(String attribute, @Nullable String value) {
         ctx.txVoid(() -> assertThat(ctx.jdbc().sql("UPDATE project_attr_def SET default_val = :value WHERE attr_name = :name")
                 .param("value", value, Types.VARCHAR).param("name", attribute).update()).isEqualTo(1));
@@ -341,22 +344,22 @@ class DatabaseAuditRegressionTest {
     @DisplayName("a failure after a completion is looked for by the attributes in effect, the value of the project or else the default: "
             + "among all results with the CI gate on, among those outside CI with it off, and not at all with test cases off")
     void failuresAfterACompletionFollowTheAttributesInEffect() {
-        Task task = seed.task(project, 1, "completed task");
-        String ciFails = code + "-TC-UNIT-0002";
-        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
-            resolveIssue("resolved before the failure outside CI");
-            ctx.bean(TaskRepository.class).save(task.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
-            recordTransition(HistoryEntity.TASK, task.id().value(), TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
-                    "completed before the failure in CI");
-            insertCaseInScope("D1", "Fails outside CI", "pkg.D.own()");
-            insertCase(ciFails, 2, "D2", "Fails in CI", "pkg.D.ci()");
-            scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId, List.of(ciFails));
-            publishRun(1, TestRunSource.LOCAL, caseId, ciFails, T0.plusSeconds(20));
-            publishRun(2, TestRunSource.CI, ciFails, caseId, T0.plusSeconds(30));
-        }));
-        String casesDefault = attrs.findDefinition(ProjectAttrDef.TEST_CASES).orElseThrow().defaultValue();
-        String ciDefault = attrs.findDefinition(ProjectAttrDef.TEST_CI_GATE).orElseThrow().defaultValue();
-        try {
+        // the defaults of the attributes hold for every project of the database: a database of its own
+        try (LedgerTestContext own = LedgerTestContext.create()) {
+            setUp(own);
+            Task task = seed.task(project, 1, "completed task");
+            String ciFails = code + "-TC-UNIT-0002";
+            LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
+                resolveIssue("resolved before the failure outside CI");
+                ctx.bean(TaskRepository.class).save(task.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
+                recordTransition(HistoryEntity.TASK, task.id().value(), TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
+                        "completed before the failure in CI");
+                insertCaseInScope("D1", "Fails outside CI", "pkg.D.own()");
+                insertCase(ciFails, 2, "D2", "Fails in CI", "pkg.D.ci()");
+                scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId, List.of(ciFails));
+                publishRun(1, TestRunSource.LOCAL, caseId, ciFails, T0.plusSeconds(20));
+                publishRun(2, TestRunSource.CI, ciFails, caseId, T0.plusSeconds(30));
+            }));
             for (String byDefault : List.of("NN", "NY", "YN", "YY")) {
                 changeDefault(ProjectAttrDef.TEST_CASES, byDefault.substring(0, 1));
                 changeDefault(ProjectAttrDef.TEST_CI_GATE, byDefault.substring(1));
@@ -374,9 +377,6 @@ class DatabaseAuditRegressionTest {
                             .isEqualTo(inEffect.testCiGate() ? List.of(task.id().value()) : List.of());
                 }
             }
-        } finally {
-            changeDefault(ProjectAttrDef.TEST_CASES, casesDefault);
-            changeDefault(ProjectAttrDef.TEST_CI_GATE, ciDefault);
         }
     }
 
@@ -676,6 +676,7 @@ class DatabaseAuditRegressionTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0261")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("the OAuth settings of a new installation are ON with nothing else set, and they are read back as they were written, "
             + "with an unset number as none")
