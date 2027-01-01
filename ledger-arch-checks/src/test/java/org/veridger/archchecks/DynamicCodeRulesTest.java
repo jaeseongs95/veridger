@@ -55,7 +55,9 @@ class DynamicCodeRulesTest {
             + "|\\.\\s*constructor\\s*(?:\\?\\.\\s*)?(?:\\(|\\.\\s*(?:call|apply|bind)\\s*\\()"
             + "|[)\\]}]\\s*\\.\\s*constructor\\b(?!\\s*(?:\\.\\s*[\\w$]|[=!]=))"
             + "|\\bFunction\\s*(?:\\.\\s*prototype\\s*)?\\.\\s*constructor\\b"
-            + "|(?<![=!<>])=\\s*[\\w$]+(?:\\.[\\w$]+)*\\.constructor[ \\t]*(?=[;,)]|$)"
+            + "|(?<![=!<>])=\\s*[\\w$]+(?:\\??\\.[\\w$]+)*\\??\\.constructor[ \\t]*(?=[;,)]|$)"
+            // taken out of any value by its own name
+            + "|(?:\\b(?:const|let|var)\\s*|\\(\\s*)\\{(?:[^{}=]*,)?\\s*constructor\\s*(?:,[^{}=]*)?}\\s*=(?!=)"
             + "|\\bconstructor\\s*:\\s*[\\w$]+\\s*(?:,[^{}=]*)?}\\s*=(?!=)"
             + "|(?<![.\\w$])(?:eval|Function)\\s*(?::\\s*[\\w$]+\\s*)?(?:,[^{}=]*)?}\\s*=\\s*(?:globalThis|window|self|global)\\b"
             + "|\\bReflect\\s*\\.\\s*(?:apply|construct)\\s*\\(\\s*(?:eval|Function)\\b"
@@ -376,6 +378,11 @@ class DynamicCodeRulesTest {
                 "const C = (() => {}).constructor;",
                 "const D = Function.prototype.constructor;",
                 "const E = handler.constructor;",
+                "const F = value?.constructor;",
+                "const G = value?.inner.constructor;",
+                "const { constructor } = fn;",
+                "let { name, constructor, } = fn;",
+                "({ constructor } = fn);",
                 "Reflect.get(globalThis, 'ev' + 'al')(text);",
                 "setTimeout?.('go()', 0);");
         Files.write(folder.resolve("around.mjs"), around);
@@ -398,6 +405,8 @@ class DynamicCodeRulesTest {
                 const box = document.createElement("div");
                 const kinds = ["write", "eval"];
                 class A { constructor(x) {} }
+                const { name } = value?.constructor.prototype;
+                const made = value?.constructor === Object;
                 await import("./page.js");
                 Reflect.apply(veridgerCase, null, []);
                 document.body.append(box);
