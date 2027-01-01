@@ -48,9 +48,9 @@ class MissedListChangeTest {
                 .getBean(BoundedStreamableServerTransportProvider.class);
         int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
         String sessionId = rawHttp.openSession(Header.bearer(McpTestSettings.TOKEN));
-        assertThat(transport.hasListeningStream(sessionId)).isFalse();
-
         try {
+            assertThat(transport.hasListeningStream(sessionId)).isFalse();
+
             context.getBean(McpSyncServer.class).notifyToolsListChanged();
 
             BlockingQueue<String> lines = listen(port, sessionId);
