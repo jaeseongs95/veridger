@@ -161,6 +161,8 @@ class TestDatabasesTest {
             assertThat(template).isEqualTo(DATABASES.settings().baseDatabase() + "_tpl_" + TestDatabases.schemaDigest());
             assertThat(onBase().sql("SELECT oid FROM pg_database WHERE datname = ?").param(template).query(Long.class).single())
                     .isEqualTo(oid);
+        } finally {
+            other.shutDown();
         }
     }
 
@@ -172,14 +174,18 @@ class TestDatabasesTest {
         TestDatabases broken = new TestDatabases(new DatabaseSettings(real.url(), real.user(), "ledger_no_such_account",
                 real.ownerPasswordFile(), real.appPasswordFile()));
 
-        assertThatThrownBy(() -> broken.newEmptyDatabase().close()).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ledger_no_such_account").satisfies(failure -> {
-                    assertThat(failure.getSuppressed()).isEmpty();
-                    Matcher name = Pattern.compile(real.baseDatabase() + "_c\\d{14}_[0-9a-f]{8}").matcher(failure.getMessage());
-                    assertThat(name.find()).as("the message names the database").isTrue();
-                    assertThat(exists(name.group())).isFalse();
-                });
-        assertThat(broken.openDatabases()).isEmpty();
+        try {
+            assertThatThrownBy(() -> broken.newEmptyDatabase().close()).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("ledger_no_such_account").satisfies(failure -> {
+                        assertThat(failure.getSuppressed()).isEmpty();
+                        Matcher name = Pattern.compile(real.baseDatabase() + "_c\\d{14}_[0-9a-f]{8}").matcher(failure.getMessage());
+                        assertThat(name.find()).as("the message names the database").isTrue();
+                        assertThat(exists(name.group())).isFalse();
+                    });
+            assertThat(broken.openDatabases()).isEmpty();
+        } finally {
+            broken.shutDown();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7514")

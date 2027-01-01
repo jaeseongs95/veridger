@@ -81,7 +81,8 @@ public final class TestDatabases {
     private @Nullable HikariDataSource admin;
     private @Nullable String template;
     private final Map<Integer, String> versionTemplates = new HashMap<>();
-    private boolean hookInstalled;
+    /** The shutdown hook of these databases; {@code null} until the pool is opened here, and again once they are closed. */
+    private @Nullable Thread hook;
 
     public TestDatabases(DatabaseSettings settings) {
         this(settings, null);
@@ -678,10 +679,23 @@ public final class TestDatabases {
     }
 
     private void installHook() {
-        if (!hookInstalled) {
-            hookInstalled = true;
-            Runtime.getRuntime().addShutdownHook(new Thread(this::shutDown, "ledger-test-databases-shutdown"));
+        if (hook == null) {
+            hook = new Thread(this::shutDown, "ledger-test-databases-shutdown");
+            Runtime.getRuntime().addShutdownHook(hook);
         }
+    }
+
+    /** Takes the hook off, which would otherwise keep closed databases until the JVM ends. */
+    private void removeHook() {
+        if (hook == null) {
+            return;
+        }
+        try {
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ending) {
+            LOG.debug("the JVM is ending, so the hook of the test databases stays", ending);
+        }
+        hook = null;
     }
 
     /**
@@ -704,6 +718,7 @@ public final class TestDatabases {
                 }
             } finally {
                 closed = true;
+                removeHook();
             }
         }
     }
