@@ -233,7 +233,7 @@ public class TestCaseRepository {
     /** The kind codes that a project has numbered cases in. */
     public List<String> kindsOfProject(String project) {
         return jdbc.sql("SELECT kind_code FROM test_case_seq WHERE project_id = :project").param("project", project)
-                .query(String.class).list();
+                .query((rs, _) -> rs.getString(1)).list();
     }
 
     /**
