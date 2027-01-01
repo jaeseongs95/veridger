@@ -32,6 +32,7 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.commandline.UsageException;
 import org.veridger.files.FileKind;
+import org.veridger.files.PathGuards;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.ServiceRole;
 import org.veridger.files.WellKnownAccount;
@@ -161,14 +162,15 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
         List<Path> managedPaths = new ArrayList<>(List.of(home, lib, etc, drivers, driverState, update, logs, data,
                 attachments));
         for (Path path : managedPaths) {
-            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            if (PathGuards.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS).isPresent()) {
                 access.requireTrustedOwner(path, trustedOwners);
             }
         }
         for (Path secretFolder : secretFolders) {
-            if (Files.exists(secretFolder, LinkOption.NOFOLLOW_LINKS)) {
+            Optional<BasicFileAttributes> there = PathGuards.attributesIfPresent(secretFolder, LinkOption.NOFOLLOW_LINKS);
+            if (there.isPresent()) {
                 access.requireTrustedOwner(secretFolder, trustedOwners);
-                if (!Files.isDirectory(secretFolder, LinkOption.NOFOLLOW_LINKS)) {
+                if (!there.orElseThrow().isDirectory()) {
                     throw new FileSystemException(secretFolder.toString(), null, "not a directory");
                 }
             }

@@ -30,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.AclAccess;
+import org.veridger.files.PrivateFolder;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.testing.DirectoryLinks;
 
@@ -51,6 +52,8 @@ class AotStartTest {
 
     @BeforeEach
     void install() throws IOException {
+        // what a training start reads is judged by who may change it, so the folder of the test takes nothing on trust from the one above
+        assertThat(PrivateFolder.ensure(root, WindowsAccess::closedToThisProcess)).isEmpty();
         lib = Files.createDirectories(root.resolve("lib"));
         etc = Files.createDirectories(root.resolve("etc"));
         Files.createDirectories(lib.resolve("run"));
@@ -145,14 +148,16 @@ class AotStartTest {
 
         List<String> incomplete = AotStart.build(jvm(), lib, etc, "java", driver());
 
-        assertThat(incomplete).containsExactly("mcp", "admin", "server-tool");
+        assertThat(incomplete).extracting(AotStart.Uncached::program)
+                .containsExactly("mcp", "admin", "server-tool");
         for (AotStart.Program program : AotStart.Program.values()) {
             assertThat(named(program)).isEqualTo(Path.of(slashed(lib.resolve(program.jar()))));
             assertThat(builds(program)).isEmpty();
         }
 
         cacheMade = true;
-        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).containsExactly("mcp", "admin", "server-tool");
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).extracting(AotStart.Uncached::program)
+                .containsExactly("mcp", "admin", "server-tool");
         assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
         assertThat(builds(AotStart.Program.MCP)).isEmpty();
     }
@@ -266,7 +271,8 @@ class AotStartTest {
     @Test
     @DisplayName("without a driver that only an administrator can change, no service is trained, and the server tool is")
     void noServiceIsTrainedWithoutATrustedDriver() throws Exception {
-        assertThat(AotStart.build(jvm(), lib, etc, "java", null)).containsExactly("mcp", "admin");
+        assertThat(AotStart.build(jvm(), lib, etc, "java", null)).extracting(AotStart.Uncached::program)
+                .containsExactly("mcp", "admin");
 
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
         assertThat(named(AotStart.Program.MCP)).isEqualTo(Path.of(slashed(lib.resolve(DeployLayout.MCP_JAR))));
@@ -297,7 +303,8 @@ class AotStartTest {
     @Test
     @DisplayName("where the account of the services cannot be used, no service is trained or tried")
     void noServiceIsTrainedWithoutItsAccount() throws Exception {
-        assertThat(AotStart.buildAs(jvm(), lib, etc, "java", List.of())).containsExactly("mcp", "admin");
+        assertThat(AotStart.buildAs(jvm(), lib, etc, "java", List.of())).extracting(AotStart.Uncached::program)
+                .containsExactly("mcp", "admin");
 
         assertThat(started).noneMatch(command -> command.stream().anyMatch(word -> word.contains("/run/mcp/")));
     }
@@ -363,11 +370,12 @@ class AotStartTest {
 
         assertThat(AotStart.build(jvm(), lib, etc, "java",
                 new TrainingDriver(linked.resolve("driver.jar"), driver().sha256(), driver().className())))
-                .containsExactly("mcp", "admin");
+                .extracting(AotStart.Uncached::program).containsExactly("mcp", "admin");
 
         Files.createDirectory(etc.resolve("secrets"));
         DirectoryLinks.createDirectoryLink(etc.resolve("secrets").resolve("common"), real);
-        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).containsExactly("mcp", "admin");
+        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).extracting(AotStart.Uncached::program)
+                .containsExactly("mcp", "admin");
 
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
     }
@@ -391,7 +399,28 @@ class AotStartTest {
             }
         }
 
-        assertThat(AotStart.build(jvm(), lib, etc, "java", driver())).containsExactly("mcp", "admin");
+        List<AotStart.Uncached> uncached = AotStart.build(jvm(), lib, etc, "java", driver());
+
+        assertThat(uncached).extracting(AotStart.Uncached::program).containsExactly("mcp", "admin");
+        assertThat(uncached).allSatisfy(each -> assertThat(each.refusal()).startsWith(local + ": "));
+        // what was refused stays refused, so another run is not what is advised
+        assertThat(AotStart.explain(uncached)).contains("mcp, admin", local.toString(), "changes nothing")
+                .doesNotContain("to retry", "a: b");
+        assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB51")
+    @Test
+    @DisplayName("a path that cannot be looked at is not taken for a free one: no service is trained, and the path is named")
+    void noServiceIsTrainedPastAPathThatCannotBeLookedAt() throws Exception {
+        // longer than a name can be, so the file system refuses to say whether anything is there
+        Path unknown = root.resolve("d".repeat(300));
+
+        List<AotStart.Uncached> uncached = AotStart.build(jvm(), lib, etc, "java",
+                new TrainingDriver(unknown, driver().sha256(), driver().className()));
+
+        assertThat(uncached).extracting(AotStart.Uncached::program).containsExactly("mcp", "admin");
+        assertThat(uncached).allSatisfy(each -> assertThat(each.refusal()).startsWith(unknown + ": "));
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
     }
 

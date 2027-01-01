@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 
+import org.veridger.servertool.deploy.AotStart;
+
 /**
  * Boundary invoking verified {@code ledger-server-tool.jar} subcommands and post-start health checks during installation.
  */
@@ -47,7 +49,7 @@ interface InstallStepRunner {
     }
 
     /** Makes the AOT caches of the installed programs; the answer names those that have no complete one. */
-    List<String> buildAotCaches(InstallPlan plan) throws InterruptedException;
+    List<AotStart.Uncached> buildAotCaches(InstallPlan plan) throws InterruptedException;
 
     /** Removes what the caches of earlier runs left. */
     void removeUnusedAotCaches(InstallPlan plan) throws IOException;

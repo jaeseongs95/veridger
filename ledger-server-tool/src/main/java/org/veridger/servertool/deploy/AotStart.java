@@ -22,6 +22,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileOwnerAttributeView;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
@@ -42,6 +43,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -169,7 +171,7 @@ public final class AotStart {
      *
      * @return the programs that got no cache
      */
-    public static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver)
+    public static List<Uncached> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver)
             throws InterruptedException {
         return build(commands, lib, etc, java, driver, null);
     }
@@ -182,41 +184,89 @@ public final class AotStart {
      * @param account the command that runs a program as the account of the services, to be put before it; empty where it is
      *                not known, and then no service gets a cache
      */
-    public static List<String> buildAs(HostCommands commands, Path lib, Path etc, String java, List<String> account)
+    public static List<Uncached> buildAs(HostCommands commands, Path lib, Path etc, String java, List<String> account)
             throws InterruptedException {
         return build(commands, lib, etc, java, null, List.copyOf(account));
     }
 
-    private static List<String> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver,
+    private static List<Uncached> build(HostCommands commands, Path lib, Path etc, String java, @Nullable TrainingDriver driver,
             @Nullable List<String> account) throws InterruptedException {
         List<Program> programs = Arrays.stream(Program.values())
                 .filter(program -> Files.isRegularFile(Path.of(program.argumentsFile(slashed(lib))), LinkOption.NOFOLLOW_LINKS))
                 .toList();
-        List<Callable<Optional<Path>>> builds = programs.stream()
-                .<Callable<Optional<Path>>>map(program -> () -> {
+        List<Callable<Built>> builds = programs.stream()
+                .<Callable<Built>>map(program -> () -> {
                     try {
                         return build(commands, program, lib, etc, java, driver, account);
+                    } catch (FileSystemException refused) {
+                        return Built.refused(describe(refused));
                     } catch (IOException failure) {
-                        return Optional.empty();
+                        return Built.FAILED;
                     }
                 })
                 .toList();
-        List<Future<Optional<Path>>> built;
+        List<Future<Built>> built;
         long memory = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class).getTotalMemorySize();
         try (ExecutorService workers = Executors.newFixedThreadPool(
                 buildsAtOnce(Runtime.getRuntime().availableProcessors(), memory))) {
             built = workers.invokeAll(builds);
         }
 
-        List<String> incomplete = new ArrayList<>();
+        List<Uncached> incomplete = new ArrayList<>();
         for (int index = 0; index < programs.size(); index++) {
             Program program = programs.get(index);
-            Optional<Path> folder = result(built.get(index));
-            if (!folder.map(made -> use(program, lib, made)).orElse(false)) {
-                incomplete.add(program.id());
+            Built result = result(built.get(index));
+            Path folder = result.folder();
+            if (folder == null || !use(program, lib, folder)) {
+                incomplete.add(new Uncached(program.id(), result.refusal()));
             }
         }
         return incomplete;
+    }
+
+    /**
+     * A program that got no cache.
+     *
+     * @param program its id
+     * @param refusal the path that was refused and why, or what else the host lacks; null after a training start that did not
+     *                succeed
+     */
+    public record Uncached(String program, @Nullable String refusal) {
+    }
+
+    /** The folder of a build, or why there is none: a refusal, or null where the build or its training start failed. */
+    private record Built(@Nullable Path folder, @Nullable String refusal) {
+
+        private static final Built FAILED = new Built(null, null);
+
+        private static Built of(Path folder) {
+            return new Built(folder, null);
+        }
+
+        private static Built refused(String refusal) {
+            return new Built(null, refusal);
+        }
+    }
+
+    /**
+     * What to tell about the programs that got no cache: a run that was refused something ends the same way when it is run
+     * again, so only after a failed training start is another run advised.
+     */
+    public static String explain(List<Uncached> uncached) {
+        Map<Optional<String>, List<String>> programs = new LinkedHashMap<>();
+        uncached.forEach(each -> programs.computeIfAbsent(Optional.ofNullable(each.refusal()), _ -> new ArrayList<>())
+                .add(each.program()));
+        return programs.entrySet().stream()
+                .map(entry -> "No AOT cache for " + String.join(", ", entry.getValue()) + ": " + entry.getKey()
+                        .map(refusal -> refusal + ". Running the installer again changes nothing until this is put right.")
+                        .orElse("the training start did not succeed. Run the installer of this release again to retry."))
+                .collect(Collectors.joining(" "));
+    }
+
+    /** The path and what speaks against it, never anything that a file holds. */
+    private static String describe(FileSystemException refused) {
+        String reason = refused.getReason();
+        return refused.getFile() + ": " + (reason != null ? reason : refused.getClass().getSimpleName());
     }
 
     /**
@@ -227,7 +277,7 @@ public final class AotStart {
         return processors > 1 && totalMemory >= MEMORY_TO_BUILD_AT_ONCE ? Program.values().length : 1;
     }
 
-    private static Optional<Path> result(Future<Optional<Path>> built) throws InterruptedException {
+    private static Built result(Future<Built> built) throws InterruptedException {
         try {
             return built.get();
         } catch (ExecutionException failure) {
@@ -247,12 +297,12 @@ public final class AotStart {
         }
     }
 
-    /** The folder of the build that the program is to start from, empty where no cache could be made. */
-    private static Optional<Path> build(HostCommands commands, Program program, Path lib, Path etc, String java,
+    /** The folder of the build that the program is to start from, or why no cache could be made. */
+    private static Built build(HostCommands commands, Program program, Path lib, Path etc, String java,
             @Nullable TrainingDriver driver, @Nullable List<String> account) throws IOException, InterruptedException {
         boolean service = program != Program.SERVER_TOOL;
         if (service && account != null && account.isEmpty()) {
-            return Optional.empty();
+            return Built.refused("this host offers no command to run a program as the account of the services");
         }
         // the command that a JVM which takes the cache of this program starts with: none for the caller itself
         List<String> as = service && account != null ? account : List.of();
@@ -270,7 +320,7 @@ public final class AotStart {
         extract.addAll(List.of("-Djarmode=tools", "-jar", slashed(jar), "extract", "--destination", slashed(folder)));
         if (!run(commands, extract, programFolder).succeeded()) {
             FolderRemoval.remove(folder);
-            return Optional.empty();
+            return Built.FAILED;
         }
 
         List<String> options = service ? List.of(JvmPreset.SERVICE_OPTIONS.split(" ")) : JvmPreset.commandArguments();
@@ -281,7 +331,7 @@ public final class AotStart {
                 readableByTheServices(lib, folder);
             }
             if (accepts(commands, program, folder, java, options, as)) {
-                return Optional.of(folder);
+                return Built.of(folder);
             }
             Files.delete(folder.resolve(CACHE));
         }
@@ -289,14 +339,19 @@ public final class AotStart {
         if (service && !as.isEmpty()) {
             readableByTheServices(lib, folder);
             if (trainAs(commands, program, lib, etc, java, options, folder, as)) {
-                return Optional.of(folder);
+                return Built.of(folder);
             }
             FolderRemoval.remove(folder);
-            return Optional.empty();
+            return Built.FAILED;
         }
-        if (service && (driver == null || !canTrain(program, lib, etc, driver))) {
-            FolderRemoval.remove(folder);
-            return Optional.empty();
+        if (service) {
+            Optional<String> refusal = driver == null
+                    ? Optional.of("no JDBC driver of the installation is there to be read")
+                    : refusalToTrain(program, lib, etc, driver);
+            if (refusal.isPresent()) {
+                FolderRemoval.remove(folder);
+                return Built.refused(refusal.orElseThrow());
+            }
         }
         Path cache = folder.resolve(CACHE);
         // what the training run leaves behind as temporary files goes with this folder
@@ -330,9 +385,9 @@ public final class AotStart {
 
         if (!succeeded || !Files.isRegularFile(cache, LinkOption.NOFOLLOW_LINKS)) {
             FolderRemoval.remove(folder);
-            return Optional.empty();
+            return Built.FAILED;
         }
-        return Optional.of(folder);
+        return Built.of(folder);
     }
 
     /**
@@ -485,10 +540,10 @@ public final class AotStart {
     }
 
     /**
-     * Whether nothing that the training start of a service reads is reached through a link or can be changed by another account
-     * than the caller's, the administrative ones and those that installed the secrets.
+     * Why a service is not trained, empty when nothing that its training start reads is reached through a link, cannot be looked
+     * at or can be changed by another account than the caller's, the administrative ones and those that installed the secrets.
      */
-    private static boolean canTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
+    private static Optional<String> refusalToTrain(Program program, Path lib, Path etc, TrainingDriver driver) throws IOException {
         DeployLayout layout = layout(lib, etc);
         Service service = service(program, layout);
         Path secrets = Path.of(layout.secretDirectory());
@@ -505,8 +560,7 @@ public final class AotStart {
             for (var secretFolder : service.secretFolders()) {
                 Path folder = Path.of(layout.secretFolder(secretFolder));
                 // the folder before it is listed: a link in its place is refused, not walked
-                requireUnchangeable(folder, installers);
-                if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                if (requireUnchangeable(folder, installers).filter(BasicFileAttributes::isDirectory).isPresent()) {
                     // a configuration tree takes the files of the folders below too
                     try (Stream<Path> secretFiles = Files.walk(folder)) {
                         for (Path path : (Iterable<Path>) secretFiles::iterator) {
@@ -515,18 +569,28 @@ public final class AotStart {
                     }
                 }
             }
-        } catch (FileSystemException | UncheckedIOException changeable) {
-            return false;
+        } catch (FileSystemException refused) {
+            return Optional.of(describe(refused));
+        } catch (UncheckedIOException unwalked) {
+            if (unwalked.getCause() instanceof FileSystemException refused) {
+                return Optional.of(describe(refused));
+            }
+            throw unwalked.getCause();
         }
-        return true;
+        return Optional.empty();
     }
 
-    /** Refuses what is there at {@code path} when it is a link, is below one, or can be changed by another account. */
-    private static void requireUnchangeable(Path path, Set<UserPrincipal> alsoOwn) throws IOException {
-        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+    /**
+     * Refuses what is there at {@code path} when it is a link, is below one, or can be changed by another account, and what
+     * cannot be looked at. Returns what is there.
+     */
+    private static Optional<BasicFileAttributes> requireUnchangeable(Path path, Set<UserPrincipal> alsoOwn) throws IOException {
+        Optional<BasicFileAttributes> there = PathGuards.attributesIfPresent(path, LinkOption.NOFOLLOW_LINKS);
+        if (there.isPresent()) {
             PathGuards.requireNoLinkAncestors(path);
             OwnedPath.require(path, alsoOwn);
         }
+        return there;
     }
 
     /**
