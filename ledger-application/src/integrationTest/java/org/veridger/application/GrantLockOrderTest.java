@@ -74,7 +74,7 @@ class GrantLockOrderTest {
     private static final List<Scope> SCOPES = List.of(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
 
     private static String suffix() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 6);
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     }
 
     private static List<String> projects(Scenario s) {

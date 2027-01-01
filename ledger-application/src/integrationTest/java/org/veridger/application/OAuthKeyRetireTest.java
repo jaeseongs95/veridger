@@ -178,6 +178,7 @@ class OAuthKeyRetireTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8438")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAP-09: a key whose state another transaction changes while the retirement waits for its row is refused as CONCURRENT_MODIFICATION")
     void concurrentStateChangeIsRefused(LedgerAppContext ctx, @TempDir Path first, @TempDir Path second) throws Exception {

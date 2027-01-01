@@ -430,7 +430,7 @@ class VerificationRuleTest {
                 new ProjectService.VerificationCommand("no-such-project", true, 0L), TestOwners.OWNER),
                 LookupCode.NOT_FOUND);
 
-        String suffix = Long.toString(Math.abs(java.util.UUID.randomUUID().getMostSignificantBits() % 1_000_000L));
+        String suffix = s.code();
         projects.add(ProjectService.ProjectCommand.of("fresh" + suffix, "FRESH" + suffix, "Fresh"), TestOwners.OWNER);
         assertThat(projects.verificationRequired("fresh" + suffix)).isTrue();
     }

@@ -118,6 +118,7 @@ class OAuthKeyFilesTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8433")
+    @ResourceLock(value = StoredRows.OAUTH, mode = ResourceAccessMode.READ_WRITE)
     @Test
     @DisplayName("OAP-16: a new key file beside the active key is recorded as verify-only, and of two active keys on disk one stays active")
     void newKeyBesideTheActiveOne(LedgerAppContext ctx, @TempDir Path keys, @TempDir Path other) throws Exception {
