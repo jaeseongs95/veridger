@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
@@ -77,7 +78,7 @@ final class FrontendManifest {
                 .map(key -> chunks.getOrDefault(key, NONE)).toList();
         return new Links(needed.stream().flatMap(chunk -> chunk.styles().stream()).distinct().toList(),
                 needed.stream().flatMap(chunk -> chunk.scripts().stream()).distinct()
-                        .filter(file -> !file.equals(script)).toList());
+                        .filter(file -> !Objects.equals(file, script)).toList());
     }
 
     private static Chunks chunksOf(JsonNode manifest, String key) {

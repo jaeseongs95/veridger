@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -77,7 +78,7 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
         }
         boolean fitting = cookie.getValue().startsWith(FITTING);
         String number = fitting ? cookie.getValue().substring(FITTING.length()) : cookie.getValue();
-        return SIZES.stream().filter(size -> size.toString().equals(number)).findFirst()
+        return SIZES.stream().filter(size -> Objects.equals(size.toString(), number)).findFirst()
                 .map(size -> fitting ? Math.min(size, otherwise) : size).orElse(otherwise);
     }
 
