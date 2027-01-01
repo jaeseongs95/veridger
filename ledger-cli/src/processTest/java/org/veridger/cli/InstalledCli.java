@@ -106,8 +106,14 @@ record InstalledCli(Path home, Path keys, Path folder) {
         return Files.readString(state().logFile(), StandardCharsets.UTF_8);
     }
 
-    /** Ends the resident program. */
+    /**
+     * Ends the resident program and removes its copies of the jar. The program answers {@code stop} before its JVM is gone, and
+     * on Windows a process that ended holds its files a moment longer, so only the files tell when they are free.
+     */
     void endTheProgram() throws IOException, InterruptedException {
         assertThat(hook("stop").exit()).as("the resident program ends").isZero();
+        try (ChildProcesses ended = new ChildProcesses()) {
+            ended.release(home.resolve(".veridger").resolve("resident-runtime"));
+        }
     }
 }

@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.MessageFormat;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -21,7 +20,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,7 +28,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.cli.InstalledCli.Run;
-import org.veridger.testing.Waits;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The command lines that the resident program of the PC runs, as {@code ledger-cli.jar} hands them over. */
@@ -50,24 +47,9 @@ class ResidentCommandContractTest {
         this.cli = InstalledCli.in(directory);
     }
 
-    /** The program answers {@code stop} before its JVM is gone, and until then the folder of the test cannot be removed. */
     @AfterAll
     void endTheProgram() throws Exception {
         cli.endTheProgram();
-        // on Windows a process that ended holds its files a moment longer, so only the files tell when they are free
-        Path copies = directory.resolve("home").resolve(".veridger").resolve("resident-runtime");
-        Waits.untilOrFail("the copy of the resident program is free", Duration.ofSeconds(30), () -> deletedFiles(copies));
-    }
-
-    private static boolean deletedFiles(Path folder) throws IOException {
-        try (Stream<Path> paths = Files.walk(folder)) {
-            for (Path file : paths.filter(Files::isRegularFile).toList()) {
-                Files.deleteIfExists(file);
-            }
-            return true;
-        } catch (IOException inUse) {
-            return false;
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1741")
