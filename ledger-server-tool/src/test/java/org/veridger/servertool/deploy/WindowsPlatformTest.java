@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatcher;
 import org.mockito.InOrder;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.UsageException;
@@ -128,13 +129,13 @@ class WindowsPlatformTest {
     }
 
     /** A path at or below {@code folder}; Mockito also asks with no path, while a call is stubbed again. */
-    private static Path below(Path folder) {
-        return argThat((@Nullable Path path) -> path != null && path.startsWith(folder));
+    private static ArgumentMatcher<Path> below(Path folder) {
+        return (@Nullable Path path) -> path != null && path.startsWith(folder);
     }
 
     /** What an earlier release left on the folders of the uses and their secrets: the installer and the service account. */
     private void secretsAsAnEarlierReleaseLeftThem() throws IOException {
-        when(access.save(below(secrets))).thenAnswer(call -> {
+        when(access.save(argThat(below(secrets)))).thenAnswer(call -> {
             Path path = call.getArgument(0);
             return new WindowsAccess.Saved(path,
                     ServicePrincipalAcl.ownerAndService(INSTALLER, SERVICE, Files.isDirectory(path)));
@@ -228,7 +229,7 @@ class WindowsPlatformTest {
     @DisplayName("a run over secrets that the account of the host updater can read already leaves them as they are")
     void aRunAfterThatChangesNothing() throws IOException {
         installed();
-        when(access.save(below(secrets))).thenAnswer(call -> {
+        when(access.save(argThat(below(secrets)))).thenAnswer(call -> {
             Path path = call.getArgument(0);
             return new WindowsAccess.Saved(path,
                     ServicePrincipalAcl.ownerAndServices(INSTALLER, List.of(SERVICE, SYSTEM), Files.isDirectory(path)));
@@ -236,7 +237,7 @@ class WindowsPlatformTest {
 
         prepare();
 
-        verify(access, never()).set(below(secrets), any());
+        verify(access, never()).set(argThat(below(secrets)), any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8782")
@@ -275,7 +276,7 @@ class WindowsPlatformTest {
             for (Path path : before.keySet()) {
                 AclAccess.set(path, List.of(WindowsAccess.allow(other, ServicePrincipalAcl.READ_FOLDER, false)));
             }
-            when(access.save(below(common)))
+            when(access.save(argThat(below(common))))
                     .thenThrow(new AccessDeniedException(common.toString()));
 
             prepare();

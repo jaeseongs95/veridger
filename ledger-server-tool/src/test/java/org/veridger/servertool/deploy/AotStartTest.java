@@ -10,7 +10,6 @@ import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
@@ -323,10 +322,8 @@ class AotStartTest {
                 Path output = Path.of(spec.arguments().stream().filter(word -> word.startsWith(option)).findFirst().orElseThrow()
                         .substring(option.length()));
                 Files.writeString(Files.createDirectories(output.resolve("below").resolve("deeper")).resolve("left"), "left");
-                PosixFileAttributeView posix = Files.getFileAttributeView(output, PosixFileAttributeView.class,
-                        LinkOption.NOFOLLOW_LINKS);
-                if (posix != null) {
-                    posix.setPermissions(Set.of());
+                if (Files.getFileStore(output).supportsFileAttributeView(PosixFileAttributeView.class)) {
+                    Files.setPosixFilePermissions(output, Set.of());
                 }
             }
             return result;
@@ -425,9 +422,8 @@ class AotStartTest {
     }
 
     private static void letAnotherAccountWrite(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (posix != null) {
-            posix.setPermissions(PosixFilePermissions.fromString("rw-rw-rw-"));
+        if (Files.getFileStore(file).supportsFileAttributeView(PosixFileAttributeView.class)) {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-rw-rw-"));
             return;
         }
         List<AclEntry> acl = new ArrayList<>(AclAccess.read(file));

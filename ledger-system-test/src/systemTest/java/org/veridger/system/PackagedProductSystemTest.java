@@ -32,6 +32,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -180,7 +181,7 @@ class PackagedProductSystemTest {
     }
 
     private void download(String attachmentId, int seq, Path target) throws IOException {
-        JsonNode plan = session().data("artifact_read",
+        JsonNode plan = data("artifact_read",
                 hooked("artifact_read", Map.of("attachmentId", attachmentId, "seq", seq)));
         assertThat(plan.has("text")).isFalse();
         assertThat(plan.has("data")).isFalse();
@@ -219,8 +220,21 @@ class PackagedProductSystemTest {
         return Objects.requireNonNull(server, "a start of the MCP server");
     }
 
-    private McpConnection session() {
-        return Objects.requireNonNull(session, "the session of the running test");
+    /** Uses the session of the running test; it stays open, as {@link #disconnect} closes it. */
+    private <T> T onSession(Function<McpConnection, T> use) {
+        McpConnection open = session;
+        if (open == null) {
+            throw new IllegalStateException("the running test has no session");
+        }
+        return use.apply(open);
+    }
+
+    private JsonNode data(String tool, Object input) {
+        return onSession(client -> client.data(tool, input));
+    }
+
+    private String refusal(String tool, Object input) {
+        return onSession(client -> client.refusal(tool, input));
     }
 
     /** The folder of the keys of the hook. */
@@ -363,7 +377,7 @@ class PackagedProductSystemTest {
     void ownerSetup() throws Exception {
         assertThat(installed().setupOutput()).contains("Added 14 seed code(s)");
         assertThat(Files.readString(etc.resolve("local.yaml"))).contains("ledger.attachments.active-key-id");
-        JsonNode who = session().data("ledger_whoami", hooked("ledger_whoami", Map.of()));
+        JsonNode who = data("ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(writer.author());
         assertThat(who.path("grants").toString()).contains("issue_create", "read", BASE_PROJECT);
     }
@@ -410,12 +424,12 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("SYS-010: a write with the shared gate token and without the attestation of the hook, and one with a plain <vendor>:<session-id>, are refused by the packaged server and write nothing")
     void unsignedWriteIsRefused() {
-        McpConnection client = session();
         int historyRows = owner.historyIds(schema).size();
         int receipts = owner.requestReceiptKeys(schema).size();
-        JsonNode envelope = client.envelope("ledger_issue_save", Map.of("operationKey", UUID.randomUUID().toString(),
+        Map<String, Object> unsigned = Map.of("operationKey", UUID.randomUUID().toString(),
                 "project_id", projectId, "title", "unsigned", "category", "ARC", "severity", "P2", "symptom", "b",
-                "root_cause", "c", "reason", REASON));
+                "root_cause", "c", "reason", REASON);
+        JsonNode envelope = onSession(client -> client.envelope("ledger_issue_save", unsigned));
         assertThat(envelope.path("ok").asBoolean()).as("the unsigned write must fail, got %s", envelope).isFalse();
         assertThat(envelope.path("data").isMissingNode()).isTrue();
         assertThat(envelope.path("error").path("code").asString()).isEqualTo("HOST_ATTESTATION_REQUIRED");
@@ -427,11 +441,11 @@ class PackagedProductSystemTest {
                 "project_id", projectId, "title", "plain", "category", "ARC", "severity", "P2", "symptom", "b",
                 "root_cause", "c", "reason", REASON));
         plain.put("_hostAttestation", writer.author());
-        assertThat(client.refusal("ledger_issue_save", plain)).isEqualTo("ATTESTATION_UNSIGNED");
+        assertThat(refusal("ledger_issue_save", plain)).isEqualTo("ATTESTATION_UNSIGNED");
         assertThat(owner.historyIds(schema)).hasSize(historyRows);
         assertThat(owner.requestReceiptKeys(schema)).hasSize(receipts);
 
-        assertThat(client.refusal("ledger_projects", Map.of())).isEqualTo("HOST_ATTESTATION_REQUIRED");
+        assertThat(refusal("ledger_projects", Map.of())).isEqualTo("HOST_ATTESTATION_REQUIRED");
     }
 
     // ---- the server ----------------------------------------------------------------------------------------------
@@ -458,7 +472,6 @@ class PackagedProductSystemTest {
         grantWriters();
 
         assertThat(server().process().isAlive()).as("the server runs").isTrue();
-        McpConnection client = session();
 
         JsonNode created = write("ledger_issue_save", Map.of("project_id", projectId, "title", "first title",
                 "category", "ARC", "severity", "P2", "symptom", "symptom of the issue",
@@ -483,7 +496,7 @@ class PackagedProductSystemTest {
         assertThat(transitioned.path("to").asString()).isEqualTo("ACTIVE");
         assertThat(transitioned.path("version").asLong()).isEqualTo(2);
 
-        JsonNode secondWho = client.data("ledger_whoami", hookedAs(secondWriter, "ledger_whoami", Map.of()));
+        JsonNode secondWho = data("ledger_whoami", hookedAs(secondWriter, "ledger_whoami", Map.of()));
         assertThat(secondWho.path("author").asString()).isEqualTo(secondWriter.author());
         assertThat(secondWho.path("grants").toString()).contains("spec_update", "deliverable_create", projectId);
 
@@ -492,7 +505,7 @@ class PackagedProductSystemTest {
         JavaProcess.Result signed = hook(keys(), mapper.writeValueAsString(Map.of("conversationId", conversation,
                 "toolCall", Map.of("name", "mcp:ledger:ledger_whoami", "args", Map.of()))), "antigravity");
         assertThat(signed.exit()).as(signed.streams()).isZero();
-        assertThat(client.data("ledger_whoami", mapper.readTree(signed.out()).path("overwrite")).path("author").asString())
+        assertThat(data("ledger_whoami", mapper.readTree(signed.out()).path("overwrite")).path("author").asString())
                 .isEqualTo("gemini:" + conversation);
 
         JsonNode spec = writeAs(secondWriter, "ledger_spec_save", Map.of("project_id", projectId,
@@ -513,7 +526,7 @@ class PackagedProductSystemTest {
         assertThat(deliverable.path("version").asLong()).isEqualTo(2);
         Map<String, String> specBeforeItWasVerified = owner.specSnapshot(schema, specId);
 
-        JsonNode files = client.data("artifact_status", hooked("artifact_status",
+        JsonNode files = data("artifact_status", hooked("artifact_status",
                 Map.of("attachmentId", cueSheetAttachment))).path("files");
         assertThat(files).hasSize(1);
         Path savedCue = work.resolve("downloaded-cues.txt");
@@ -525,27 +538,27 @@ class PackagedProductSystemTest {
         assertThat(verifiedSpec.path("to").asString()).isEqualTo("VERIFIED");
         assertThat(verifiedSpec.path("version").asLong()).isEqualTo(3);
 
-        JsonNode who = client.data("ledger_whoami", hooked("ledger_whoami", Map.of()));
+        JsonNode who = data("ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(writer.author());
         assertThat(who.path("grants").toString()).contains("issue_create", "spec_update", "task_create", "deliverable_create", "verify",
                 "read", projectId);
 
-        JsonNode specDetail = client.data("ledger_spec", hooked("ledger_spec", Map.of("id", specId)));
+        JsonNode specDetail = data("ledger_spec", hooked("ledger_spec", Map.of("id", specId)));
         assertThat(specDetail.path("status").asString()).isEqualTo("VERIFIED");
         assertThat(specDetail.path("deliverables")).hasSize(1);
         assertThat(specDetail.path("deliverables").get(0).path("attachment_id").asString()).isEqualTo(cueSheetAttachment);
 
-        assertThat(client.refusal("ledger_spec", hookedAs(secondWriter, "ledger_spec", Map.of("id", specId))))
+        assertThat(refusal("ledger_spec", hookedAs(secondWriter, "ledger_spec", Map.of("id", specId))))
                 .isEqualTo("SESSION_NOT_GRANTED");
 
-        JsonNode told = client.data("ledger_history", hooked("ledger_history", Map.of("project", projectId, "include_before", true)));
+        JsonNode told = data("ledger_history", hooked("ledger_history", Map.of("project", projectId, "include_before", true)));
         List<String> ops = new ArrayList<>();
         told.path("items").forEach(item -> ops.add(item.path("op").asString()));
         assertThat(ops).containsExactly("CREATE", "EDIT", "CREATE", "TRANSITION", "CREATE", "CREATE",
                 "TRANSITION", "TRANSITION");
         assertThat(told.path("items").get(1).path("before_data").path("title").asString()).isEqualTo("first title");
         assertThat(told.path("items").get(7).path("attachment_id").asString()).isEqualTo(reviewAttachment);
-        assertThat(client.data("ledger_projects", hooked("ledger_projects", Map.of())).path("items").toString()).contains(projectId);
+        assertThat(data("ledger_projects", hooked("ledger_projects", Map.of())).path("items").toString()).contains(projectId);
 
         assertThat(owner.issuesSummary(schema, projectId)).containsExactly(
                 Map.of("title", "second title", "version", "2"));
@@ -628,7 +641,7 @@ class PackagedProductSystemTest {
         // the client held its session all the time; a new one works
         closeSession();
         session = McpConnection.open(address(), rotated);
-        JsonNode who = session().data("ledger_whoami", hooked("ledger_whoami", Map.of()));
+        JsonNode who = data("ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(writer.author());
 
         assertThat(owner.historyIdsAndOperationKeys(schema)).as("no write is lost").isEqualTo(history);
@@ -677,7 +690,7 @@ class PackagedProductSystemTest {
         write("ledger_transition", Map.of("entity", "issue", "id", source, "expected_version", 1, "to", "MERGED",
                 "merged_into", target, "reason", REASON));
 
-        assertThat(session().data("ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases"))
+        assertThat(data("ledger_issue", hooked("ledger_issue", Map.of("id", target))).path("cases"))
                 .filteredOn(item -> item.path("case_id").asLong() == recorded).singleElement().satisfies(item -> {
                     assertThat(item.path("issue").asString()).isEqualTo(source);
                     assertThat(item.path("observation").asString()).isEqualTo("seen again");
@@ -685,7 +698,7 @@ class PackagedProductSystemTest {
 
         Map<String, Object> late = new LinkedHashMap<>(recurrence(source));
         late.put("operationKey", UUID.randomUUID().toString());
-        assertThat(session().refusal("ledger_record_case", hooked("ledger_record_case", late))).isEqualTo("MERGED_ISSUE");
+        assertThat(refusal("ledger_record_case", hooked("ledger_record_case", late))).isEqualTo("MERGED_ISSUE");
     }
 
     private static Map<String, Object> recurrence(String issue) {
@@ -720,7 +733,7 @@ class PackagedProductSystemTest {
     @Test
     @DisplayName("E2E-012: after refusals that are expected errors (an unsigned write, a wrong bearer, a migrate by the application account) no log and no output of a process holds a token or a password, and none holds a stack trace")
     void logsHoldNoSecretAndNoStackTrace() throws Exception {
-        assertThat(session().refusal("ledger_projects", Map.of())).isEqualTo("HOST_ATTESTATION_REQUIRED");
+        assertThat(refusal("ledger_projects", Map.of())).isEqualTo("HOST_ATTESTATION_REQUIRED");
         assertThat(bearerStatus(UUID.randomUUID().toString())).isEqualTo(401);
         assertThat(cli(true, null, "migrate", "--app-account=" + database.appUser(), "--ledger.schema.name=" + otherSchema).exit())
                 .isNotZero();
@@ -895,11 +908,10 @@ class PackagedProductSystemTest {
 
     /** Archives the cue sheet as a file that a session of Codex sends with the attachment commands; answers the attachment. */
     private String archiveCueSheet(Writer as, String text) throws IOException {
-        McpConnection client = session();
         Path file = Files.writeString(work.resolve("cue-sheet.txt"), text, StandardCharsets.UTF_8);
         JavaProcess.Result prepared = cli(false, null, "attachments-prepare", file.toString());
         assertThat(prepared.exit()).as(prepared.streams()).isZero();
-        JsonNode begun = client.data("artifact_begin", hookedAs(as,
+        JsonNode begun = data("artifact_begin", hookedAs(as,
                 "artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                         "files", List.of(mapper.readTree(prepared.out())))));
         String uploadId = begun.path("files").get(0).path("uploadId").asString();
@@ -910,7 +922,7 @@ class PackagedProductSystemTest {
                 "--url=" + address());
         assertThat(sent.exit()).as(sent.streams()).isZero();
         String attachmentId = begun.path("attachmentId").asString();
-        JsonNode finished = client.data("artifact_finish", hookedAs(as,
+        JsonNode finished = data("artifact_finish", hookedAs(as,
                 "artifact_finish", Map.of("attachmentId", attachmentId)));
         assertThat(finished.path("attachmentId").asString()).isEqualTo(attachmentId);
         return attachmentId;
@@ -925,13 +937,12 @@ class PackagedProductSystemTest {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("every Java has SHA-256", impossible);
         }
-        McpConnection client = session();
-        JsonNode begun = client.data("artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
+        JsonNode begun = data("artifact_begin", hooked("artifact_begin", Map.of("operationKey", UUID.randomUUID().toString(),
                 "files", List.of(Map.of("fileName", "review.txt", "mediaType", "text/plain", "size", notes.length, "sha256", sha256)))));
-        client.data("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
+        data("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
                 "data", Base64.getEncoder().encodeToString(notes), "chunkSha256", sha256));
         String attachmentId = begun.path("attachmentId").asString();
-        client.data("artifact_finish", hooked("artifact_finish", Map.of("attachmentId", attachmentId)));
+        data("artifact_finish", hooked("artifact_finish", Map.of("attachmentId", attachmentId)));
         return attachmentId;
     }
 
@@ -942,7 +953,7 @@ class PackagedProductSystemTest {
         Map<String, Object> sent = hookedAs(as, tool, keyed);
         assertThat(sent.get("operationKey")).as("the hook leaves the operationKey as given").isEqualTo(operationKey);
         sentOperationKeys.add(operationKey);
-        return session().data(tool, sent);
+        return data(tool, sent);
     }
 
     /** Closes the clients and ends the server processes; safe to call again. */
@@ -1016,7 +1027,7 @@ class PackagedProductSystemTest {
         String tool = "ledger_issue_save";
         Map<String, Object> keyed = new LinkedHashMap<>(input);
         keyed.put("operationKey", operationKey);
-        return session().data(tool, hooked(tool, keyed));
+        return data(tool, hooked(tool, keyed));
     }
 
     /** The input that creates an issue with this title in the project of the test. */

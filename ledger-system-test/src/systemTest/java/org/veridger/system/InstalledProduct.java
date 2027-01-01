@@ -188,7 +188,7 @@ public final class InstalledProduct implements AutoCloseable {
      * host starts it for each call. A session of {@link #OAUTH} needs none of that, so tests in which the hook is not the subject use one.
      */
     public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
-        return computer().signed(vendor, sessionId, tool, input);
+        return own.signed(vendor, sessionId, tool, input);
     }
 
     /** Sends a tool call with exactly this input, signed or not, as any program on this computer can that holds the agent token. */
@@ -209,7 +209,7 @@ public final class InstalledProduct implements AutoCloseable {
      * printed for the agents, as an agent starts it. The agent does not have the token of the server.
      */
     public McpConnection connectThroughTheHook() {
-        return computer().connect(mcpAddress());
+        return own.connect(mcpAddress());
     }
 
     /** The computer that the product is installed for: its hook signs the calls of its sessions. */
@@ -379,12 +379,8 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     private JavaProcess.Result hook(String... arguments) {
-        return hookWithInput("", arguments);
-    }
-
-    private JavaProcess.Result hookWithInput(String stdin, String... arguments) {
         try {
-            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), stdin, PROCESS_SECONDS,
+            return JavaProcess.runHook(runs, work.resolve("hook-home"), work.resolve("keys"), "", PROCESS_SECONDS,
                     jar("ledger.hook.jar"), arguments);
         } catch (IOException failure) {
             throw new IllegalStateException("the process of the hook could not be run", failure);
