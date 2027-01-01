@@ -149,6 +149,19 @@ test(
     } finally {
       tall.mockRestore();
     }
+
+    // content that comes after the dialog has opened makes it longer as well
+    const later = (await opened()).getByRole("heading", { name: t("codes.modal.addTitle") }).closest("header")!.nextElementSibling!;
+    expect(later.getAttribute("role")).toBeNull();
+    const grown = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100);
+    const more = document.createElement("p");
+    try {
+      later.append(more);
+      await waitFor(() => expect(later.getAttribute("role")).toBe("group"));
+    } finally {
+      more.remove();
+      grown.mockRestore();
+    }
   }),
 );
 
