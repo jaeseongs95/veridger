@@ -435,7 +435,7 @@ class AotStartTest {
         assertThat(started).noneMatch(command -> command.contains("-Dspring.context.exit=onRefresh"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8890")
     @Test
     @DisplayName("a folder that cannot be listed below one that is walked ends no build with an exception: below a folder of "
             + "secrets the services that read it are not trained and the folder is named, below the builds no program changes over")
