@@ -171,9 +171,8 @@ public final class CliExtension implements ParameterResolver {
                 }
                 if (applicationAccount != null) {
                     generic.registerBean("testApplicationAccountAccess", ApplicationAccountAccess.class,
-                            () -> new ApplicationAccountAccess(APPLICATION_ACCOUNT_NAME,
-                                    TestSchemaServices.verifier(applicationAccount,
-                                            generic.getBean(SchemaProperties.class))));
+                            () -> TestSchemaServices.accountAccess(APPLICATION_ACCOUNT_NAME, applicationAccount,
+                                    generic.getBean(SchemaProperties.class)));
                 }
                 if (processUser != null) {
                     UserPrincipal principal = () -> processUser;

@@ -6,13 +6,16 @@ import java.time.Clock;
 import javax.sql.DataSource;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
+import org.veridger.database.schema.ApplicationAccountAccess;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.SchemaGuard;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
 import org.veridger.database.schema.SchemaProperties;
@@ -66,6 +69,20 @@ public final class TestSchemaServices {
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
         return SchemaServices.service(SchemaVerifier.class, dataSource, properties);
+    }
+
+    /**
+     * The start check of the application over the data source, made as at a start: a refusal stops the container, which throws
+     * it wrapped in a {@code BeanCreationException}.
+     */
+    public static SchemaGuard guard(DataSource dataSource, SchemaProperties properties, Clock clock) {
+        return SchemaServices.service(SchemaGuard.class, dataSource, properties, clock);
+    }
+
+    /** Whether the account can use the schema, asked over the data source, which is the connections of that account. */
+    public static ApplicationAccountAccess accountAccess(@Nullable String account, DataSource dataSource,
+            SchemaProperties properties) {
+        return SchemaServices.accountAccess(account, dataSource, properties);
     }
 
     /** The step after the schema file that made the table of the milestones of the history rows. */
