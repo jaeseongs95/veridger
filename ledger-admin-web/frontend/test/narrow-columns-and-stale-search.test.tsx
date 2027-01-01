@@ -257,7 +257,10 @@ test(
   veridgerCase("PG_LEDGER_MCP-TC-UNIT-8880", () => {
     // a box of 500 that the chosen widths of 600 overflow, so that the column without one is left out
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(700);
+    let button = 80;
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.tagName === "BUTTON" ? button : 700;
+    });
 
     const plain = table("name~300.state~300", { extra: true });
     const pinned = laidOut();
@@ -266,8 +269,14 @@ test(
     expect(pinned.settingsClasses).not.toContain("w-12");
     plain.unmount();
 
-    table("name~300.state~300", { actions: true, extra: true });
+    const withActions = table("name~300.state~300", { actions: true, extra: true });
     expect(laidOut()).toMatchObject({ width: "712", columns: ["300", "300", null, "112"] });
+    withActions.unmount();
+
+    // in large text the words take more than the usual width, and the button must not stand out of its column
+    button = 184;
+    table("name~300.state~300", { actions: true, extra: true });
+    expect(laidOut()).toMatchObject({ width: "800", columns: ["300", "300", null, "200"] });
   }),
 );
 

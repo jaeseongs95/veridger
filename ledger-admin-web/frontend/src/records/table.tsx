@@ -130,8 +130,8 @@ function Table<T>(props: TableProps<T>) {
   // a small table keeps its columns as they come, unless one had to leave: then the button brings it back
   const settingsShown = !plain || left.length > 0;
   // the column at the end, of the actions or of the button of the columns; the button says in words how many columns are left
-  // out, which takes more room
-  const endWidth = left.length > 0 ? 112 : tall ? 60 : 48;
+  // out, which takes as much room as its words do in the language and the text size of the person, beside the inset of the head
+  const endWidth = left.length > 0 ? Math.max(112, seen.button + 16) : tall ? 60 : 48;
   // what the columns of data, the boxes and the actions take; the empty column before the actions takes the room left over
   const taken =
     (selection ? selectionWidth : 0) +
