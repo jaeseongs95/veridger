@@ -48,6 +48,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = path(request);
+        if (!"GET".equals(request.getMethod()) && !"HEAD".equals(request.getMethod()) || "/logout".equals(path)) { try { java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "session-ends.log"), java.time.Instant.now() + " WRITE " + request.getMethod() + " " + request.getRequestURI() + " session=" + request.getRequestedSessionId() + " ref=" + request.getHeader("Referer") + " lang=" + request.getHeader("Accept-Language") + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); } }
         if ("/healthz".equals(path) || "/logout".equals(path) || "/login/ott".equals(path)
                 || "/login/webauthn".equals(path) || "/favicon.ico".equals(path) || "/favicon.svg".equals(path)
                 || path.startsWith(PageAssets.FOLDER)
@@ -88,6 +89,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
         if (service != null && familyObj instanceof String familyId && !familyId.isBlank()) {
             VerifyResult verified = service.verifyAndTouch(familyId, ClientFingerprint.classify(request));
             if (verified.status() != VerifyStatus.VALID) {
+                try { java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "session-ends.log"), java.time.Instant.now() + " " + verified.status() + " " + familyId + " " + request.getMethod() + " " + request.getRequestURI() + "?" + request.getQueryString() + " UA=" + request.getHeader("User-Agent") + " purpose=" + request.getHeader("Purpose") + " sec-purpose=" + request.getHeader("Sec-Purpose") + " inertia=" + request.getHeader("X-Inertia") + " dest=" + request.getHeader("Sec-Fetch-Dest") + " mode=" + request.getHeader("Sec-Fetch-Mode") + " ref=" + request.getHeader("Referer") + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
                 cookies.invalidateCurrent(request, response);
                 return false;
             }

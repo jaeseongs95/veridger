@@ -1155,6 +1155,7 @@ class PagesInTheBrowserTest {
         List<String> problems = sideBySide(Stream.<Callable<List<String>>>generate(
                 () -> () -> openAll(windows, queue, navigation, browsers, look, opened, without)).limit(PAGES_AT_ONCE).toList());
 
+        java.nio.file.Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "session-ends.log"), Thread.currentThread().getName() + " " + opened + " " + without + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         // a test that opens nothing would find nothing wrong
         assertThat(opened).as("what was opened; pages with nothing to open in their first window: %s", without)
                 .containsKeys("tab", "dialog", "menu");
@@ -1285,6 +1286,7 @@ class PagesInTheBrowserTest {
         ConsolePages.drawn(browser);
         browser.settleRequests();
         browser.evaluate(READ_ONLY_SCRIPT);
+        try { java.nio.file.Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "session-ends.log"), java.time.Instant.now() + " LOAD " + Thread.currentThread().threadId() + " " + visit.path() + " at " + browser.evaluate("location.pathname + ' ' + document.documentElement.lang").asString() + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
     }
 
     /**
@@ -1297,6 +1299,7 @@ class PagesInTheBrowserTest {
             visit.problems().add(visit.path() + " on a " + visit.windows().device() + ": not there a second time: " + key);
             return null;
         }
+        try { java.nio.file.Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "session-ends.log"), java.time.Instant.now() + " PRESS " + Thread.currentThread().threadId() + " " + visit.path() + " | " + key + " | guarded=" + browser.evaluate("window.__blocked").toString() + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
         drawnAgain(browser);
         return browser.evaluate(OUTCOME_SCRIPT.formatted(depth)).asString();
     }

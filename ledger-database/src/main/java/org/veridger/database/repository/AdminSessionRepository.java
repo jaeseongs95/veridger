@@ -185,6 +185,7 @@ public class AdminSessionRepository {
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy,
             AdminSessionRevocationReason reason) {
         Objects.requireNonNull(reason, "reason");
+        try { java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "session-ends.log"), java.time.Instant.now() + " REVOKE " + familyId + " " + reason + " " + StackWalker.getInstance().walk(f -> f.skip(1).filter(x -> x.getClassName().startsWith("org.veridger")).limit(8).map(x -> x.getMethodName()).toList()) + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
         return jdbc.sql("UPDATE admin_session_family SET " + EndTime.REVOKED_SINCE_CREATED
                 + ", revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
