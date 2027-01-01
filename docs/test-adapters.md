@@ -19,8 +19,8 @@ Every release from 18.2.0 on provides the adapter of each language as a package 
 The files of a [release](https://github.com/jaeseongs95/veridger/releases) need no login, and `SHA256SUMS` signs them (see [Verifying a release](installation.md#verifying-a-release)). The three files are part of a release from 18.2.0 on.
 
 ```sh
-npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.3.1.tgz
-pip install ./veridger_pytest-18.3.1-py3-none-any.whl
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.4.0.tgz
+pip install ./veridger_pytest-18.4.0-py3-none-any.whl
 ```
 
 GitHub Packages asks for a login also for a public package: the name of your account and a token with the scope `read:packages`, or `GITHUB_TOKEN` in a workflow. For Gradle:
@@ -132,7 +132,7 @@ Numbers:
 Both files are the Veridger test manifest v3: UTF-8, one JSON object on each line, the first line a header. [Test result files](administration.md#test-result-files) describes the format; version 2 is not accepted any more.
 
 ```
-{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.3.1","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.4.0","suite":"backend","variant":"ubuntu"}
 {"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
 {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
 ```
@@ -194,7 +194,7 @@ class CartTest {
 | `veridger.run.id` | none | Name of the build, before the names of the files in the parts folder; the Gradle scripts set it |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source folders in which the paths are found, relative to the project root |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | `tool` of the header (default `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.3.1`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.4.0`) |
 
 The adapter reads a property as a configuration parameter of JUnit, so it may also stand in `junit-platform.properties`. A property wins over its environment variable.
 
@@ -245,7 +245,7 @@ The list has the tests of the tasks that ran, with their own tag filters.
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=18.3.1 -Dpackaging=jar
+  -Dversion=18.4.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-discover
