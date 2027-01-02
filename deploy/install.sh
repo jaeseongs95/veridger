@@ -13,7 +13,7 @@ TMPDIR=/tmp
 export TMPDIR
 JVM_OPTS='-Duser.timezone=UTC -XX:TieredStopAtLevel=1'
 
-VERSION=v18.4.3
+VERSION=v18.4.4
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JAVA=
