@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -44,8 +45,12 @@ public final class SecurityErrorPages {
                 AdminHttpExceptionAdvice.errorModel(status, code,
                         Objects.requireNonNullElseGet(detail, () -> message("error.page.title", locale)), null),
                 request, locale);
-        return ResponseEntity.status(status).headers(page.headers()).contentType(page.type())
-                .cacheControl(CacheControl.noStore()).body(page.body());
+        HttpHeaders headers = page.headers();
+        // an HTML page says how it is kept; the JSON of a page does not, and a refusal is not stored
+        if (headers.getCacheControl() == null) {
+            headers.setCacheControl(CacheControl.noStore());
+        }
+        return ResponseEntity.status(status).headers(headers).contentType(page.type()).body(page.body());
     }
 
     private String message(String key, Locale locale) {

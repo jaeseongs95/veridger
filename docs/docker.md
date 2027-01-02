@@ -17,10 +17,10 @@ The root `Dockerfile` builds `ledger-mcp-server.jar`, `ledger-admin-web.jar`, `l
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=18.4.3 \
+  --build-arg VERIDGER_VERSION=18.4.4 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -t veridger:18.4.3 .
+  -t veridger:18.4.4 .
 ```
 
 The `Dockerfile` pins the digest of its three base images, so the same commit always builds on the same layers: the JDK image that builds (`JDK_IMAGE`), the Node.js image (`NODE_IMAGE`) whose Node.js and npm bundle the pages of the admin web and reach no layer of the finished image, and the JRE image that runs (`JRE_IMAGE`). To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>` (and `--build-arg NODE_IMAGE=node:24-bookworm-slim@sha256:<digest>` for Node.js).
@@ -30,7 +30,7 @@ The build downloads the packages of Gradle from Maven Central and the Gradle Plu
 **Check:** confirm the image user is `10001:10001` and all four JARs are present and read-only (`0444`).
 
 ```sh
-docker run --rm --entrypoint sh veridger:18.4.3 -c 'id && ls -l /opt/veridger/lib'
+docker run --rm --entrypoint sh veridger:18.4.4 -c 'id && ls -l /opt/veridger/lib'
 ```
 
 ## 2. Prepare directories, configuration, and file-based secrets
@@ -57,12 +57,12 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
 
    The containers run as UID/GID `10001` and read `config` as other users of the host, so both folders are open for reading. They hold no secret; the secrets stay in `secrets`, which is closed.
 
-   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.4.3` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`. Compose stops when `VERIDGER_IMAGE` is not set. The published tags `latest` and `<major>.<minor>` move only to a newer release, so pin the full version with its digest in production.
+   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.4.4` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`. Compose stops when `VERIDGER_IMAGE` is not set. The published tags `latest` and `<major>.<minor>` move only to a newer release, so pin the full version with its digest in production.
 
    Before you use a published image, check that the release workflow of this repository built it. The signed provenance is stored in the registry beside the image, so `--bundle-from-oci` reads it from there:
 
    ```sh
-   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.4.3 --repo jaeseongs95/veridger --bundle-from-oci
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.4.4 --repo jaeseongs95/veridger --bundle-from-oci
    ```
 
 2. Place your JDBC driver JAR in `config/drivers/` (for example `config/drivers/postgresql.jar`) and verify its SHA-256 against your publisher's digest. Make it readable for the containers: `chmod 0644 config/drivers/*.jar`.

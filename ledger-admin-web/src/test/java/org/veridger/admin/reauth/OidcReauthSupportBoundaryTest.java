@@ -237,7 +237,7 @@ class OidcReauthSupportBoundaryTest {
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(response.getRedirectedUrl()).isNull();
-        assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store, no-transform");
         assertThat(response.getContentAsString()).contains("<meta http-equiv=\"refresh\" content=\"0;url=/\">")
                 .contains("<a href=\"/\">Continue</a>").contains("lang=\"en\"");
     }

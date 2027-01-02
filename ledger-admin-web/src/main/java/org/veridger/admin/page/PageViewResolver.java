@@ -77,6 +77,11 @@ public class PageViewResolver extends UrlBasedViewResolver {
             PageRenderer.Rendered page = pages.render(component, model == null ? Map.of() : model, request, locale);
             page.headers().forEach((String name, List<String> values) ->
                     values.forEach(value -> response.addHeader(name, value)));
+            String cacheControl = page.headers().getCacheControl();
+            if (cacheControl != null) {
+                // one value: the error page of the container finds the header of the first answer already there
+                response.setHeader(HttpHeaders.CACHE_CONTROL, cacheControl);
+            }
             response.setContentType(page.type().toString());
             response.getWriter().write(page.body());
         }

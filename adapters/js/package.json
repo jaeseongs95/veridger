@@ -1,6 +1,6 @@
 {
   "name": "@jaeseongs95/veridger-test-adapter",
-  "version": "18.4.3",
+  "version": "18.4.4",
   "description": "Links the tests of Jest, Vitest and node:test to the test cases of Veridger and writes the manifest and the results as files, with zero network calls.",
   "license": "AGPL-3.0-or-later",
   "type": "commonjs",

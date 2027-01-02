@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -25,8 +26,8 @@ import org.veridger.admin.support.RealHttp;
 import org.veridger.testing.TestHttp;
 
 /**
- * What goes over the wire for the files of the pages: their compressed forms, and what a shared cache may keep. In a real
- * servlet container, because Tomcat compresses and MockMvc does not.
+ * What goes over the wire for the pages and their files: their compressed forms, and what a cache or a proxy may do with them.
+ * In a real servlet container, because Tomcat compresses and MockMvc does not.
  */
 @VeridgerKind("INT")
 @AdminServerTest
@@ -64,16 +65,51 @@ class AssetEncodingTest {
     @Test
     @DisplayName("a page with the data of a person is not for a shared cache to keep")
     void aPageOfAPersonIsNotKeptByASharedCache() {
+        RealHttp.Reply page = new RealHttp(port).get("/", "Cookie", signedIn());
+
+        assertThat(page.status()).isEqualTo(200);
+        assertThat(page.header("Cache-Control").orElseThrow()).contains("no-store").doesNotContain("public");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10846")
+    @Test
+    @DisplayName("every answer of the admin web that is an HTML page tells a proxy not to change it (Cache-Control: no-transform), "
+            + "still is not stored, and is compressed by the server")
+    void anHtmlPageIsNotForAProxyToChange() throws Exception {
+        String session = signedIn();
+
+        try (TestHttp client = new TestHttp(Duration.ofMinutes(5))) {
+            assertUnchangeable(client, page("GET", "/login"), 200);
+            assertUnchangeable(client, page("GET", "/").header("Cookie", session), 200);
+            assertUnchangeable(client, page("GET", "/no-such-page").header("Cookie", session), 404);
+            // refused by the security chain in front of the dispatcher: a form without its CSRF token
+            assertUnchangeable(client, page("POST", "/logout").header("Cookie", session)
+                    .header("Content-Type", "application/x-www-form-urlencoded").body(""), 403);
+        }
+    }
+
+    /** The cookie of a browser that signed in. */
+    private String signedIn() {
         RealHttp http = new RealHttp(port);
         RealHttp.Reply form = http.get("/login");
         RealHttp.Reply login = http.postForm("/login", "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + form.csrf(),
                 "Cookie", RealHttp.cookie(form.sessionId().orElseThrow()));
-        String session = RealHttp.cookie(login.sessionId().orElseThrow());
+        return RealHttp.cookie(login.sessionId().orElseThrow());
+    }
 
-        RealHttp.Reply page = http.get("/", "Cookie", session);
+    /** A request as a browser that navigates sends it. */
+    private TestHttp.Request page(String method, String address) {
+        return TestHttp.Request.of(method, URI.create("http://127.0.0.1:" + port + address))
+                .header("Accept", "text/html").header("Accept-Encoding", "gzip");
+    }
 
-        assertThat(page.status()).isEqualTo(200);
-        assertThat(page.header("Cache-Control").orElseThrow()).contains("no-store").doesNotContain("public");
+    private static void assertUnchangeable(TestHttp client, TestHttp.Request request, int status) throws Exception {
+        TestHttp.Reply reply = client.send(request);
+        assertThat(reply.status()).isEqualTo(status);
+        assertThat(reply.headers().firstValue("Content-Type").orElseThrow()).startsWith("text/html");
+        assertThat(reply.headers().allValues("Cache-Control")).containsExactly("no-store, no-transform");
+        assertThat(reply.headers().firstValue("Content-Encoding")).contains("gzip");
+        assertThat(new String(gunzipped(reply.bytes()), StandardCharsets.UTF_8)).startsWith("<!DOCTYPE html>");
     }
 
     /** The script that the sign-in page names. */
