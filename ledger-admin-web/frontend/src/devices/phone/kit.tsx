@@ -2,12 +2,13 @@
 import { Head, usePage } from "@inertiajs/react";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { askedFor } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import type { Query } from "@/lib/links";
 import { SearchBox } from "@/records/controls";
 import { useDates } from "@/records/dates";
-import { chosenOf, useFilters, valueText } from "@/records/filters";
+import { chosenOf, isActive, useFilters, valueText, withAsked } from "@/records/filters";
 import { Pager } from "@/records/pager";
 import { Button, ButtonLink } from "@/ui/button";
 import { Choices } from "@/ui/choices";
@@ -71,13 +72,14 @@ function BottomBar({ openMenu }: { openMenu: () => void }) {
     (item): item is NavItem => !!item,
   );
   // a name is never broken or cut: the cells are equally wide and grow with the text, so items that do not fit side by side take
-  // a second line
+  // a second line. Where not even three fit side by side, the bar would take three lines or more and cover the page (and more
+  // than the room below it), so there it stands at the end of the page instead
   const look =
     "flex min-h-14 flex-col items-center justify-center gap-1 py-1 text-xs whitespace-nowrap text-muted aria-[current]:font-medium aria-[current]:text-accent -outline-offset-2";
   return (
     <nav
       aria-label={t("nav.bottom.label")}
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-[repeat(auto-fit,minmax(min(3.75rem,100%),1fr))] border-t bg-surface pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-30 max-[11.25em]:static grid grid-cols-[repeat(auto-fit,minmax(min(3.75rem,100%),1fr))] border-t bg-surface pb-[env(safe-area-inset-bottom)]"
     >
       {items.map((item) => (
         <Link key={item.key} href={navHref(item, project)} aria-current={item === current ? "page" : undefined} className={look}>
@@ -172,7 +174,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
           <Menu actions={actions} narrow />
         </div>
       </header>
-      <main id={MAIN_ID} tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 outline-none">
+      <main id={MAIN_ID} tabIndex={-1} className="space-y-5 px-4 pt-4 pb-28 max-[11.25em]:pb-4 outline-none">
         {(back || badges || (!back && subtitle)) && (
           <div className="space-y-2">
             {back && (
@@ -203,16 +205,23 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
 }
 
 function FilterSheet({
-  filters,
+  path,
+  filters: shownByPage,
+  narrowed,
   onClose,
   onApply,
   onReset,
 }: {
+  path: string;
   filters: Filter[];
+  narrowed: boolean;
   onClose: () => void;
   onApply: (changed: Query) => void;
-  onReset?: () => void;
+  onReset: () => void;
 }) {
+  // opened while a filter is on its way, the fields start from what was asked for, not from the page that is still shown
+  const [asked] = useState(() => askedFor(path));
+  const filters = shownByPage.map((filter) => withAsked(filter, asked));
   const [values, setValues] = useState<Query>({});
   const id = useId();
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
@@ -246,7 +255,7 @@ function FilterSheet({
         onKeyDown={holdComposingEnter}
         onSubmit={(event) => {
           event.preventDefault();
-          onApply({ ...values, ...(dates ? range.values : {}) });
+          onApply({ ...values, ...(range.touched ? range.values : {}) });
         }}
       >
         {filters.map((filter) => {
@@ -294,7 +303,7 @@ function FilterSheet({
           <Button type="submit" form={id} look="primary" className="flex-1">
             {t("ui.apply")}
           </Button>
-          {onReset && <Button onClick={onReset}>{t("common.resetFilters")}</Button>}
+          {(narrowed || filters.some(isActive)) && <Button onClick={onReset}>{t("common.resetFilters")}</Button>}
         </DialogFooter>
       </form>
     </Dialog>
@@ -342,20 +351,18 @@ function Filters(props: FiltersProps) {
       )}
       {sheet && (
         <FilterSheet
+          path={props.path}
           filters={filters}
+          narrowed={narrowed}
           onClose={() => setSheet(false)}
           onApply={(changed) => {
             setSheet(false);
             open(changed);
           }}
-          onReset={
-            narrowed
-              ? () => {
-                  setSheet(false);
-                  reset();
-                }
-              : undefined
-          }
+          onReset={() => {
+            setSheet(false);
+            reset();
+          }}
         />
       )}
     </div>

@@ -368,14 +368,20 @@ public final class DevToolsBrowser implements AutoCloseable {
      * but does not wait until the page that is left has taken the new size.
      */
     public void open(String url, int newWidth, int newHeight, Device newDevice) {
+        // before the device changes, as in load()
+        evaluate(ASK_NO_MORE);
         emulate(newWidth, newHeight, newDevice);
-        load(url);
+        navigate(url);
         evaluate(FRAMES_OF_THE_VIEWPORT.formatted(1, newDevice.touch, newWidth));
         settle();
     }
 
     private void load(String url) {
         evaluate(ASK_NO_MORE);
+        navigate(url);
+    }
+
+    private void navigate(String url) {
         CompletableFuture<JsonNode> loaded = nextLoad(SERVER_FAULT);
         call("Page.navigate", object().put("url", url));
         await(loaded);

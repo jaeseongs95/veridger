@@ -23,6 +23,7 @@ import org.veridger.domain.value.ProjectId;
  *       ({@code test_ci_token} or {@code test_oidc_trust})</li>
  *   <li>{@code common_code} direction locks by code text</li>
  *   <li>{@code test_ms_summary} rows by the id of their milestone</li>
+ *   <li>{@code test_case} rows that a completion reads the state of without a milestone to hold them, by id</li>
  *   <li>Counters ({@code Counter})</li>
  * </ol>
  *

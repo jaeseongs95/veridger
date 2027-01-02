@@ -25,6 +25,8 @@ export interface AppInfo {
   deviceChosen: boolean;
   console: boolean;
   signedIn: boolean;
+  /** The signed-in one is the owner; a session that only may register a passkey is signed in without being it. */
+  owner: boolean;
   oauthEnabled: boolean;
   /** This installation keeps attachments. */
   attachments: boolean;

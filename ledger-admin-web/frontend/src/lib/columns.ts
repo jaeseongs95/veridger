@@ -70,7 +70,8 @@ function parse(raw: string, keys: string[]): Layout {
     if (!key || !keys.includes(key) || order.includes(key)) continue;
     order.push(key);
     if (keep) kept.push(key);
-    if (width) widths[key] = clampWidth(Number(width));
+    // a number of very many digits reads as no number at all, and that width is not taken
+    if (width && Number.isFinite(Number(width))) widths[key] = clampWidth(Number(width));
   }
   // a column that is new since then stands after the one it follows by default
   keys.forEach((key, index) => {

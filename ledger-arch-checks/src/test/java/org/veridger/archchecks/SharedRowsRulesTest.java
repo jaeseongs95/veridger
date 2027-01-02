@@ -45,7 +45,8 @@ class SharedRowsRulesTest {
                             + "|/oauth/clients/prune-dcr|clearPendingConsents\\(|/oauth/consents/clear"
                             // everything revoked or removed
                             + "|revokeAll(?:Live)?Families\\(|/oauth(?:-grants|/grants)/revoke-all"
-                            + "|DELETE FROM oauth_key_request"
+                            // not one row by its id, which is the row that the test made
+                            + "|DELETE FROM oauth_key_request(?! WHERE id = :id\")"
                             // the one stored setting and the one token policy of the server
                             + "|new UpdateSettingCommand\\(|\\bupdateSetting\\(|\\.update\\(OAuthOperationalState\\."
                             + "|UPDATE oauth_setting\\b|\"/oauth/settings\"|(?:json|patch)\\([^()]*\"/api/oauth-settings\""
@@ -176,7 +177,7 @@ class SharedRowsRulesTest {
                         jdbc.sql("DELETE FROM oauth_key_request").update();
                         sessions.revokeAll(OWNER);
                     }
-
+                    void ownRow() { jdbc.sql("DELETE FROM oauth_key_request WHERE id = :id").param("id", own).update(); }
                     void set() {
                         settings.update(new UpdateSettingCommand(state), OWNER);
                         read("/api/oauth-settings");

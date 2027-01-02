@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The frame with a text twice as large, and the way back from a list that the filters of the server emptied.
+import { readFileSync } from "node:fs";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -67,6 +68,19 @@ test(
       expect(classes(item)).toEqual(expect.arrayContaining(["min-h-14", "whitespace-nowrap"]));
       expect(classes(item)).not.toContain("h-14");
     }
+  }),
+);
+
+test(
+  "on a phone where three names do not fit side by side the bottom bar stands at the end of the page and covers nothing",
+  veridgerCase("PG_LEDGER_MCP-TC-UI-0212", async () => {
+    await openPage("issues", { device: "phone" });
+
+    // under three cells of 3.75rem the five items take three lines or more, higher than the room kept below the page
+    expect(classes(screen.getByRole("navigation", { name: t("nav.bottom.label") }))).toContain("max-[11.25em]:static");
+    expect(classes(screen.getByRole("main"))).toContain("max-[11.25em]:pb-4");
+    const sheet = readFileSync("src/devices/phone/styles.css", "utf8");
+    expect(sheet).toMatch(/@media \(width < 11\.25em\) \{\s*html:where\(\[data-device="phone"\]\) \{\s*scroll-padding-bottom: 0;/);
   }),
 );
 

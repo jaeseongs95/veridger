@@ -49,7 +49,7 @@ function Description({ text }: { text: string }) {
 /** What keeps the milestone from being closed, its items and its tests apart. */
 function leftText(m: Readiness) {
   const items = m.reportedItems + m.unworkedItems;
-  const unmet = m.testsTotal - m.testsPassed;
+  const unmet = m.testsUnmet;
   if (items > 0 && unmet > 0) return t("milestones.left.both", items, unmet);
   return unmet > 0 ? t("milestones.left.tests", unmet) : t("milestones.left.items", items);
 }

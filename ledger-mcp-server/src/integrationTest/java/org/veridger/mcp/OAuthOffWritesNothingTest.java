@@ -80,10 +80,14 @@ class OAuthOffWritesNothingTest {
         assertThat(http.callToolWithoutSession("ledger_projects", new Calls.Nothing(),
                 Header.bearer("eyJhbGciOiJFZERTQSJ9.e30.c2ln")).status()).isEqualTo(401);
         String session = http.openSession(token);
-        Args read = Args.of().with("_hostAttestation", scenario.actorWith("reader", "read"));
-        RawHttp.Reply served = http.callTool(session, "ledger_projects", read, token);
-        assertThat(served.status()).isEqualTo(200);
-        assertThat(http.toolResult(served).isError()).as("the read is served").isNotEqualTo(Boolean.TRUE);
+        try {
+            Args read = Args.of().with("_hostAttestation", scenario.actorWith("reader", "read"));
+            RawHttp.Reply served = http.callTool(session, "ledger_projects", read, token);
+            assertThat(served.status()).isEqualTo(200);
+            assertThat(http.toolResult(served).isError()).as("the read is served").isNotEqualTo(Boolean.TRUE);
+        } finally {
+            http.delete("/mcp", token, Header.session(session));
+        }
 
         assertThat(oauthState()).as("after the requests").isEqualTo(untouched);
     }

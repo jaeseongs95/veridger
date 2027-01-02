@@ -8,7 +8,7 @@ import { cx } from "@/ui/cx";
 import { MarkdownLine } from "@/ui/markdown";
 import type { Action } from "@/ui/menu";
 import { Status } from "@/ui/status";
-import { type Readiness, workspaceHref } from "./model";
+import { type Readiness, showsReadiness, workspaceHref } from "./model";
 import { MilestoneBar } from "./progress";
 
 interface Props {
@@ -29,7 +29,8 @@ interface Props {
  * the word of its state; the kinds say why one is not ready, so no word says that it is blocked.
  */
 function Left({ m }: { m: Readiness }) {
-  const unmet = m.testsTotal - m.testsPassed;
+  // not the tests without a pass here: one that passed in a later closed version keeps nothing open
+  const unmet = m.testsUnmet;
   const parts = [
     m.unworkedItems > 0 && t("milestones.items.unworked", m.unworkedItems),
     m.reportedItems > 0 && t("milestones.items.reported", m.reportedItems),
@@ -38,7 +39,7 @@ function Left({ m }: { m: Readiness }) {
   if (parts.length === 0 && unmet > 0) parts.push(t("milestones.left.unmet", unmet));
   // a list that cuts long values leaves this one whole
   if (parts.length > 0) return <span data-whole="">{parts.join(" · ")}</span>;
-  const word = m.status !== "ARCHIVED" && m.readinessState !== "BLOCKED" && (
+  const word = showsReadiness(m) && (
     <Status state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Status>
   );
   const excluded = m.readinessState === "READY_TO_CLOSE" && m.closedUnverified > 0;
@@ -46,7 +47,7 @@ function Left({ m }: { m: Readiness }) {
     <span data-whole="" className="inline-flex items-center gap-1.5">
       {word}
       {word && excluded && <span aria-hidden="true">·</span>}
-      {excluded && <span className="text-warn">{t("milestones.excluded", m.closedUnverified)}</span>}
+      {excluded && <span className={m.status === "ACTIVE" ? "text-warn" : undefined}>{t("milestones.excluded", m.closedUnverified)}</span>}
     </span>
   );
 }

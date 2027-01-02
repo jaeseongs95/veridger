@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -136,6 +137,31 @@ class HiddenHistoryIdsTest {
         assertThat(hidden.get(1).reason()).as("what a person wrote").isEqualTo("takes " + far + " away");
         assertThat(w.page(w.insider(), null, key, 1).items()).hasSize(1);
         assertThat(w.page(w.outsider(), null, key, 1)).isEqualTo(w.page(w.outsider(), null, near + "|nothing" + link.suffix(), 1));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10840")
+    @Test
+    @DisplayName("a same_site relation is a row of the project whose issue comes first, however its ends are named: a reader "
+            + "of that project sees the other end hidden, a reader of the other project alone sees nothing of the row")
+    void aRelationAcrossProjectsInEitherOrder(Scenario s) {
+        World w = World.of(s);
+        String first = s.newIssue("near").id();
+        String second = w.issueThere();
+        assertThat(first).isLessThan(second);
+        String onlyThere = s.actorWithoutGrants();
+        s.grant(onlyThere, w.other(), "read");
+        LinkService links = s.bean(LinkService.class);
+        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "same_site", second, first, Scenario.REASON, null));
+        links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "same_site", first, second, Scenario.REASON, true));
+
+        assertThat(w.rows(w.insider(), "issue_relation", null)).extracting(HistoryView::entityId).hasSize(2)
+                .containsOnly(first + "|" + second + "|same_site");
+        assertThat(w.rows(w.outsider(), "issue_relation", null)).extracting(HistoryView::entityId).hasSize(2)
+                .containsOnly(first + "|(hidden)|same_site");
+        for (@Nullable String key : Arrays.asList(null, first + "|" + second + "|same_site")) {
+            assertThat(s.bean(McpQueryReadService.class).history(onlyThere, new HistoryQuery(null, null, null, "issue_relation",
+                    key, w.other(), null, null, null, null, true, 200, null, null, null)).items()).isEmpty();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9621")

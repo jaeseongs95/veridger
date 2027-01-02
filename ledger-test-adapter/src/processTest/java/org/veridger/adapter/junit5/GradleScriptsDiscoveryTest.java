@@ -335,6 +335,40 @@ class GradleScriptsDiscoveryTest {
         assertThat(elsewhere.resolve("kept.txt")).hasContent("kept");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1759")
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("a build whose parts folder or the folder above it is a link fails and says so, and makes and removes nothing "
+            + "behind the link")
+    void aBuildMakesNothingBehindALinkAboveTheTask(Script script, @TempDir Path root) throws IOException, InterruptedException {
+        // the folder that is a link, and the file that stands behind it
+        Map<String, String> links = Map.of("build/veridger", "parts/test/kept.txt", "build/veridger/parts", "kept.txt");
+        for (Map.Entry<String, String> each : links.entrySet()) {
+            Path project = Files.createDirectory(root.resolve(each.getKey().replace('/', '-')));
+            Path scriptFile = fixture(project, script);
+            Path elsewhere = project.resolve("elsewhere");
+            write(elsewhere.resolve(each.getValue()), "kept");
+            List<Path> before = tree(elsewhere);
+            Path link = project.resolve(each.getKey());
+            Files.createDirectories(link.getParent());
+            DirectoryLinks.createDirectoryLink(link, elsewhere);
+
+            Result result = build(project, script, scriptFile, adapterJar(), "test");
+
+            assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+            assertThat(result.log()).contains("is a link");
+            assertThat(tree(elsewhere)).isEqualTo(before);
+            assertThat(elsewhere.resolve(each.getValue())).hasContent("kept");
+        }
+    }
+
+    /** The folder and all below it. */
+    private static List<Path> tree(Path folder) throws IOException {
+        try (Stream<Path> paths = Files.walk(folder)) {
+            return paths.sorted().toList();
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1758")
     @ParameterizedTest
     @EnumSource(Script.class)

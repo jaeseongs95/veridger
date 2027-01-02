@@ -19,17 +19,27 @@ function daysAgo(days: number): string {
 
 type Dates = Extract<Filter, { type: "dates" }>;
 
-/** The fields of a range of dates; `values` is what they put into the address. A recent range is chosen at once with `pick`. */
+/**
+ * The fields of a range of dates; `values` is what they put into the address, and `touched` says whether the person changed one of
+ * them: an untouched range is not sent, so that it does not take the place of one that was asked for. A recent range is chosen at
+ * once with `pick`.
+ */
 export function useDates(filter: Dates, pick?: (values: Query) => void) {
   const [field, setField] = useState(filter.field ?? "created");
   const [from, setFrom] = useState(filter.from ?? "");
   const [to, setTo] = useState(filter.to ?? "");
+  const [touched, setTouched] = useState(false);
   const group = useId();
+  const typed = (set: (value: string) => void) => (event: { target: { value: string } }) => {
+    setTouched(true);
+    set(event.target.value);
+  };
   const values: Query = from || to ? { dateField: filter.single ? null : field, dateFrom: from, dateTo: to, dateZone: timeZone() } : { dateField: null, dateFrom: null, dateTo: null, dateZone: null };
   const recent = (days: number) => {
     const start = daysAgo(days - 1);
     setFrom(start);
     setTo("");
+    setTouched(true);
     pick?.({ dateField: filter.single ? null : field, dateFrom: start, dateTo: null, dateZone: timeZone() });
   };
   const fields = (
@@ -51,7 +61,7 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
             <Select
               {...control}
               value={field}
-              onChange={(event) => setField(event.target.value)}
+              onChange={typed(setField)}
               options={[
                 { value: "created", label: t("col.created") },
                 { value: "updated", label: t("col.updated") },
@@ -63,11 +73,11 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
       {/* the two ends of a range side by side where there is room for both, so that the end is not below the fold of a sheet */}
       <div className="@container">
         <div className="grid gap-2 @min-[22rem]:grid-cols-2">
-          <Field label={t("dates.from")}>{(control) => <Input {...control} type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />}</Field>
-          <Field label={t("dates.to")}>{(control) => <Input {...control} type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />}</Field>
+          <Field label={t("dates.from")}>{(control) => <Input {...control} type="date" value={from} max={to || undefined} onChange={typed(setFrom)} />}</Field>
+          <Field label={t("dates.to")}>{(control) => <Input {...control} type="date" value={to} min={from || undefined} onChange={typed(setTo)} />}</Field>
         </div>
       </div>
     </>
   );
-  return { fields, values };
+  return { fields, values, touched };
 }

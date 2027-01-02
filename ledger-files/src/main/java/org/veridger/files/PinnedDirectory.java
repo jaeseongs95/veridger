@@ -70,21 +70,32 @@ public sealed interface PinnedDirectory extends AutoCloseable
         return WindowsPinnedDirectory.open(absolute);
     }
 
-    /** Whether the ACL of {@code directory} takes nothing from the folders above; false on a host without such ACLs. */
+    /**
+     * Whether the ACL of {@code directory} takes nothing from the folders above; false on a host without such ACLs and for a
+     * folder of another provider. A symbolic link or reparse point at {@code directory} is refused.
+     */
     static boolean keepsOutInherited(Path directory) throws IOException {
-        return Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()
-                && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
+        if (!Objects.equals(directory.getFileSystem(), FileSystems.getDefault())) {
+            return false;
+        }
+        PathGuards.requireNotLink(directory);
+        return WindowsPinnedDirectory.isSupported() && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
     }
 
     /**
      * On a host with ACLs: the folder takes no entry from the folders above from now on, and keeps the entries it has. The JDK
      * writes an ACL without that mark ({@link AclAccess#set} calls this after it does). Only the file system of the host hands
-     * entries down, so a folder of another provider is left alone.
+     * entries down, so a folder of another provider is left alone. A symbolic link or reparse point at {@code directory} is
+     * refused.
      *
      * @throws java.nio.file.AccessDeniedException when this account may not change the ACL of the folder
      */
     static void keepOutInherited(Path directory) throws IOException {
-        if (Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()) {
+        if (!Objects.equals(directory.getFileSystem(), FileSystems.getDefault())) {
+            return;
+        }
+        PathGuards.requireNotLink(directory);
+        if (WindowsPinnedDirectory.isSupported()) {
             WindowsPinnedDirectory.keepOutInherited(directory.toAbsolutePath());
         }
     }

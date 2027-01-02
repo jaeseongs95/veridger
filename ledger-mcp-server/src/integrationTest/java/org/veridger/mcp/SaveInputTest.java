@@ -50,7 +50,11 @@ class SaveInputTest {
     private static CallToolResult saveOverTheWire(RawHttp http, Args call) {
         Header bearer = Header.bearer(McpTestSettings.TOKEN);
         String sessionId = http.openSession(bearer);
-        return http.toolResult(http.callTool(sessionId, "ledger_issue_save", call, bearer));
+        try {
+            return http.toolResult(http.callTool(sessionId, "ledger_issue_save", call, bearer));
+        } finally {
+            http.delete("/mcp", bearer, Header.session(sessionId));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0996")

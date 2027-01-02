@@ -148,10 +148,15 @@ without keywords. Every read that takes `milestone` also takes `milestone_id`; a
 Both tools also give the verdict that closing a milestone is decided on, the same one the admin web shows:
 `readiness_state` (`BLOCKED` with open items, unmet test cases or unchecked records, also when it has no item; `EMPTY` with no
 item and nothing unmet, which can be closed; `READY_TO_CLOSE` otherwise), `tests_unmet` (its test cases that are not met, only
-where the project has `tests_enabled` and `test_gate`) and `unchecked_records` (its records that are neither checked nor waived,
+where the project has `tests_enabled` and `test_gate`; a case that a later closed or archived milestone of the project met is
+not counted) and `unchecked_records` (its records that are neither checked nor waived,
 only with the coverage gate on; it is 0 for an `ARCHIVED` milestone and while items or cases still block it). `ledger_stats` for one
 milestone lists those records in `readiness.unchecked_items`, each with `entity`, `id` and `standing` (`NO_CASE`, `FAILED`,
 `NOT_RUN` or `PARTIAL`); `ledger_tests view=coverage` tells what stands behind each.
+A case that is not met in a milestone but that a later closed or archived milestone of the project (in its order) met does not
+keep the earlier one from being closed: `ledger_tests view=gaps` leaves it out, and the tally of the milestone, whose counts stay
+what happened there, gives their number as `met_later` (left out when 0), which `satisfied` takes as met. A later `ACTIVE`
+milestone does not count, and the completion gates of issues and tasks do not use this.
 Use `ledger_link` for relationships between two ledger records.
 
 Use `ledger_search` to find unknown records, `ledger_get` for known IDs, and `ledger_attention` for the follow-up
@@ -177,7 +182,7 @@ opens one.
 
 ### Tool description versions
 
-The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 18.4.1]`, and the
+The description of every tool in `tools/list` starts with the version of the server in brackets, for example `[Veridger 18.4.2]`, and the
 server instructions name the same version. A tool description whose version differs from the version in the instructions is a stale
 definition (a client that loaded the tools before the server was updated): connect again or open a new session.
 

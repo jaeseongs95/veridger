@@ -53,7 +53,7 @@ class TransportTest {
     @Test
     @DisplayName("MCC-014: initialize over Streamable HTTP announces tools.listChanged and a session id")
     void initializeAnnouncesListChangedAndASession(RawHttp http) {
-        Reply reply = http.initialize(BEARER);
+        Reply reply = http.initializeOnly(BEARER);
         InitializeResult result = http.initializeResult(reply);
 
         assertThat(reply.status()).isEqualTo(200);
@@ -101,7 +101,7 @@ class TransportTest {
     @MethodSource("bearers")
     @DisplayName("MCC-015: no bearer and a wrong one are 401, the right one is 200")
     void theBearerDecides(Bearer bearer, RawHttp http) {
-        Reply reply = http.initialize(bearer.headers().toArray(new Header[0]));
+        Reply reply = http.initializeOnly(bearer.headers().toArray(new Header[0]));
 
         assertThat(reply.status()).isEqualTo(bearer.status());
     }
@@ -135,7 +135,7 @@ class TransportTest {
     void theHostHeaderIsChecked(HostHeader host, RawHttp http, ApplicationContext context) {
         int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
 
-        Reply reply = http.initialize(BEARER, Header.host(host.host().apply(port)));
+        Reply reply = http.initializeOnly(BEARER, Header.host(host.host().apply(port)));
 
         assertThat(reply.status()).isEqualTo(host.status());
     }
@@ -215,13 +215,16 @@ class TransportTest {
     @DisplayName("MCC-019: a malformed frame is a client error (never a 500), writes nothing, the server keeps serving")
     void aMalformedFrameIsAClientError(BadFrame frame, RawHttp http, McpSession session, Scenario scenario) {
         String sessionId = http.openSession(BEARER);
+        try {
+            Reply reply = http.postText("/mcp", frame.body().apply(session), BEARER, Header.session(sessionId));
+            Reply after = http.callTool(sessionId, "ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), BEARER);
 
-        Reply reply = http.postText("/mcp", frame.body().apply(session), BEARER, Header.session(sessionId));
-        Reply after = http.callTool(sessionId, "ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), BEARER);
-
-        assertThat(reply.status()).isBetween(400, 499);
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(after.status()).isEqualTo(200);
+            assertThat(reply.status()).isBetween(400, 499);
+            assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
+            assertThat(after.status()).isEqualTo(200);
+        } finally {
+            http.delete("/mcp", BEARER, Header.session(sessionId));
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ MCC-021
@@ -240,9 +243,13 @@ class TransportTest {
         String english = messages.getMessage("error.HOST_ATTESTATION_REQUIRED", null, Locale.ENGLISH);
         String korean = messages.getMessage("error.HOST_ATTESTATION_REQUIRED", null, Locale.KOREAN);
 
-        Reply reply = http.callTool(sessionId, "ledger_whoami", Calls.Whoami.withoutAttestation(), BEARER,
-                Header.language(language));
-        CallToolResult result = http.toolResult(reply);
+        CallToolResult result;
+        try {
+            result = http.toolResult(http.callTool(sessionId, "ledger_whoami", Calls.Whoami.withoutAttestation(), BEARER,
+                    Header.language(language)));
+        } finally {
+            http.delete("/mcp", BEARER, Header.session(sessionId));
+        }
 
         assertThat(korean).as("the Korean bundle must differ, or this case proves nothing").isNotEqualTo(english);
         assertThat(result.isError()).isTrue();
@@ -278,7 +285,7 @@ class TransportTest {
     void theOriginIsChecked(OriginHeader origin, RawHttp http) {
         Header[] headers = Stream.concat(Stream.of(BEARER), origin.headers().stream()).toArray(Header[]::new);
 
-        Reply reply = http.initialize(headers);
+        Reply reply = http.initializeOnly(headers);
 
         assertThat(reply.status()).isEqualTo(origin.status());
     }

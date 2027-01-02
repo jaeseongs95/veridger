@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.servlet.http.Cookie;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ class PageSizeChoiceTest {
         RequestContextHolder.resetRequestAttributes();
     }
 
-    private static void requestWithRows(String rows) {
+    private static void requestWithRows(@Nullable String rows) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new Cookie(Paging.ROWS_COOKIE, rows));
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -68,6 +69,16 @@ class PageSizeChoiceTest {
         }
         requestWithRows("10");
         assertThat(Paging.apiLimitOf(null)).isEqualTo(25);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8949")
+    @Test
+    @DisplayName("a cookie of the rows without a value is ignored")
+    void aCookieWithoutAValue() {
+        requestWithRows(null);
+
+        assertThat(Paging.limitOf(null)).isEqualTo(25);
+        assertThat(TestPages.resultLimit(null)).isEqualTo(10);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8658")

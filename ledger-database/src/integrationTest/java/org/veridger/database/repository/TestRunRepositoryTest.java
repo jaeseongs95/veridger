@@ -376,6 +376,18 @@ class TestRunRepositoryTest {
         assertThat(runs.lastResultsUpTo(project, cases, T0)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10837")
+    @Test
+    @DisplayName("where the project has fewer runs than are looked through first, the last results are not asked for a second time")
+    void fewRunsAreReadOnce() {
+        published(1, milestone, List.of(result(0, TestOutcome.PASS)));
+        published(2, milestone, List.of(result(1, TestOutcome.PASS)));
+        ctx.spy().clear();
+
+        assertThat(runs.lastResultsUpTo(project, cases, T0.plusSeconds(200))).containsOnlyKeys(cases.get(0), cases.get(1));
+        assertThat(ctx.spy().statements()).as("the newest runs, then their results").hasSize(2);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7473")
     @Test
     @DisplayName("the published results of a case across the milestones of a project are the newest run first, before a run number; "

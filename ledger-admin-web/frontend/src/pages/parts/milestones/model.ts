@@ -35,6 +35,9 @@ export interface Readiness {
   testsPassed: number;
 }
 
+/** Whether a milestone is still to be closed and nothing keeps it from that or from being closed empty. */
+export const showsReadiness = (m: Readiness) => m.status === "ACTIVE" && m.readinessState !== "BLOCKED";
+
 /** The tests that the issues and tasks of a milestone need; only the page of one milestone gets them. */
 export interface ItemTests {
   total: number;

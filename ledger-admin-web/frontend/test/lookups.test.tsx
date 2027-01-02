@@ -3,7 +3,7 @@
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { router } from "@inertiajs/react";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { choose, dialog, held, type Opened, openPage, openPart, sample, settled, severalFilter, withProps } from "./page";
@@ -41,7 +41,7 @@ test.each(["desktop", "tablet", "phone"] as const)("a filter chosen before the a
 }));
 
 test("a filter chosen after a failed request starts from what the page shows", veridgerCase("PG_LEDGER_MCP-TC-INT-10798", async () => {
-  const off = router.on("networkError", () => false);
+  onTestFinished(router.on("networkError", () => false));
   const { user, sent, answer } = await openPage("issues");
   answer(() => Promise.reject(new Error("connection lost")));
 
@@ -52,7 +52,6 @@ test("a filter chosen after a failed request starts from what the page shows", v
 
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(asked(sent[1]!.url).getAll("status")).toEqual([]);
-  off();
 }));
 
 test.each(["desktop", "tablet"] as const)("the ticks of a list of choices are shown at once and asked for when it closes, on a %s", veridgerCase("PG_LEDGER_MCP-TC-INT-10799", async (device) => {

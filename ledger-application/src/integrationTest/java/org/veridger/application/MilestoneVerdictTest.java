@@ -178,6 +178,23 @@ class MilestoneVerdictTest {
         assertThat(listStatements(s)).isEqualTo(list);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10838")
+    @Test
+    @DisplayName("a listing that picks no milestone reads the milestones and no counts of any")
+    void aListingOfNoneReadsNoCounts(Scenario s) {
+        TestRuns.enable(s, "18.9.0");
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        s.ctx().spy().clear();
+        milestones.list(s.projectId(), true);
+        List<String> list = List.copyOf(s.ctx().spy().statements());
+        s.ctx().spy().clear();
+
+        MilestoneService.Listing listing = milestones.listing(s.projectId(), _ -> false);
+
+        assertThat(listing.readiness()).isEmpty();
+        assertThat(s.ctx().spy().statements()).isEqualTo(list);
+    }
+
     private static List<String> workspaceStatements(Scenario s, String milestoneId) {
         s.ctx().spy().clear();
         s.bean(MilestoneWorkspaceScreens.class).page(new MilestoneWorkspaceScreens.WorkspaceRequest(s.projectId(),

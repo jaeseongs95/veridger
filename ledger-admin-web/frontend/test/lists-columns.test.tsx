@@ -68,6 +68,7 @@ test(
       "a new column follows the one before it",
     ).toEqual(["owner", "status", "id", "new", "title"]);
     expect(read("title~1.id~99999").widths, "a column is as wide as the person made it").toEqual({ title: MIN_WIDTH, id: 99999 });
+    expect(read(`title~${"9".repeat(400)}.id~90`).widths, "a number too long to be one is no width").toEqual({ id: 90 });
   }),
 );
 

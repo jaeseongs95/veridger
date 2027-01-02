@@ -56,7 +56,7 @@ function watchReload() {
   const present = window.location;
   Object.defineProperty(globalThis, "location", {
     configurable: true,
-    value: { href: present.href, origin: present.origin, pathname: present.pathname, search: present.search, hash: present.hash, reload },
+    value: { href: present.href, origin: present.origin, pathname: present.pathname, search: present.search, hash: present.hash, toString: () => present.href, reload },
   });
   return reload;
 }
