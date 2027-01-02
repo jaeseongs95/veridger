@@ -1,0 +1,1 @@
+import{r}from"./rolldown-runtime-BLXQ4ufn.js";import{Fr as t,Pr as n}from"./packages-DUUKbDUH.js";var e=r(t(),1),i=r(n(),1);function a(){let r=e.useRef(null);return{onFocus:t=>{t.currentTarget.contains(t.target)&&(r.current=t.target)},back:t=>{i.flushSync(t),r.current?.focus()}}}export{a as t};

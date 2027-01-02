@@ -1,0 +1,1 @@
+import{n,r,t}from"./milestones-DpmJfTNo.js";import{Bn as e}from"./packages-DUUKbDUH.js";var i=e();function a(){return i.jsx(n,{children:i.jsxs(`div`,{className:`space-y-8`,children:[i.jsx(t,{className:`grid-cols-2 xl:grid-cols-3`}),i.jsx(r,{})]})})}export{a as default};

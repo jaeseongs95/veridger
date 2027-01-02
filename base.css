@@ -1,4 +1,4 @@
-/* The colours are the ones of the Veridger admin web (styles.css, v18.4.0); the band takes the indigo of its logo. */
+/* The colours are the ones of the Veridger admin web (styles.css, v18.4.2); the band takes the indigo of its logo. */
 :root{color-scheme:light dark;
 --bg:light-dark(#fff,#0d0d0f);--soft:light-dark(#f4f4f5,#151518);--line:light-dark(#e4e4e7,#2a2a30);--ink:light-dark(#18181b,#ededf0);--muted:light-dark(#5d5d66,#a3a3ad);
 --accent:light-dark(#2456d6,#8fb0ff);--good:light-dark(#11703f,#63d297);--bad:light-dark(#b4232a,#ff9191);

@@ -1,1 +1,0 @@
-import{D as e,n,p as t}from"./button-BKr0drFN.js";import{r}from"./layout-Jt1bmLRe.js";var i=e(),a=()=>i.jsx(r,{title:t(`tests.disabled.title`),action:i.jsx(n,{href:`/projects`,children:t(`tests.disabled.enableLink`)}),children:t(`tests.disabled.body`)});export{a as t};

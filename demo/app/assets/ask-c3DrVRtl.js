@@ -1,0 +1,1 @@
+import{bn as e}from"./console-5L1a6KRq.js";async function t(e){return e.redirected&&new URL(e.url).pathname===`/login`?!0:e.status===401&&(await e.clone().json().catch(()=>null))?.code!==`PASSKEY_ASSERTION_INVALID`}async function n(n,r){let i=await fetch(n,r);return await t(i)&&e(),i}export{n as t};

@@ -1,0 +1,1 @@
+import{C as e,dn as t,zn as n}from"./console-5L1a6KRq.js";import{Bn as r}from"./packages-DUUKbDUH.js";var i=r(),a=()=>i.jsx(e,{title:n(`tests.disabled.title`),action:i.jsx(t,{href:`/projects`,children:n(`tests.disabled.enableLink`)}),children:n(`tests.disabled.body`)});export{a as t};

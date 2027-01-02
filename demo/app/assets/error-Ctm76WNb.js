@@ -1,1 +1,0 @@
-import{D as e,b as n}from"./button-BKr0drFN.js";import{r}from"./shared-BP0Wmvdd.js";import{t}from"./error-DE5X6l4d.js";var i=e();function a(){let{props:e}=n();return t.withoutMenu?.(e)?i.jsx(t,{}):i.jsx(`main`,{id:r,tabIndex:-1,className:`px-4 pt-4 pb-28 outline-none`,children:i.jsx(t,{})})}a.withoutMenu=t.withoutMenu;export{a as default};

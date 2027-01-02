@@ -1,5 +1,5 @@
-// The demo has no server. This file answers the requests of the Veridger admin web (v18.4.0, the files in app/) from
-// responses that were recorded on a running v18.3.0 with fictional data and then brought to the shape of v18.4.0. It filters
+// The demo has no server. This file answers the requests of the Veridger admin web (v18.4.2, the files in app/) from
+// responses that were recorded on a running v18.3.0 with fictional data and then brought to the shape of v18.4.2. It filters
 // recorded lists itself; every write is refused with a notice.
 (() => {
   const listed = {
@@ -44,6 +44,7 @@
       return this.filtered(address, k);
     }
     filtered(address, { path, all }) {
+      if (path === '/' && all.some(([n]) => n === 'attentionKind')) return this.attention(address, all);
       const rules = listed[path];
       if (!rules) return null;
       const asked = {}, rest = [];
@@ -85,6 +86,27 @@
       }
       page.url = address;
       return page;
+    }
+    // the overview narrowed to one kind of its queue
+    attention(address, all) {
+      const kind = all.find(([n]) => n === 'attentionKind')[1];
+      const page = this.find('/?' + new URLSearchParams(all.filter(([n]) => n !== 'attentionKind')));
+      if (!page) return null;
+      const { props } = page;
+      props.selectedAttentionKind = kind;
+      props.selectedAttentionAllHref = props.attentionHrefs[kind];
+      props.console.attentionItems = props.console.attentionItems.filter(item => item.kind === kind);
+      page.url = address;
+      return page;
+    }
+    // the part of a list of cases after the first "from" of it, which a page asks for when its list is turned past what it holds
+    cases(address) {
+      const [path, query = ''] = address.split('?'), asked = new URLSearchParams(query);
+      const issue = path.match(/^\/issues\/([^/]+)\/cases$/), task = path === '/tasks/cases' && asked.get('id');
+      if (!issue && !task) return null;
+      const page = this.find(issue ? '/issues/' + issue[1] : '/tasks/detail?id=' + task);
+      if (!page) return null;
+      return page.props.testsCard[asked.get('met') === 'true' ? 'metCases' : 'unmetCases'].slice(+asked.get('from'));
     }
     search(address) {
       const query = new URLSearchParams(address.split('?')[1]), q = (query.get('q') || '').trim().toLowerCase();
@@ -158,9 +180,9 @@
   });
   window.demoDepth = depth;
   window.XMLHttpRequest = class {
-    constructor() { this.upload = {}; this.status = 0; this.response = this.responseText = ''; this.heads = ''; }
+    constructor() { this.upload = {}; this.status = 0; this.response = this.responseText = ''; this.heads = ''; this.sent = {}; }
     open(method, url) { this.method = method.toUpperCase(); this.url = String(url).replace(location.origin, ''); }
-    setRequestHeader() {}
+    setRequestHeader(name, value) { this.sent[name] = value; }
     getAllResponseHeaders() { return this.heads; }
     getResponseHeader(n) { return n.toLowerCase() === 'x-inertia' && this.heads ? 'true' : null; }
     abort() { if (this.over) return; this.over = true; this.onabort?.(); }
@@ -168,7 +190,8 @@
       this.over = true; this.status = 200; this.responseURL = page.url;
       this.heads = 'content-type: application/json\r\nx-inertia: true\r\nvary: X-Inertia\r\n';
       this.response = this.responseText = JSON.stringify(page);
-      this.onload?.(); tell(page.url);
+      this.onload?.();
+      if (this.sent.Purpose !== 'prefetch') tell(page.url); // a page fetched ahead is not shown yet
     }
     send(body) {
       setTimeout(() => {
@@ -182,8 +205,10 @@
           }
           say('write'); return this.abort();
         }
-        const page = server.find(this.url);
+        // the page asks for itself again, for example after Back: its address is that of this file, so the history names the page
+        const page = server.find(this.sent['X-Veridger-Check'] && history.state?.page?.url || this.url);
         if (page) return this.answer(page);
+        if (this.sent.Purpose === 'prefetch') { this.over = true; return this.onerror?.(); } // nobody asked for it, so nothing is said
         say(/download/.test(this.url) ? 'file' : 'page'); this.abort();
       }, 60);
     }
@@ -193,7 +218,10 @@
     const url = String(input.url || input).replace(location.origin, '');
     if (!url.startsWith('/')) return net(input, init);
     if (url.startsWith('/api/search')) return Response.json(server.search(url));
-    say((init?.method || 'GET') === 'GET' ? 'page' : 'write');
+    const read = (init?.method || 'GET') === 'GET';
+    const found = read && (server.cases(url) || server.find(url)); // further cases of a list, or a file opened from the list
+    if (found) return Response.json(found);
+    say(read ? 'page' : 'write');
     throw new DOMException('the demo has no server', 'AbortError');
   };
   // a link that the pages leave to the browser would ask a server
@@ -231,7 +259,7 @@
     document.body.prepend(first);
     if (given.t) document.documentElement.dataset.theme = given.t;
     hideVersion(data.app.version);
-    await import('./app/assets/main-3_NQ_uqg.js');
+    await import('./app/assets/main-CYWCg0F6.js');
     tell(page.url);
   };
 })();
