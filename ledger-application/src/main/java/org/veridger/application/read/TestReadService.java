@@ -144,17 +144,6 @@ public class TestReadService {
             boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links,
             @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes,
             RecordChecks.@Nullable Coverage records, int metLater) {
-
-        /** A view that says nothing of cases that a later milestone met. */
-        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
-                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
-                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
-                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links,
-                @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes,
-                RecordChecks.@Nullable Coverage records) {
-            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
-                    tags, coverage, purposes, records, 0);
-        }
     }
 
     private final ProjectRepository projects;

@@ -97,7 +97,7 @@ public class TestCaseReads {
         Set<String> shown = new HashSet<>(readable);
         shown.add(project);
         return new View("case", project, null, null, caseRows.checked(found, shown), null, null, null,
-                null, null, false, null, null, null, null, null, null);
+                null, null, false, null, null, null, null, null, null, 0);
     }
 
     View tagList(String project, int limit, @Nullable String cursor) {
@@ -107,6 +107,6 @@ public class TestCaseReads {
         Page<TagRow> page = TestViewPages.page(cursors, tags.page(project, after, limit + 1), limit, filter,
                 t -> new TagRow(t.code(), t.name(), t.state().token(), t.version()), TestTagRepository.Tag::code);
         return new View("tags", project, null, null, null, null, null, null, null, null, page.truncated(),
-                page.nextCursor(), null, page.items(), null, null, null);
+                page.nextCursor(), null, page.items(), null, null, null, 0);
     }
 }

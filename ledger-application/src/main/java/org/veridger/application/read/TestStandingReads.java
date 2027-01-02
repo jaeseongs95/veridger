@@ -62,7 +62,7 @@ public class TestStandingReads {
         String milestoneId = row.milestoneId();
         if (milestoneId == null) {
             return new View("links", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
-                    false, null, row, null, null, null, null);
+                    false, null, row, null, null, null, null, 0);
         }
         TestViewPages.Filter filter = TestViewPages.Filter.of(project, milestoneId, "links", row.id(), false);
         String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
@@ -73,6 +73,6 @@ public class TestStandingReads {
         Page<GapRow> page = TestViewPages.page(cursors, rows, limit, filter, caseRows.gapRows(project, rows), Map.Entry::getKey);
         return new View("links", project, milestoneId,
                 TestTally.of(inScope.values()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), row, null, null, null, null);
+                page.items(), page.truncated(), page.nextCursor(), row, null, null, null, null, 0);
     }
 }
