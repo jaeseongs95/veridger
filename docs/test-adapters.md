@@ -19,8 +19,8 @@ Every release from 18.2.0 on provides the adapter of each language as a package 
 The files of a [release](https://github.com/jaeseongs95/veridger/releases) need no login, and `SHA256SUMS` signs them (see [Verifying a release](installation.md#verifying-a-release)). The three files are part of a release from 18.2.0 on.
 
 ```sh
-npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.4.3.tgz
-pip install ./veridger_pytest-18.4.3-py3-none-any.whl
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.4.4.tgz
+pip install ./veridger_pytest-18.4.4-py3-none-any.whl
 ```
 
 GitHub Packages asks for a login also for a public package: the name of your account and a token with the scope `read:packages`, or `GITHUB_TOKEN` in a workflow. For Gradle:
@@ -132,7 +132,7 @@ Numbers:
 Both files are the Veridger test manifest v3: UTF-8, one JSON object on each line, the first line a header. [Test result files](administration.md#test-result-files) describes the format; version 2 is not accepted any more.
 
 ```
-{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.4.3","suite":"backend","variant":"ubuntu"}
+{"format_version":3,"kind":"header","tool":"veridger-junit5-adapter","tool_version":"18.4.4","suite":"backend","variant":"ubuntu"}
 {"format_version":3,"kind":"test","name":"org.shop.CartTest.adds(int)","case_kind":"UNIT","case_ids":["SHOP-TC-UNIT-0001"],"framework":"junit5","path":"src/test/java/org/shop/CartTest.java"}
 {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"FAIL","part_count":2,"parts":[{"name":"[2] qty=2","outcome":"FAIL","message":"expected 2 but was 1"},{"name":"[1] qty=1","outcome":"PASS"}]}
 ```
@@ -194,7 +194,7 @@ class CartTest {
 | `veridger.run.id` | none | Name of the build, before the names of the files in the parts folder; the Gradle scripts set it |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source folders in which the paths are found, relative to the project root |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | `tool` of the header (default `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.4.3`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | `tool_version` of the header (default `18.4.4`) |
 
 The adapter reads a property as a configuration parameter of JUnit, so it may also stand in `junit-platform.properties`. A property wins over its environment variable.
 
@@ -207,7 +207,7 @@ Two Groovy scripts in `adapters/gradle/` connect the adapter:
 - `adapters/gradle/veridger-init.gradle` is given with `--init-script` and leaves the build scripts as they are.
 - `adapters/gradle/veridger-tests.gradle` is applied in a build script (`apply from:`) and set with the extension `veridgerTests`.
 
-Neither script adds a task. Both work on the test tasks of the build, also the ones that are registered late, and with the configuration cache and isolated projects. They put the adapter on the runtime class path of every source set but `main`, so a test task has it when it takes its class path from a source set; a task that does not is warned about. The annotations must also be there when the tests are compiled, so add the adapter to the test dependencies of the build: `testImplementation("org.veridger:ledger-test-adapter:18.4.3")`, or `testImplementation(files("path/to/ledger-test-adapter.jar"))` with the file of a release.
+Neither script adds a task. Both work on the test tasks of the build, also the ones that are registered late, and with the configuration cache and isolated projects. They put the adapter on the runtime class path of every source set but `main`, so a test task has it when it takes its class path from a source set; a task that does not is warned about. The annotations must also be there when the tests are compiled, so add the adapter to the test dependencies of the build: `testImplementation("org.veridger:ledger-test-adapter:18.4.4")`, or `testImplementation(files("path/to/ledger-test-adapter.jar"))` with the file of a release.
 
 A test task with the adapter always runs: it is never up to date and never taken from the build cache, so the results come from a run of now. Each JVM of the task writes its own files to `<build folder>/veridger/parts/<task>`, and the task empties that folder before it runs. A build locks `<build folder>/veridger/parts.lock` from before a task empties its parts folder until the last task that uses it ends, so another build of the same project fails with an error instead of mixing the results; run `tests-join` after the build has ended. The build also fails when `parts` or the folder of a task is a link, or when the lock file cannot be opened.
 
@@ -245,7 +245,7 @@ The list has the tests of the tasks that ran, with their own tag filters.
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=18.4.3 -Dpackaging=jar
+  -Dversion=18.4.4 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-discover

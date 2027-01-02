@@ -17,7 +17,7 @@ from typing import Any, NoReturn, TypeVar
 _F = TypeVar("_F", bound=Callable[..., Any])
 _C = TypeVar("_C", bound=type)
 
-SDK_VERSION = "18.4.3"
+SDK_VERSION = "18.4.4"
 
 _CASE_IDS_ATTR = "__veridger_case_ids__"
 _KIND_ATTR = "__veridger_kind__"
