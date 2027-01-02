@@ -155,6 +155,11 @@ public class TestCaseRepository {
 
     private static final int BATCH = 1000;
 
+    /** Locks the rows of these cases one after the other, in the order given, without altering them. */
+    public void pinRows(Collection<String> ids) {
+        ids.forEach(id -> jdbc.sql("UPDATE test_case SET version = version WHERE id = :id").param("id", id).update());
+    }
+
     /**
      * The enabled links of a milestone, each with what the rules of a test scope see of its case when the case is active: the links
      * are read and then only their cases, each by its id. The case is read by a scalar subquery and not by a join: to weigh a join

@@ -34,7 +34,7 @@ class BatchMilestonePins {
 
     /** The records that own a test scope. */
     private static final HistoryEntity[] SCOPE_OWNERS = {HistoryEntity.ISSUE, HistoryEntity.TASK};
-    /** The records whose completion reads every milestone that holds them ({@link CoverageGate#pin}). */
+    /** The records whose completion reads every milestone that holds them ({@link CoverageGate#milestones}). */
     private static final HistoryEntity[] COMPLETED_IN_MILESTONES =
             {HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK};
 
