@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
@@ -87,6 +88,18 @@ class AclAccessTest {
             assertThatThrownBy(() -> AclAccess.keepsOutInherited(folder)).isInstanceOf(IOException.class)
                     .hasMessageContaining("no ACLs");
         }
+    }
+
+    @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA05")
+    @DisplayName("neither asking nor keeping out what the folders above give goes through a link to a folder")
+    void inheritanceRefusesALink(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+        Path link = temp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, folder);
+
+        assertThatThrownBy(() -> PinnedDirectory.keepOutInherited(link)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> PinnedDirectory.keepsOutInherited(link)).isInstanceOf(PathGuards.LinkException.class);
     }
 
     @Test
