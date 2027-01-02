@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { label } from "@/lib/labels";
-import { choose, dialog, openPage, type PageData, sample, severalFilter, withProps } from "./page";
+import { choose, dialog, held, openPage, type PageData, sample, severalFilter, withProps } from "./page";
 
 veridgerKind("INT");
 
@@ -234,4 +234,79 @@ test("a recent range of dates is applied by its one button, and the sheet of a p
   await waitFor(() => expect(page.sent).toHaveLength(1));
   const reset = asked(page.sent[0]!.url).searchParams;
   expect([reset.get("state"), reset.get("attention"), reset.get("project")]).toEqual([null, null, "STUDIO"]);
+}));
+
+/** The tasks or issues of a phone with the sheet of the filters, against a server whose answers stay on their way. */
+async function filtersOnTheirWay(name: string, props: Record<string, unknown> = {}) {
+  const page = await openPage(name, { device: "phone", props });
+  const answer = held();
+  page.answer(() => answer.reply);
+  const sheet = async () => {
+    await page.user.click(screen.getByRole("button", { name: /^Filters/ }));
+    return dialog("Filters");
+  };
+  const apply = async (box: HTMLElement, sent: number) => {
+    await page.user.click(within(box).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(page.sent).toHaveLength(sent));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return asked(page.sent[sent - 1]!.url).searchParams;
+  };
+  return { ...page, sheet, apply };
+}
+
+test("on a phone a range of dates that is on its way stays when the sheet is opened again for another filter", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE01", async () => {
+  const { user, sheet, apply } = await filtersOnTheirWay("issues");
+
+  let box = await sheet();
+  await user.type(within(box).getByLabelText("Start date"), "2026-11-01");
+  const first = await apply(box, 1);
+  box = await sheet();
+  expect((within(box).getByLabelText("Start date") as HTMLInputElement).value).toBe("2026-11-01");
+  await choose(user, severalFilter("Status", within(box)), label("issueStatus", "OPEN"));
+  const second = await apply(box, 2);
+
+  expect(second.getAll("status")).toEqual(["OPEN"]);
+  for (const name of ["dateField", "dateFrom", "dateZone"]) expect(second.get(name), name).toBe(first.get(name));
+  expect(second.get("dateFrom")).toBe("2026-11-01");
+}));
+
+test("on a phone a choice of several values adds to the one that is on its way", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE02", async () => {
+  const { user, sheet, apply } = await filtersOnTheirWay("issues");
+
+  let box = await sheet();
+  await choose(user, severalFilter("Status", within(box)), label("issueStatus", "OPEN"));
+  await apply(box, 1);
+  box = await sheet();
+  await choose(user, severalFilter("Status", within(box)), label("issueStatus", "VERIFIED"));
+  const second = await apply(box, 2);
+
+  expect(second.getAll("status").toSorted()).toEqual(["OPEN", "VERIFIED"]);
+}));
+
+test("on a phone a date that the person empties is taken out of the filters", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE03", async () => {
+  const issues = await sample("issues");
+  const { user, sheet, apply } = await filtersOnTheirWay("issues", { dates: { ...(issues.props.dates as object), dateFrom: "2026-11-01", dateField: "created" } });
+
+  const box = await sheet();
+  await user.clear(within(box).getByLabelText("Start date"));
+  const sent = await apply(box, 1);
+
+  expect([sent.get("dateFrom"), sent.get("dateField"), sent.get("dateZone")]).toEqual([null, null, null]);
+}));
+
+test("the popover of dates of a desktop does not undo a reset that is on its way", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE04", async () => {
+  const issues = await sample("issues");
+  const { user, sent, answer } = await openPage("issues", { props: { dates: { ...(issues.props.dates as object), dateFrom: "2026-11-01", dateField: "created" } } });
+  const reply = held();
+  answer(() => reply.reply);
+
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: /^2026-11-01/ }));
+  const popover = await screen.findByRole("dialog", { name: "Date range" });
+  expect((within(popover).getByLabelText("Start date") as HTMLInputElement).value).toBe("");
+  await user.click(within(popover).getByRole("button", { name: "Apply" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  expect(sent).toHaveLength(1);
 }));

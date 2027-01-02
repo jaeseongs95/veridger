@@ -2,12 +2,13 @@
 import { Head, usePage } from "@inertiajs/react";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { askedFor } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import type { Query } from "@/lib/links";
 import { SearchBox } from "@/records/controls";
 import { useDates } from "@/records/dates";
-import { chosenOf, useFilters, valueText } from "@/records/filters";
+import { chosenOf, isActive, useFilters, valueText, withAsked } from "@/records/filters";
 import { Pager } from "@/records/pager";
 import { Button, ButtonLink } from "@/ui/button";
 import { Choices } from "@/ui/choices";
@@ -203,16 +204,23 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
 }
 
 function FilterSheet({
-  filters,
+  path,
+  filters: shownByPage,
+  narrowed,
   onClose,
   onApply,
   onReset,
 }: {
+  path: string;
   filters: Filter[];
+  narrowed: boolean;
   onClose: () => void;
   onApply: (changed: Query) => void;
-  onReset?: () => void;
+  onReset: () => void;
 }) {
+  // opened while a filter is on its way, the fields start from what was asked for, not from the page that is still shown
+  const [asked] = useState(() => askedFor(path));
+  const filters = shownByPage.map((filter) => withAsked(filter, asked));
   const [values, setValues] = useState<Query>({});
   const id = useId();
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
@@ -246,7 +254,7 @@ function FilterSheet({
         onKeyDown={holdComposingEnter}
         onSubmit={(event) => {
           event.preventDefault();
-          onApply({ ...values, ...(dates ? range.values : {}) });
+          onApply({ ...values, ...(range.touched ? range.values : {}) });
         }}
       >
         {filters.map((filter) => {
@@ -294,7 +302,7 @@ function FilterSheet({
           <Button type="submit" form={id} look="primary" className="flex-1">
             {t("ui.apply")}
           </Button>
-          {onReset && <Button onClick={onReset}>{t("common.resetFilters")}</Button>}
+          {(narrowed || filters.some(isActive)) && <Button onClick={onReset}>{t("common.resetFilters")}</Button>}
         </DialogFooter>
       </form>
     </Dialog>
@@ -342,20 +350,18 @@ function Filters(props: FiltersProps) {
       )}
       {sheet && (
         <FilterSheet
+          path={props.path}
           filters={filters}
+          narrowed={narrowed}
           onClose={() => setSheet(false)}
           onApply={(changed) => {
             setSheet(false);
             open(changed);
           }}
-          onReset={
-            narrowed
-              ? () => {
-                  setSheet(false);
-                  reset();
-                }
-              : undefined
-          }
+          onReset={() => {
+            setSheet(false);
+            reset();
+          }}
         />
       )}
     </div>
