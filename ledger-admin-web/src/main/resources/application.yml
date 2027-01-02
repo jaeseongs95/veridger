@@ -6,6 +6,11 @@ spring:
     basename: messages/ledger-errors,messages/ledger-subjects,messages/ledger-reasons,messages/admin
     fallback-to-system-locale: false
     encoding: UTF-8
+  mvc:
+    formcontent:
+      filter:
+        # No page or API sends a form with PUT, PATCH or DELETE, and this filter reads such a body in front of the sign-in.
+        enabled: false
   web:
     error:
       whitelabel:
