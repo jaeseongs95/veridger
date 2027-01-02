@@ -31,7 +31,7 @@ class RecordCoverageOutputsTest {
                 List.of(new RecordChecks.OfKind(HistoryEntity.TASK, List.of(row), Map.of(), List.of())));
 
         TestOutputs.RecordKind kind = Objects.requireNonNull(TestOutputs.of(new TestReadService.View("coverage", "p", "m", null,
-                null, null, null, null, null, null, false, null, null, null, null, null, coverage)).recordCoverage()).getFirst();
+                null, null, null, null, null, null, false, null, null, null, null, null, coverage, 0)).recordCoverage()).getFirst();
 
         assertThat(kind.returnedResults()).isEqualTo(2);
         assertThat(kind.records()).singleElement().extracting(TestOutputs.RecordRow::returnedResults).isEqualTo(2);
@@ -48,7 +48,7 @@ class RecordCoverageOutputsTest {
                 List.of(new RecordEvidence.LastResult("A", "FAIL", "r-1", 3, "abc1234", at)));
 
         TestOutputs.Links answered = Objects.requireNonNull(TestOutputs.of(new TestReadService.View("links", "p", "m", null, null,
-                null, null, null, null, null, false, null, links, null, null, null, null)).links());
+                null, null, null, null, null, false, null, links, null, null, null, null, 0)).links());
 
         assertThat(answered.items()).singleElement().extracting(TestOutputs.Item::standing).isEqualTo("FAILED");
         assertThat(answered.lastResults()).containsExactly(new TestOutputs.CaseLastResult("A", "FAIL", "r-1", 3, "abc1234", at));
