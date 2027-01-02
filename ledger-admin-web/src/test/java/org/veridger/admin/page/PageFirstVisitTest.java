@@ -193,7 +193,7 @@ class PageFirstVisitTest {
         assertThat(JSON.readTree(body).at("/props/app/keep").asBoolean(true)).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8975")
     @ParameterizedTest
     @ValueSource(strings = {"oauth-consent", "oauth-ready"})
     @DisplayName("a page that carries a value that works once is not kept, also for the owner")

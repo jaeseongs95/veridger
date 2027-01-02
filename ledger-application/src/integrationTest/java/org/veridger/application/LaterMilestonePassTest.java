@@ -60,8 +60,8 @@ class LaterMilestonePassTest {
                 .findFirst().orElseThrow().testsUnmet();
     }
 
-    private static TestReadService.View gaps(Scenario s, String milestone) {
-        return s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, milestone, "gaps", null), Set.of());
+    private static TestReadService.View gapsOfTheEarlier(Scenario s) {
+        return s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, EARLIER, "gaps", null), Set.of());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10830")
@@ -86,7 +86,7 @@ class LaterMilestonePassTest {
                 .extracting(CatalogService.MilestoneView::testsUnmet).isEqualTo(0L);
         assertThat(Objects.requireNonNull(s.bean(StatsService.class)
                 .stats(StatsService.StatsQuery.of(s.projectId(), null, EARLIER)).readiness()).testsUnmet()).isZero();
-        TestReadService.View view = gaps(s, EARLIER);
+        TestReadService.View view = gapsOfTheEarlier(s);
         assertThat(view.gaps()).isEmpty();
         assertThat(view.metLater()).isEqualTo(1);
         assertThat(Objects.requireNonNull(view.tally()).notRun()).as("what happened in the milestone").isEqualTo(1);
@@ -104,7 +104,7 @@ class LaterMilestonePassTest {
         TestRuns.publish(s, LATER, "PASS", CASE);
 
         assertThat(unmet(s, EARLIER)).isEqualTo(1);
-        assertThat(gaps(s, EARLIER).gaps()).hasSize(1);
+        assertThat(gapsOfTheEarlier(s).gaps()).hasSize(1);
         Expect.fails(() -> close(s, EARLIER), TransitionCode.MILESTONE_NOT_READY);
     }
 

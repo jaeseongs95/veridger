@@ -4,6 +4,7 @@ package org.veridger.admin.page;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,9 +19,9 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.web.servlet.resource.DefaultResourceResolverChain;
 import org.springframework.web.servlet.resource.HttpResource;
 import org.springframework.web.servlet.resource.PathResourceResolver;
+import org.springframework.web.servlet.resource.ResourceResolverChain;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -86,9 +87,26 @@ class AcceptedEncodingResolverTest {
             }
         }
         Resource resource = Objects.requireNonNull(
-                new DefaultResourceResolverChain(List.of(new AcceptedEncodingResolver(), new PathResourceResolver()))
-                        .resolveResource(request, "a.js", List.of(new FileSystemResource(folder + "/"))));
+                new AcceptedEncodingResolver().resolveResource(request, "a.js",
+                        List.of(new FileSystemResource(folder + "/")), new FileAsItIs()));
         return resource instanceof HttpResource encoded
                 ? encoded.getResponseHeaders().getFirst(HttpHeaders.CONTENT_ENCODING) : null;
+    }
+
+    /** The rest of the chain: the file itself. */
+    private static final class FileAsItIs implements ResourceResolverChain {
+
+        private final PathResourceResolver files = new PathResourceResolver();
+
+        @Override
+        public @Nullable Resource resolveResource(@Nullable HttpServletRequest request, String requestPath,
+                List<? extends Resource> locations) {
+            return files.resolveResource(request, requestPath, locations, this);
+        }
+
+        @Override
+        public @Nullable String resolveUrlPath(String resourcePath, List<? extends Resource> locations) {
+            return files.resolveUrlPath(resourcePath, locations, this);
+        }
     }
 }

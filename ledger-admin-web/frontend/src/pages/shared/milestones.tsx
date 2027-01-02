@@ -16,7 +16,7 @@ import { Menu } from "@/ui/menu";
 import { Badge } from "@/ui/status";
 import { MilestoneForm } from "../parts/milestones/form";
 import { type Target, useLifecycle } from "../parts/milestones/lifecycle";
-import type { Readiness } from "../parts/milestones/model";
+import { type Readiness, showsReadiness } from "../parts/milestones/model";
 import { MilestoneRecords } from "../parts/milestones/records";
 
 interface Props {

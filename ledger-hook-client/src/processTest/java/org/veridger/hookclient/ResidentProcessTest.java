@@ -69,8 +69,8 @@ class ResidentProcessTest {
     void aProcessOfAnotherAccountIsNotTheProgram() {
         Optional<String> own = ProcessAccount.name();
         long start = processes.startOfCurrent();
-        assertThat(ResidentProcess.isWriter(own, start, start)).isTrue();
-        assertThat(ResidentProcess.isWriter(Optional.of(own.orElse("") + "-another"), start, start)).isFalse();
+        assertThat(ResidentProcess.isWriter(own.orElse(null), start, start)).isTrue();
+        assertThat(ResidentProcess.isWriter(own.orElse("") + "-another", start, start)).isFalse();
 
         // A test cannot start a process of another account, and one may see none (hidepid on Linux; Windows without the rights of
         // an administrator names no account but one's own). Where one is visible, what the platform says of it is checked too.
