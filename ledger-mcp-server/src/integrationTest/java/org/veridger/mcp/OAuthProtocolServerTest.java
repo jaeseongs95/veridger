@@ -142,7 +142,7 @@ class OAuthProtocolServerTest {
 
         TokenResponseBody full = tokens(clientId, null);
         assertThat(full.scope()).isEqualTo("mcp:tools offline_access");
-        Reply opened = rawHttp.initialize(Header.bearer(full.accessToken()));
+        Reply opened = rawHttp.initializeOnly(Header.bearer(full.accessToken()));
         assertThat(opened.status()).isEqualTo(200);
     }
 

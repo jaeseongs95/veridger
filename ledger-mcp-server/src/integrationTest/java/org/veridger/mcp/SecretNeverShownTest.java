@@ -88,8 +88,12 @@ class SecretNeverShownTest {
         requireNoSecret("a body that is not JSON-RPC, with a wrong bearer",
                 http.postText("/mcp", "{\"jsonrpc\":\"2.0\"}", Header.bearer(SECRET + "y")));
         String session = http.openSession(BEARER);
-        requireNoSecret("an unknown tool", http.callTool(session, "no_such_tool", java.util.Map.of(), BEARER));
-        requireNoSecret("the list of tools", http.listTools(session, BEARER));
+        try {
+            requireNoSecret("an unknown tool", http.callTool(session, "no_such_tool", java.util.Map.of(), BEARER));
+            requireNoSecret("the list of tools", http.listTools(session, BEARER));
+        } finally {
+            http.delete("/mcp", BEARER, Header.session(session));
+        }
 
         assertThat(seen).as("every path was asked").hasSize(9);
         assertThat(output.getAll()).as("the log of the server").contains("DEBUG").doesNotContain(SECRET)
