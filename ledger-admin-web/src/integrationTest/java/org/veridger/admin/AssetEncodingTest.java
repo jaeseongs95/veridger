@@ -65,13 +65,7 @@ class AssetEncodingTest {
     @Test
     @DisplayName("a page with the data of a person is not for a shared cache to keep")
     void aPageOfAPersonIsNotKeptByASharedCache() {
-        RealHttp http = new RealHttp(port);
-        RealHttp.Reply form = http.get("/login");
-        RealHttp.Reply login = http.postForm("/login", "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + form.csrf(),
-                "Cookie", RealHttp.cookie(form.sessionId().orElseThrow()));
-        String session = RealHttp.cookie(login.sessionId().orElseThrow());
-
-        RealHttp.Reply page = http.get("/", "Cookie", session);
+        RealHttp.Reply page = new RealHttp(port).get("/", "Cookie", signedIn());
 
         assertThat(page.status()).isEqualTo(200);
         assertThat(page.header("Cache-Control").orElseThrow()).contains("no-store").doesNotContain("public");
@@ -82,11 +76,7 @@ class AssetEncodingTest {
     @DisplayName("every answer of the admin web that is an HTML page tells a proxy not to change it (Cache-Control: no-transform), "
             + "still is not stored, and is compressed by the server")
     void anHtmlPageIsNotForAProxyToChange() throws Exception {
-        RealHttp http = new RealHttp(port);
-        RealHttp.Reply form = http.get("/login");
-        RealHttp.Reply login = http.postForm("/login", "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + form.csrf(),
-                "Cookie", RealHttp.cookie(form.sessionId().orElseThrow()));
-        String session = RealHttp.cookie(login.sessionId().orElseThrow());
+        String session = signedIn();
 
         try (TestHttp client = new TestHttp(Duration.ofMinutes(5))) {
             assertUnchangeable(client, page("GET", "/login"), 200);
@@ -96,6 +86,15 @@ class AssetEncodingTest {
             assertUnchangeable(client, page("POST", "/logout").header("Cookie", session)
                     .header("Content-Type", "application/x-www-form-urlencoded").body(""), 403);
         }
+    }
+
+    /** The cookie of a browser that signed in. */
+    private String signedIn() {
+        RealHttp http = new RealHttp(port);
+        RealHttp.Reply form = http.get("/login");
+        RealHttp.Reply login = http.postForm("/login", "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + form.csrf(),
+                "Cookie", RealHttp.cookie(form.sessionId().orElseThrow()));
+        return RealHttp.cookie(login.sessionId().orElseThrow());
     }
 
     /** A request as a browser that navigates sends it. */
