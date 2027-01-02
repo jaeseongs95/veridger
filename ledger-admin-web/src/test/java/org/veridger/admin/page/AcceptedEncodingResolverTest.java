@@ -31,7 +31,7 @@ class AcceptedEncodingResolverTest {
     @TempDir
     private Path folder;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8969")
     @ParameterizedTest(name = "[{0}] -> {1}")
     @CsvSource(delimiter = '|', nullValues = "-", value = {
             "br;q=0;                   | -",
@@ -63,7 +63,7 @@ class AcceptedEncodingResolverTest {
         assertThat(sent(accepted)).isEqualTo(coding);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8970")
     @ParameterizedTest(name = "[{0}] [{1}] -> {2}")
     @CsvSource(delimiter = '|', nullValues = "-", value = {
             "deflate | br     | br",

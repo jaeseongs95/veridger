@@ -71,7 +71,7 @@ class PageSizeChoiceTest {
         assertThat(Paging.apiLimitOf(null)).isEqualTo(25);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWB11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8949")
     @Test
     @DisplayName("a cookie of the rows without a value is ignored")
     void aCookieWithoutAValue() {

@@ -207,7 +207,7 @@ class CommitHygieneTest(unittest.TestCase):
             self.assertRegex(sha, r"^[0-9a-f]{40}$")
             self.assertTrue(findings, sha)
 
-    @veridger_case("PG_LEDGER_MCP-TC-UNIT-NEWC07")
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8972")
     def test_detects_a_broken_trailer(self) -> None:
         author = "Claude <noreply@anthropic.com>"
         session = "https://claude.ai/code/session_example"

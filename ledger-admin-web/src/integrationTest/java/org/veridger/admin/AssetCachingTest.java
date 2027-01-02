@@ -42,7 +42,7 @@ class AssetCachingTest {
         assertThat(cacheOf(browser, "/app/theme-init.js")).contains("max-age=3600", "public").doesNotContain("immutable");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10839")
     @Test
     @DisplayName("every answer for a file named after its content names Accept-Encoding in Vary exactly once: compressed, as it "
             + "is and not modified")

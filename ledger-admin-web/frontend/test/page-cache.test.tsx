@@ -456,7 +456,7 @@ test.each<[string, () => Response, boolean]>([
   ["is answered with 401", () => new Response("", { status: 401 }), false],
   ["is led to the sign-in page", () => Object.defineProperties(new Response(""), { redirected: { value: true }, url: { value: `${location.origin}/login` } }), false],
   ["is refused for a passkey that is not accepted", () => Response.json({ code: "PASSKEY_ASSERTION_INVALID" }, { status: 401 }), true],
-])("a request beside the pages that %s keeps the pages only if the sign-in has not ended", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD04", async (_, response, stays) => {
+])("a request beside the pages that %s keeps the pages only if the sign-in has not ended", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8953", async (_, response, stays) => {
   const disk = withDisk();
   await openedIssues();
   keepOne();
@@ -469,7 +469,7 @@ test.each<[string, () => Response, boolean]>([
   await vi.waitFor(() => expect(disk.pages.has("/kept-beside")).toBe(stays));
 }));
 
-test("a page request that is refused without a page forgets the kept pages", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD05", async () => {
+test("a page request that is refused without a page forgets the kept pages", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8954", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { user, answer, answered } = await openedIssues();
   keepOne();
@@ -481,7 +481,7 @@ test("a page request that is refused without a page forgets the kept pages", ver
   expect(stillKept()).toBe(false);
 }));
 
-test.each([true, false])("what was kept on the disk comes back only for the owner (%s)", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD06", async (owner) => {
+test.each([true, false])("what was kept on the disk comes back only for the owner (%s)", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8955", async (owner) => {
   const disk = withDisk();
   disk.pages.set("/kept-before", { component: "tasks", url: "/kept-before", props: {}, sessions: [], at: Date.now(), buster: "test en desktop" });
 
@@ -493,7 +493,7 @@ test.each([true, false])("what was kept on the disk comes back only for the owne
   });
 }));
 
-test("a page of one who is not the owner is not kept", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD07", async () => {
+test("a page of one who is not the owner is not kept", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8956", async () => {
   const tasks = await sample("tasks");
   const { user, answer, answered } = await openPage("issues", { app: { owner: false } });
   answer(() => ({ page: tasks }));
@@ -505,7 +505,7 @@ test("a page of one who is not the owner is not kept", veridgerCase("PG_LEDGER_M
   expect(keptPage(tasks.url)).toBeUndefined();
 }));
 
-test.each(["flashKey", "flashWarningKey"])("an answer that says something once (%s) is not kept", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD08", (name) => {
+test.each(["flashKey", "flashWarningKey"])("an answer that says something once (%s) is not kept", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8957", (name) => {
   const answer = answerOf("/said-once", "tasks");
 
   keepPage({ ...answer, props: { ...answer.props, [name]: "flash.saved" } }, askedNow());
@@ -513,7 +513,7 @@ test.each(["flashKey", "flashWarningKey"])("an answer that says something once (
   expect(keptPage("/said-once")).toBeUndefined();
 }));
 
-test("beyond the number that is kept, the page used longest ago goes, from memory and disk", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD09", async () => {
+test("beyond the number that is kept, the page used longest ago goes, from memory and disk", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8958", async () => {
   const disk = withDisk();
   const keep = (index: number) => keepPage(answerOf(`/many-${index}`, "tasks"), askedNow());
   for (let index = 0; index < KEPT_PAGES; index += 1) keep(index);
@@ -530,7 +530,7 @@ test("beyond the number that is kept, the page used longest ago goes, from memor
   });
 }));
 
-test("keeping a page takes out of the disk what has grown too old meanwhile", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD10", async () => {
+test("keeping a page takes out of the disk what has grown too old meanwhile", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8959", async () => {
   const disk = withDisk();
   vi.useFakeTimers({ toFake: ["Date"] });
   keepPage(answerOf("/grows-old", "tasks"), askedNow());
@@ -542,7 +542,7 @@ test("keeping a page takes out of the disk what has grown too old meanwhile", ve
   await vi.waitFor(() => expect([...disk.pages.keys()]).toEqual(["/new"]));
 }));
 
-test("a write that a page cannot take after its check failed is told as that, with the way to try again", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD11", async () => {
+test("a write that a page cannot take after its check failed is told as that, with the way to try again", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8960", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const attachments = await sample("attachments");
   const { user, answer } = await openPage(attachments);
@@ -559,7 +559,7 @@ test("a write that a page cannot take after its check failed is told as that, wi
   await waitFor(() => expect(screen.queryByText(t("navigation.failed"))).toBeNull());
 }));
 
-test("a write after the session ended is told as that", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD12", async () => {
+test("a write after the session ended is told as that", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8961", async () => {
   const signIn = await sample("login");
   const { answer } = await openedIssues();
   answer(() => ({ page: signIn }));
@@ -571,7 +571,7 @@ test("a write after the session ended is told as that", veridgerCase("PG_LEDGER_
   expect(screen.getByText(t("navigation.sessionExpired"))).toBeTruthy();
 }));
 
-test("a check that takes long is shown and what writes looks locked, without losing the focus", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD13", async () => {
+test("a check that takes long is shown and what writes looks locked, without losing the focus", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8962", async () => {
   const { answer } = await openPage("attachments");
   answer(() => held().reply);
   const button = save();
@@ -591,7 +591,7 @@ test("a check that takes long is shown and what writes looks locked, without los
   expect(button.matches(":disabled")).toBe(false);
 }));
 
-test("a navigation that a newer one replaced before it was sent is not sent", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD14", async () => {
+test("a navigation that a newer one replaced before it was sent is not sent", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8963", async () => {
   const { sent, answer, answered } = await kept();
   const specs = await sample("specs");
   answer(() => ({ page: specs }));
@@ -638,7 +638,7 @@ test.each<[string, () => Promise<unknown>]>([
     },
   ],
   ["the document opens at the sign-in page", () => openPage("login", { app: { signedIn: false }, storage: { [FOUND_KEY]: FOUND } })],
-])("the records found before are forgotten when %s", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD18", async (_, end) => {
+])("the records found before are forgotten when %s", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8974", async (_, end) => {
   await end();
 
   await waitFor(() => expect(localStorage.getItem(FOUND_KEY)).toBeNull());

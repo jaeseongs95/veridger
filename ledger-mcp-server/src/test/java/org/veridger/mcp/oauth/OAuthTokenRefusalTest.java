@@ -105,7 +105,7 @@ class OAuthTokenRefusalTest {
         verifyNoInteractions(unused);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8971")
     @Test
     @DisplayName("the Basic challenge is the same when the credentials stand in a later Authorization line")
     void everyAuthorizationLineIsRead() throws Exception {

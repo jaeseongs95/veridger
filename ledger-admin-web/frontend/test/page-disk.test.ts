@@ -61,7 +61,7 @@ test("after a clearing that failed, nothing is read until one succeeds", veridge
   expect(await readDisk(() => true)).toEqual([["/next", { page: 2 }]]);
 }));
 
-test("the disk holds no more than the number that is kept, and lets the oldest go", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD01", async () => {
+test("the disk holds no more than the number that is kept, and lets the oldest go", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8950", async () => {
   const now = Date.now();
   for (let index = 0; index <= KEPT_PAGES; index += 1) await writeDisk(`/p${index}`, { at: now - KEPT_PAGES + index }, generation());
 
@@ -70,14 +70,14 @@ test("the disk holds no more than the number that is kept, and lets the oldest g
   expect(disk.pages.has(`/p${KEPT_PAGES}`)).toBe(true);
 }));
 
-test("a write takes out what is older than a sign-in session can live", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD02", async () => {
+test("a write takes out what is older than a sign-in session can live", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8951", async () => {
   await writeDisk("/old", { at: Date.now() - MAX_AGE_MS }, generation());
   await writeDisk("/new", { at: Date.now() }, generation());
 
   expect([...disk.pages.keys()]).toEqual(["/new"]);
 }));
 
-test("a database that another tab holds is not waited for, and its late connection is closed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD03", async () => {
+test("a database that another tab holds is not waited for, and its late connection is closed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8952", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   disk.hold();
 

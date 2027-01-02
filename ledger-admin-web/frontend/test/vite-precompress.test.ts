@@ -21,7 +21,7 @@ test("each compressed form of a file gives back its bytes, and the same bytes gi
   expect(compressed(bytes)).toEqual(forms);
 }));
 
-test("the build writes a compressed form only where it is smaller than the file", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC08", () => {
+test("the build writes a compressed form only where it is smaller than the file", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8973", () => {
   const folder = mkdtempSync(join(tmpdir(), "veridger-precompress-"));
   try {
     mkdirSync(join(folder, "assets"));

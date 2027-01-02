@@ -629,7 +629,7 @@ class TestScopeReviewTest {
         Expect.fails(() -> complete(s, "task", task, version.getAsLong()), TransitionCode.ITEMS_NOT_RETURNED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10828")
     @Test
     @DisplayName("with both gates off, the completion of a task that owes items waits for a publication in the milestone of its "
             + "links and is refused when that publication fails a case of an item")
@@ -655,7 +655,7 @@ class TestScopeReviewTest {
         assertThat(outcome).contains(TransitionCode.ITEMS_NOT_RETURNED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10829")
     @Test
     @DisplayName("the completion of a specification that owes items waits for the retirement of a linked case that no milestone "
             + "holds and is refused")

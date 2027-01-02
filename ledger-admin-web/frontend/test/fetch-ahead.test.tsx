@@ -79,7 +79,7 @@ test("on a desktop the pages of the menu are fetched one after the other", verid
 
 const startAhead = (props: object) => started.push(fetchAhead({ ...props, app, errors: {} } as unknown as BaseProps, "desktop", []));
 
-test("on a cellular network nothing is fetched ahead: not the menu, not under a pointer, not at a touch", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD15", async () => {
+test("on a cellular network nothing is fetched ahead: not the menu, not under a pointer, not at a touch", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8964", async () => {
   withPointer();
   onNetwork({ type: "cellular" });
   const issues = await sample("issues");
@@ -97,7 +97,7 @@ test("on a cellular network nothing is fetched ahead: not the menu, not under a 
   expect(sent).toHaveLength(0);
 }));
 
-test("a desktop that does not say which network it is on fetches the menu and what is under the pointer", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD16", async () => {
+test("a desktop that does not say which network it is on fetches the menu and what is under the pointer", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8965", async () => {
   withPointer();
   onNetwork({});
   const issues = await sample("issues");
@@ -112,7 +112,7 @@ test("a desktop that does not say which network it is on fetches the menu and wh
   expect(sent.length).toBeGreaterThan(1);
 }));
 
-test("a network that changes counts from the next fetch", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD17", async () => {
+test("a network that changes counts from the next fetch", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8966", async () => {
   const network = Object.assign(new EventTarget(), { type: "cellular" });
   onNetwork(network);
   const issues = await sample("issues");

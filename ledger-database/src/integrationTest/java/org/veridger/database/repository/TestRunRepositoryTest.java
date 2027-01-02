@@ -376,7 +376,7 @@ class TestRunRepositoryTest {
         assertThat(runs.lastResultsUpTo(project, cases, T0)).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10837")
     @Test
     @DisplayName("where the project has fewer runs than are looked through first, the last results are not asked for a second time")
     void fewRunsAreReadOnce() {

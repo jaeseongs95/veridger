@@ -178,7 +178,7 @@ class MilestoneVerdictTest {
         assertThat(listStatements(s)).isEqualTo(list);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10838")
     @Test
     @DisplayName("a listing that picks no milestone reads the milestones and no counts of any")
     void aListingOfNoneReadsNoCounts(Scenario s) {

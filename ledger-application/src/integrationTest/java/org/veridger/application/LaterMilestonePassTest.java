@@ -64,7 +64,7 @@ class LaterMilestonePassTest {
         return s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, milestone, "gaps", null), Set.of());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10830")
     @Test
     @DisplayName("a case that a later closed milestone met is no unmet test of the earlier one: the screens, ledger_projects, "
             + "ledger_stats and ledger_tests agree and the earlier one closes")
@@ -96,7 +96,7 @@ class LaterMilestonePassTest {
                 .isEqualTo(MilestoneStatus.CLOSED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10831")
     @Test
     @DisplayName("a pass in a later milestone that is still active does not count for the earlier one")
     void aLaterActivePassDoesNotCount(Scenario s) {
@@ -108,7 +108,7 @@ class LaterMilestonePassTest {
         Expect.fails(() -> close(s, EARLIER), TransitionCode.MILESTONE_NOT_READY);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB05")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10832")
     @Test
     @DisplayName("a pass in an earlier closed milestone does not count for a later one")
     void anEarlierPassDoesNotCount(Scenario s) {
@@ -120,7 +120,7 @@ class LaterMilestonePassTest {
         Expect.fails(() -> close(s, LATER), TransitionCode.MILESTONE_NOT_READY);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10833")
     @Test
     @DisplayName("a case that the later closed milestone did not meet either keeps the earlier one blocked")
     void aLaterClosedFailureDoesNotCount(Scenario s) {
@@ -135,7 +135,7 @@ class LaterMilestonePassTest {
         Expect.fails(() -> close(s, EARLIER), TransitionCode.MILESTONE_NOT_READY);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB07")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10834")
     @Test
     @DisplayName("the later milestones are read for no row without unmet tests, and no case is read without a later milestone "
             + "that takes no work")

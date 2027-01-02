@@ -139,7 +139,7 @@ class HiddenHistoryIdsTest {
         assertThat(w.page(w.outsider(), null, key, 1)).isEqualTo(w.page(w.outsider(), null, near + "|nothing" + link.suffix(), 1));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWC09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10840")
     @Test
     @DisplayName("a same_site relation is a row of the project whose issue comes first, however its ends are named: a reader "
             + "of that project sees the other end hidden, a reader of the other project alone sees nothing of the row")

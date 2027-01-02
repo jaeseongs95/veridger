@@ -274,7 +274,7 @@ class TestScopeRepositoryTest {
         assertThat(scopes.holdersWithLinks(project, later, ids.getFirst())).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB08")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10835")
     @Test
     @DisplayName("the links of no kind of record are none, and nothing is asked for them")
     void noKindOfRecordHasNoLink() {
@@ -284,7 +284,7 @@ class TestScopeRepositoryTest {
         assertThat(spy.statements()).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB09")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10836")
     @Test
     @DisplayName("more tags than one statement takes match their links all the same, each once and in the order of the owner and of "
             + "their number")

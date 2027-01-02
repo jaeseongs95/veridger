@@ -159,7 +159,7 @@ class PageFirstVisitTest {
         assertThat(page(renderer(AdminMode.SETUP), "driver", trusted()).at("/props/app/keep").asBoolean(true)).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8967")
     @Test
     @DisplayName("only the owner is told to keep a page; a session that may only register a passkey is signed in and told not to")
     void onlyTheOwnerKeepsPages() {
@@ -178,7 +178,7 @@ class PageFirstVisitTest {
         assertThat(owner.path("keep").asBoolean(false)).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8968")
     @ParameterizedTest
     @ValueSource(strings = {"flashKey", "flashWarningKey"})
     @DisplayName("a page that holds a message of its own is not kept")
