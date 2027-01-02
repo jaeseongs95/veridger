@@ -30,6 +30,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SessionKey;
+import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.VisibleText;
 
@@ -49,10 +50,14 @@ class WorkParticipants {
     private final ReviewReversals reversals;
     private final LedgerJson json;
 
-    /** Whether the session worked on the issue or task, or reported it: then it does not judge it. */
+    /** Whether the session worked on the issue, specification or task, or reported it: then it does not judge it. */
     boolean tookPart(HistoryEntity entity, String id, SessionKey session) {
         if (entity == HistoryEntity.TASK) {
             return ofTask(rows.task(TaskId.of(id)), historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, id))
+                    .contains(session);
+        }
+        if (entity == HistoryEntity.SPEC) {
+            return ofSpec(rows.spec(SpecId.of(id)), historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.SPEC, id))
                     .contains(session);
         }
         return deliverableContributors(DeliverableTarget.ISSUE, id).contains(session)

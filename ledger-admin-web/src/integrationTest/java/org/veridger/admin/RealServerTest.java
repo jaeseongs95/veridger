@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.support.AdminServerTest;
+import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.CaughtSessions;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.EnrolmentCodes;
@@ -50,6 +51,17 @@ class RealServerTest {
 
     private RealHttp http() {
         return new RealHttp(port);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10845")
+    @Test
+    @DisplayName("a PUT to a JSON address with a form body that cannot be read is refused with 415, not answered with 500")
+    void aBrokenFormBodyIsRefusedAsAnUnsupportedType() {
+        Reply refused = http().putForm("/api/codes/PROJECT_KIND/none", "%zz", "Authorization",
+                "Bearer " + AdminTestSettings.TOKEN, "Accept", "application/json");
+
+        assertThat(refused.status()).as(refused.body()).isEqualTo(415);
+        assertThat(refused.body()).contains("HTTP_415");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7857")

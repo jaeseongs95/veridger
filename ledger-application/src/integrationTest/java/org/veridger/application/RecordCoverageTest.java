@@ -46,6 +46,8 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.ConsoleTransitionService;
+import org.veridger.application.write.CorrectCommand;
+import org.veridger.application.write.CorrectService;
 import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -59,12 +61,14 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -319,8 +323,157 @@ class RecordCoverageTest {
     }
 
     private static TransitionCommand ret(Scenario s, String spec, long version, String item) {
-        return new TransitionCommand(Scenario.uuid(), "spec", spec, version, "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null,
-                null, s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, List.of(item));
+        return ret(s, "spec", spec, version, null, item);
+    }
+
+    private static TransitionCommand ret(Scenario s, String entity, String id, long version, @Nullable List<@Nullable String> cases,
+            String item) {
+        return new TransitionCommand(Scenario.uuid(), entity, id, version, "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null,
+                null, s.archivedAttachment(Scenario.REVIEWER), null, null, null, cases, List.of(item));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10841")
+    @Test
+    @DisplayName("a corrected return no longer asks back the items that it named, for a specification and for a task, and the "
+            + "work can be completed")
+    void aCorrectedReturnAsksNoItemsBack(Scenario s) {
+        twoCases(s);
+        for (HistoryEntity kind : List.of(HistoryEntity.SPEC, HistoryEntity.TASK)) {
+            String entity = kind.token();
+            String id = completedShort(s, kind);
+            long first = sendBack(s, entity, id, keyOf("Ships"));
+            refusedForItem(s, entity, id, "Ships");
+            write(s, entity, id, "1. Pays\n2. Ships\n");
+            complete(s, entity, id);
+            long second = sendBack(s, entity, id, keyOf("Logs"));
+            refusedForItem(s, entity, id, "Logs");
+
+            long corrected = takeBack(s, Scenario.REVIEWER, first);
+
+            assertThat(askedItems(s, kind, id)).containsExactly("Logs");
+            assertThat(s.changes(corrected).entries().get("items_to_return")).isEqualTo(new Change(keyOf("Ships"), null));
+            refusedForItem(s, entity, id, "Logs");
+            takeBack(s, Scenario.REVIEWER, second);
+            assertThat(askedItems(s, kind, id)).isEmpty();
+            complete(s, entity, id);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10842")
+    @Test
+    @DisplayName("only a reviewer who took no part in the work, or the owner, takes back the items that a return asked for")
+    void onlyAReviewerOrTheOwnerTakesItemsBack(Scenario s) {
+        twoCases(s);
+        s.grant(Scenario.AUTHOR, s.projectId(), "verify");
+        for (HistoryEntity kind : List.of(HistoryEntity.SPEC, HistoryEntity.TASK)) {
+            String entity = kind.token();
+            String id = completedShort(s, kind);
+            long back = sendBack(s, entity, id, keyOf("Ships"));
+            int rows = s.history(kind, id).size();
+
+            // the session that did the work gets no way around it, whatever it may do in the project
+            Expect.fails(() -> takeBack(s, Scenario.AUTHOR, back), TransitionCode.SAME_SESSION);
+            Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR,
+                    CorrectCommand.of(Scenario.uuid(), back, Scenario.REASON)), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+            assertThat(askedItems(s, kind, id)).containsExactly("Ships");
+            assertThat(s.history(kind, id)).hasSize(rows);
+            takeBack(s, Scenario.REVIEWER, back);
+            assertThat(askedItems(s, kind, id)).isEmpty();
+
+            // the owner undoes a standing return at the console, which takes back what it asked for
+            complete(s, entity, id);
+            sendBack(s, entity, id, keyOf("Ships"));
+            s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), entity, id, versionOf(s, entity, id),
+                    "COMPLETED", Scenario.REASON, null, null);
+            assertThat(askedItems(s, kind, id)).isEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10843")
+    @Test
+    @DisplayName("a correction that names cases takes back only these cases and leaves the items asked back")
+    void aCorrectionOfCasesLeavesTheItems(Scenario s) {
+        twoCases(s);
+        String task = taskIn(s, "both asked back", "1. Pays\n2. Ships\n");
+        link(s, "task", task, TestRuns.caseId(s, "r::one"), 1);
+        // dropped is a case that leaves the scope before it is met: one without a result
+        TestRuns.sync(s, MILESTONE, "r::one", "r::two", "r::lost");
+        String lost = TestRuns.caseId(s, "r::lost");
+        batch(s, TestRuns.rule(s, "task", task, null, "CASE", lost), TestRuns.rule(s, "task", task, "EXCLUDE", "CASE", lost));
+        editTask(s, task, "1. Pays\n");
+        complete(s, "task", task);
+        long back = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                ret(s, "task", task, s.task(task).version(), List.of(lost), keyOf("Ships"))).historyId();
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+
+        long corrected = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
+                new CorrectCommand(Scenario.uuid(), back, Scenario.REASON, null, List.of(lost))).historyId();
+
+        assertThat(s.bean(TestCaseDemandRepository.class).ofOwner(new TestScopeRepository.Owner("TASK", task))).isEmpty();
+        assertThat(askedItems(s, HistoryEntity.TASK, task)).containsExactly("Ships");
+        assertThat(s.changes(corrected).entries()).containsEntry("cases_to_return", new Change(lost, null))
+                .doesNotContainKey("items_to_return");
+        refusedForItem(s, "task", task, "Ships");
+    }
+
+    private static void twoCases(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "test_gate", "N");
+        TestRuns.sync(s, MILESTONE, "r::one", "r::two");
+        TestRuns.publish(s, MILESTONE, "PASS", "r::one", "r::two");
+    }
+
+    /** A completed record whose text lost the items Ships and Logs; a case is linked to Pays and one to Ships. */
+    private static String completedShort(Scenario s, HistoryEntity kind) {
+        String text = "1. Pays\n2. Ships\n3. Logs\n";
+        String id = kind == HistoryEntity.SPEC ? specIn(s, "corrected", text) : taskIn(s, "corrected", text);
+        link(s, kind.token(), id, TestRuns.caseId(s, "r::one"), 1);
+        link(s, kind.token(), id, TestRuns.caseId(s, "r::two"), 2);
+        write(s, kind.token(), id, "1. Pays\n");
+        complete(s, kind.token(), id);
+        return id;
+    }
+
+    private static void write(Scenario s, String entity, String id, String text) {
+        if ("spec".equals(entity)) {
+            edit(s, id, text);
+        } else {
+            editTask(s, id, text);
+        }
+    }
+
+    private static long versionOf(Scenario s, String entity, String id) {
+        return "spec".equals(entity) ? s.spec(id).version() : s.task(id).version();
+    }
+
+    private static void complete(Scenario s, String entity, String id) {
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, completion(s, entity, id, versionOf(s, entity, id), null));
+    }
+
+    /** Returns the record for the item; only results that are published after the return count. */
+    private static long sendBack(Scenario s, String entity, String id, String item) {
+        long back = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                ret(s, entity, id, versionOf(s, entity, id), null, item)).historyId();
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TestRuns.publish(s, MILESTONE, "PASS", "r::one", "r::two");
+        return back;
+    }
+
+    private static long takeBack(Scenario s, String reviewer, long historyId) {
+        return s.bean(ReviewService.class).reviewCorrect(reviewer,
+                CorrectCommand.of(Scenario.uuid(), historyId, Scenario.REASON)).historyId();
+    }
+
+    private static void refusedForItem(Scenario s, String entity, String id, String item) {
+        assertThatThrownBy(() -> complete(s, entity, id)).isInstanceOfSatisfying(TransitionException.class, e -> {
+            assertThat(e.code()).isEqualTo(TransitionCode.ITEMS_NOT_RETURNED);
+            assertThat(e.details()).containsEntry("items", List.of(item));
+        });
+    }
+
+    private static List<String> askedItems(Scenario s, HistoryEntity kind, String id) {
+        return s.bean(TestItemRepository.class).demandsOf(new TestScopeRepository.Owner(kind.name(), id)).stream()
+                .map(TestItemRepository.Change::text).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10383")

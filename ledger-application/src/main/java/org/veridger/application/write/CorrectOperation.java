@@ -71,10 +71,12 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private final VerificationRepository verifications;
     private final AdrRepository adrs;
     private final CaseDemands demands;
+    private final ItemChecks itemChecks;
     private final WorkParticipants participants;
 
     CorrectOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, LedgerJson json,
-            VerificationRepository verifications, AdrRepository adrs, CaseDemands demands, WorkParticipants participants) {
+            VerificationRepository verifications, AdrRepository adrs, CaseDemands demands, ItemChecks itemChecks,
+            WorkParticipants participants) {
         super(tools, ReceiptOperation.CORRECT, CorrectResult.class);
         this.historyRows = historyRows;
         this.attachments = attachments;
@@ -82,6 +84,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         this.verifications = verifications;
         this.adrs = adrs;
         this.demands = demands;
+        this.itemChecks = itemChecks;
         this.participants = participants;
     }
 
@@ -345,7 +348,8 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             // the completion of the work reads the cases that were asked back holding the row of the work
             boolean asksBack = row.op() == HistoryOp.TRANSITION && !requestedBy(row, null).isEmpty();
             String primaryProject = pinAndAuthorize(ctx, plan.endpoints(), retraction || asksBack);
-            List<String> withdrawn = withdrawn(ctx, row, only);
+            Withdrawal withdrawal = withdrawal(ctx, row, only);
+            List<String> withdrawn = withdrawal.cases();
             if (retraction && (verifications.retraction(row.entityId()).isPresent()
                     || (ctx.isBatched() && !Objects.requireNonNull(ctx.batch()).claimRetraction(row.entityId())))) {
                 // a retracted record stays retracted: a new check is a new record
@@ -356,6 +360,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             if (!withdrawn.isEmpty()) {
                 changes = changes.with(TransitionOperation.CASES_TO_RETURN, String.join(", ", withdrawn), null);
             }
+            if (!withdrawal.items().isEmpty()) {
+                changes = changes.with(ItemChecks.ITEMS_TO_RETURN, String.join(", ", withdrawal.items()), null);
+            }
             HistoryWriter.Entry entry = HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
                     .withOwner(row.ownerKey()).withProject(projectId);
@@ -365,6 +372,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             }
             if (!withdrawn.isEmpty()) {
                 demands.withdraw(CaseDemands.owner(row.entity(), row.entityId()), withdrawn);
+            }
+            if (!withdrawal.items().isEmpty()) {
+                itemChecks.lift(row.entity(), row.entityId(), id);
             }
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
@@ -377,19 +387,28 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 : List.of();
     }
 
+    /** The items that the return of this row still asks for; none for any other row. */
+    private List<String> itemsAskedBy(HistoryEntry row) {
+        return row.entity() == HistoryEntity.SPEC || row.entity() == HistoryEntity.TASK
+                ? itemChecks.askedBy(row.entity(), row.entityId(), Objects.requireNonNull(row.id()))
+                : List.of();
+    }
+
+    /** What a correction takes back of what a return asked for: case numbers and item digests. */
+    private record Withdrawal(List<String> cases, List<String> items) {
+    }
+
     /**
-     * The cases whose request the correction takes back. Only a reviewer who took no part in the work can do that, and the owner
-     * at the admin console: the request holds the completion of the work, so those who did it must not lift it.
+     * What the correction takes back: the cases that it names, or without names all cases and items that the return asks for.
+     * Only a reviewer who took no part in the work can do that, and the owner at the admin console: a request holds the
+     * completion of the work, so those who did it must not lift it.
      */
-    private List<String> withdrawn(WriteContext ctx, HistoryEntry row, @Nullable List<String> only) {
-        List<String> asked = requestedBy(row, only);
-        if (asked.isEmpty()) {
-            if (only != null) {
-                throw ValidationException.invalid("cases", ValidationReason.ONLY_WITH_A_RETURN);
-            }
-            return asked;
+    private Withdrawal withdrawal(WriteContext ctx, HistoryEntry row, @Nullable List<String> only) {
+        Withdrawal asked = new Withdrawal(requestedBy(row, only), only == null ? itemsAskedBy(row) : List.of());
+        if (only != null && asked.cases().isEmpty()) {
+            throw ValidationException.invalid("cases", ValidationReason.ONLY_WITH_A_RETURN);
         }
-        if (ctx.session().console()) {
+        if ((asked.cases().isEmpty() && asked.items().isEmpty()) || ctx.session().console()) {
             return asked;
         }
         if (!ctx.session().channel().mayVerify()) {
