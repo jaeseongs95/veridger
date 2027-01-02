@@ -255,7 +255,9 @@ class ResidentReplacementTest {
                         holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
                 processes.destroy(address);
                 Waits.untilOrFail("the end of the holder", Duration.ofSeconds(30), () -> !processes.isLive(address));
-                assertThat(runtime.pruneOtherBuilds("current-build")).as("the copy of the ended build is removed").isZero();
+                // a prune that finds the file still held leaves the copy for the next one
+                assertThat(Waits.until(Waits.STUCK, () -> runtime.pruneOtherBuilds("current-build") == 0))
+                        .as("the copy of the ended build is removed").isTrue();
                 assertThat(buildDir).doesNotExist();
             }
         }

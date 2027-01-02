@@ -80,6 +80,11 @@ public final class RealHttp {
                 .body(body));
     }
 
+    public Reply putForm(String target, String body, String... headers) {
+        return send(request("PUT", target, headers).header("Content-Type", "application/x-www-form-urlencoded")
+                .body(body));
+    }
+
     /** A form post whose length is not declared: the body goes in chunks (a proxy that streams the body does this). */
     public Reply postFormChunked(String target, String body, String... headers) {
         return send(request("POST", target, headers).header("Content-Type", "application/x-www-form-urlencoded")

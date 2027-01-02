@@ -160,13 +160,17 @@ class ItemChecks {
         items.demand(owner, project, asked, historyId);
     }
 
-    /** Forgets what the undone return of {@code historyId} asked back; the digests that it had. */
+    /** Forgets what the undone or corrected return of {@code historyId} asked back; the digests that it had. */
     List<String> lift(HistoryEntity entity, String id, long historyId) {
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        List<String> keys = items.demandsOf(owner).stream().filter(d -> d.historyId() == historyId)
-                .map(TestItemRepository.Change::key).toList();
-        items.undemand(owner, keys);
+        List<String> keys = askedBy(entity, id, historyId);
+        items.undemand(new TestScopeRepository.Owner(entity.name(), id), keys);
         return keys;
+    }
+
+    /** The digests of the items that the return of {@code historyId} still asks for. */
+    List<String> askedBy(HistoryEntity entity, String id, long historyId) {
+        return asked(entity, id).stream().filter(d -> d.historyId() == historyId).map(TestItemRepository.Change::key)
+                .toList();
     }
 
     /** The counts that a completion past the items asked back was decided on: the milestone of its links, when it has one. */

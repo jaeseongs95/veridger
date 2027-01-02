@@ -17,10 +17,10 @@
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=18.4.2 \
+  --build-arg VERIDGER_VERSION=18.4.3 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -t veridger:18.4.2 .
+  -t veridger:18.4.3 .
 ```
 
 `Dockerfile`은 베이스 이미지 세 개의 다이제스트를 고정하므로 같은 커밋은 언제나 같은 레이어 위에서 빌드됩니다. 빌드에 쓰는 JDK 이미지(`JDK_IMAGE`), 관리 웹 화면을 번들로 만드는 Node.js와 npm을 가져오는 Node.js 이미지(`NODE_IMAGE`, 완성된 이미지의 어느 레이어에도 남지 않습니다), 실행에 쓰는 JRE 이미지(`JRE_IMAGE`)입니다. 베이스 이미지의 새 패치를 받으려면 `docker buildx imagetools inspect eclipse-temurin:25-jre-noble`로 현재 다이제스트를 읽어 `Dockerfile`의 기본값을 바꾸거나, 한 번의 빌드에만 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`로 지정합니다(Node.js는 `--build-arg NODE_IMAGE=node:24-bookworm-slim@sha256:<digest>`).
@@ -30,7 +30,7 @@ docker build \
 **확인:** 이미지 사용자가 `10001:10001`이고 JAR 네 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
 
 ```sh
-docker run --rm --entrypoint sh veridger:18.4.2 -c 'id && ls -l /opt/veridger/lib'
+docker run --rm --entrypoint sh veridger:18.4.3 -c 'id && ls -l /opt/veridger/lib'
 ```
 
 ## 2. 디렉터리, 설정, 파일 기반 비밀 값 준비
@@ -57,12 +57,12 @@ docker run --rm --entrypoint sh veridger:18.4.2 -c 'id && ls -l /opt/veridger/li
 
    컨테이너는 UID/GID `10001`로 실행되어 `config`를 호스트의 다른 사용자로서 읽으므로 두 디렉터리는 읽기를 열어 둡니다. 여기에는 비밀 값이 없으며, 비밀 값은 닫혀 있는 `secrets`에 둡니다.
 
-   로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:18.4.2`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다. `VERIDGER_IMAGE`가 없으면 Compose가 멈춥니다. 배포 태그 `latest`와 `<major>.<minor>`는 더 새로운 릴리스로만 옮겨 가므로, 운영에서는 전체 버전과 다이제스트를 함께 고정합니다.
+   로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:18.4.3`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다. `VERIDGER_IMAGE`가 없으면 Compose가 멈춥니다. 배포 태그 `latest`와 `<major>.<minor>`는 더 새로운 릴리스로만 옮겨 가므로, 운영에서는 전체 버전과 다이제스트를 함께 고정합니다.
 
    배포된 이미지를 쓰기 전에 이 저장소의 릴리스 워크플로가 만든 것인지 확인합니다. 서명된 출처 증명은 레지스트리에 이미지와 함께 있으므로 `--bundle-from-oci`로 그곳에서 읽습니다.
 
    ```sh
-   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.4.2 --repo jaeseongs95/veridger --bundle-from-oci
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.4.3 --repo jaeseongs95/veridger --bundle-from-oci
    ```
 
 2. JDBC 드라이버 JAR를 `config/drivers/`(예: `config/drivers/postgresql.jar`)에 두고 배포처가 공개한 SHA-256 다이제스트와 비교합니다. 컨테이너가 읽을 수 있게 `chmod 0644 config/drivers/*.jar`를 실행합니다.

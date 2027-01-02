@@ -245,10 +245,20 @@ class ResidentProgramTest {
         assertThat(replacement.build()).isNotEqualTo(old.build());
         assertThat(Residents.awaitGone(old, 10_000)).as("the old program has ended").isTrue();
         assertThat(Residents.startsOf(jar.home())).as("one start for the old build and one for the new").isEqualTo(2);
-        try (Stream<Path> builds = Files.list(workspace.home().resolve(".veridger").resolve("resident-runtime"))) {
-            assertThat(builds.map(path -> path.getFileName().toString())).as("the copy of the old build is removed")
-                    .containsExactly(replacement.build());
-        }
+        // a copy that is still held when it is pruned (Windows holds the files of an ended process a moment) stays until the next
+        // start of the program
+        Path runtime = workspace.home().resolve(".veridger").resolve("resident-runtime");
+        Waits.until(Waits.STUCK, () -> {
+            if (copies(runtime).equals(List.of(replacement.build()))) {
+                return true;
+            }
+            assertSilent(jar.run(new byte[0], "stop"));
+            jar.prepareResident();
+            return false;
+        });
+        assertThat(copies(runtime)).as("the copy of the old build is removed").containsExactly(replacement.build());
+        ResidentAddress running = theResident(jar);
+        assertThat(running.build()).isEqualTo(replacement.build());
 
         Files.write(program, new byte[] {1, 2, 3});
         Files.move(lib.resolve("ledger-client-hook.jar"), lib.resolve("moved.jar"), StandardCopyOption.REPLACE_EXISTING);
@@ -256,7 +266,14 @@ class ResidentProgramTest {
         Files.delete(lib.resolve("moved.jar"));
         Files.delete(lib);
         Files.delete(lib.getParent());
-        assertThat(Residents.isLive(replacement)).as("the program runs from its own copy").isTrue();
+        assertThat(Residents.isLive(running)).as("the program runs from its own copy").isTrue();
+    }
+
+    /** The builds that have a copy of the resident program. */
+    private static List<String> copies(Path runtime) throws IOException {
+        try (Stream<Path> builds = Files.list(runtime)) {
+            return builds.map(path -> path.getFileName().toString()).toList();
+        }
     }
 
     // ---- owner-only state, capability not operating system name ----
