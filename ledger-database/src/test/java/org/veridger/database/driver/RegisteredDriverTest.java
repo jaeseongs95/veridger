@@ -214,6 +214,8 @@ class RegisteredDriverTest {
         "jdbc:postgresql://user@host:5432/db",
         "jdbc:postgresql://host/db?user=a@b",
         "jdbc:postgresql://host/db?passfile=/etc/pgpass&sslkey=/etc/client.pk8",
+        "jdbc:snowflake://host/?user=a&private_key_file=/etc/key.p8",
+        "jdbc:postgresql://host/db?ssl_key_file=/etc/client.pk8&user=a",
         "jdbc:sqlserver://host:1433;databaseName=ledger;user=sa;encrypt=true",
         "jdbc:oracle:thin:@//host:1521/service",
         "jdbc:oracle:thin:scott@host:1521:orcl",
@@ -223,5 +225,19 @@ class RegisteredDriverTest {
     void aUrlWithoutAPasswordStays(String url) {
         assertThat(RegisteredDriver.sanitize(url)).isEqualTo(url);
         assertThat(JdbcUrlSecrets.carriesPassword(url)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA03")
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "api_key", "api-key", "API%5FKEY", "secret_key", "access_key", "password_1", "passphrase", "passcode",
+        "private_key", "private.key", "privateKey", "private_key_base64", "private_key_file_pwd", "keyVaultProviderClientKey",
+        "OAuthPvtKey"})
+    @DisplayName("a secret parameter is masked and refused however the words of its name are joined")
+    void aSecretNameIsReadWithoutItsSeparators(String name) {
+        String url = "jdbc:snowflake://host/db?" + name + "=Zq7#Kx9v";
+
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo("jdbc:snowflake://host/db?" + name + "=***");
+        assertThat(JdbcUrlSecrets.carriesPassword(url)).isTrue();
     }
 }
