@@ -119,15 +119,18 @@ class PayloadLimitTest {
     void anOversizeFrameInASessionIsAnError(RawHttp http, McpSession session, Scenario scenario) {
         Header bearer = Header.bearer(McpTestSettings.TOKEN);
         String sessionId = http.openSession(bearer);
+        try {
+            Reply oversize = http.callTool(sessionId, "ledger_issue_save", oversizeSave(scenario), bearer);
+            Reply after = http.callTool(sessionId, "ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), bearer);
 
-        Reply oversize = http.callTool(sessionId, "ledger_issue_save", oversizeSave(scenario), bearer);
-        Reply after = http.callTool(sessionId, "ledger_whoami", Calls.Whoami.as(Scenario.AUTHOR), bearer);
-
-        assertThat(oversize.status()).isEqualTo(413);
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(after.status()).isEqualTo(200);
-        assertThat(session.read(http.toolResult(after), Whoami.class).author()).isEqualTo(Scenario.AUTHOR);
-        assertThat(http.response(after).error()).isNull();
+            assertThat(oversize.status()).isEqualTo(413);
+            assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
+            assertThat(after.status()).isEqualTo(200);
+            assertThat(session.read(http.toolResult(after), Whoami.class).author()).isEqualTo(Scenario.AUTHOR);
+            assertThat(http.response(after).error()).isNull();
+        } finally {
+            http.delete("/mcp", bearer, Header.session(sessionId));
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9518")

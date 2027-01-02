@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import java.util.Locale;
 import java.util.function.Function;
 import lombok.Getter;
 import org.veridger.database.repository.VerificationRepository;
@@ -62,7 +63,8 @@ public final class Scenario {
         this.context = context;
         int number = context.getBean(ProjectNumbers.class).next();
         this.projectId = "p" + number;
-        this.code = "E2E" + number;
+        // a fixed width, so that the codes sort in the order the projects were made
+        this.code = String.format(Locale.ROOT, "E2E%06d", number);
         this.actors = actorsOf.apply(projectId);
         context.getBean(ProjectService.class).add(ProjectCommand.of(projectId, code, "Project " + number),
                 TestOwners.OWNER);

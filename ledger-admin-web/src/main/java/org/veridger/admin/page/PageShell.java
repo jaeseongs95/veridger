@@ -67,6 +67,7 @@ public class PageShell {
     Map<String, @Nullable Object> of(String component, JsonNode page, HttpServletRequest request, Locale locale) {
         boolean console = mode == AdminMode.CONSOLE;
         boolean signedIn = signedIn();
+        boolean owner = console && owner();
         ViewModeService.Resolution device = viewModes.resolve(request);
         Map<String, @Nullable Object> shell = new LinkedHashMap<>();
         shell.put("version", build.getVersion());
@@ -75,8 +76,9 @@ public class PageShell {
         shell.put("deviceChosen", device.overridden());
         shell.put("console", console);
         shell.put("signedIn", signedIn);
-        // What the browser may keep and show again: not a failure, and not what a redirect brought along to be shown once
-        shell.put("keep", console && signedIn && !ERROR_PAGE.equals(component) && !flashed(request));
+        shell.put("owner", owner);
+        // What the browser may keep and show again: only what the owner reads, not a failure, and not what is shown once
+        shell.put("keep", owner && !ERROR_PAGE.equals(component) && !flashed(request) && !announces(page));
         shell.put("oauthEnabled", console && oauth.enabled());
         shell.put("attachments", console && attachments.stream().anyMatch(AttachmentPanels::configured));
         shell.put("sourceUrl", source.url());
@@ -85,7 +87,7 @@ public class PageShell {
         shell.put("reauthSpent", ReauthSession.spentIn(request));
         // The catalogs are the owner's alone: a session that only may register a passkey is signed in but reads nothing, also
         // on the pages that it may open
-        boolean reads = console && owner() && !ERROR_PAGE.equals(component);
+        boolean reads = owner && !ERROR_PAGE.equals(component);
         shell.put("codes", reads ? codes() : List.of());
         shell.put("projects", reads ? choices.getObject().projectNamesById() : Map.of());
         shell.put("sessions", reads ? names(page) : List.of());
@@ -100,6 +102,11 @@ public class PageShell {
     private static boolean flashed(HttpServletRequest request) {
         Map<String, ?> flash = RequestContextUtils.getInputFlashMap(request);
         return flash != null && !flash.isEmpty();
+    }
+
+    /** A handler may put a message into the page itself, not only send it along a redirect. */
+    private static boolean announces(JsonNode page) {
+        return page.hasNonNull("flashKey") || page.hasNonNull("flashWarningKey");
     }
 
     private static boolean owner() {

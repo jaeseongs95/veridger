@@ -145,6 +145,13 @@ public final class RawHttp {
                 headers);
     }
 
+    /** {@code initialize} for its answer alone: the server is shared, so a session that this opens is ended again. */
+    public Reply initializeOnly(Header... headers) {
+        Reply reply = initialize(headers);
+        reply.header(HttpHeaders.MCP_SESSION_ID).ifPresent(id -> delete("/mcp", withSession(id, headers)));
+        return reply;
+    }
+
     /** The result of an {@code initialize} answer. */
     public InitializeResult initializeResult(Reply reply) {
         return wire.convertValue(response(reply).result(), InitializeResult.class);

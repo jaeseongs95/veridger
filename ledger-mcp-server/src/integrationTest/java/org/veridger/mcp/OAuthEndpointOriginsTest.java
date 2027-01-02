@@ -116,14 +116,12 @@ class OAuthEndpointOriginsTest {
         assertThat(disallowedPreflight.status()).isEqualTo(403);
         assertThat(disallowedPreflight.header("Access-Control-Allow-Origin")).isEmpty();
 
-        Reply allowedInit = rawHttp.initialize(Header.bearer(McpTestSettings.TOKEN),
+        Reply allowedInit = rawHttp.initializeOnly(Header.bearer(McpTestSettings.TOKEN),
                 Header.origin(McpTestSettings.ALLOWED_ORIGIN));
         assertThat(allowedInit.status()).isEqualTo(200);
         assertThat(allowedInit.header("Access-Control-Allow-Origin")).contains(McpTestSettings.ALLOWED_ORIGIN);
         assertThat(allowedInit.header("Access-Control-Expose-Headers")).hasValueSatisfying(
                 h -> assertThat(h).containsIgnoringCase("Mcp-Session-Id"));
-        allowedInit.header("Mcp-Session-Id").ifPresent(
-                sid -> rawHttp.delete("/mcp", Header.bearer(McpTestSettings.TOKEN), Header.session(sid)));
 
         Reply disallowedPost = rawHttp.initialize(Header.bearer(McpTestSettings.TOKEN), Header.origin(OTHER_ORIGIN));
         assertThat(disallowedPost.status()).isEqualTo(403);

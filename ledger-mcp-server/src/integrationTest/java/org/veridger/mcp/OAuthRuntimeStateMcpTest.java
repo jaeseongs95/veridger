@@ -251,6 +251,6 @@ class OAuthRuntimeStateMcpTest {
     }
 
     private static int mcpInitializeStatus(RawHttp http, String bearer) {
-        return http.initialize(Header.bearer(bearer)).status();
+        return http.initializeOnly(Header.bearer(bearer)).status();
     }
 }

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -102,6 +103,19 @@ class OAuthTokenRefusalTest {
             refused(endpoints.post(REVOKE, Map.of(), BASIC), OAuthErrorCode.INVALID_REQUEST, false);
         }
         verifyNoInteractions(unused);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC06")
+    @Test
+    @DisplayName("the Basic challenge is the same when the credentials stand in a later Authorization line")
+    void everyAuthorizationLineIsRead() throws Exception {
+        try (OAuthEndpoints badClient = OAuthEndpoints.of(OAuthEndpoints.policy(),
+                refusing(OAuthProtocolError.INVALID_CLIENT))) {
+            for (String path : List.of(TOKEN, REVOKE)) {
+                refused(badClient.perform(OAuthEndpoints.form(path, form(), "").header(HttpHeaders.AUTHORIZATION, BASIC)),
+                        OAuthErrorCode.INVALID_CLIENT, true);
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6745")

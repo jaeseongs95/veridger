@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -102,7 +103,7 @@ public final class Scenario {
         this.ctx = ctx;
         int number = ctx.nextProjectNumber();
         this.projectId = "p" + number;
-        this.code = "E2E" + number;
+        this.code = code(number);
         ctx.ready();
         ProjectService.ProjectCommand project = ProjectCommand.of(projectId, code, "Project " + number);
         ctx.bean(ProjectService.class).add(project, TestOwners.OWNER);
@@ -468,10 +469,18 @@ public final class Scenario {
 
     public String otherProject() {
         int number = ctx.nextProjectNumber();
-        bean(ProjectService.class).add(ProjectCommand.of("p" + number, "E2E" + number, "Project " + number),
+        bean(ProjectService.class).add(ProjectCommand.of("p" + number, code(number), "Project " + number),
                 TestOwners.OWNER);
         ctx.txVoid(() -> bean(VerificationRepository.class).setVerifyRequired("p" + number, false));
         return "p" + number;
+    }
+
+    /**
+     * The number has a fixed width, so the codes, and with them the ids of records, sort in the order the projects were made:
+     * the ledger puts the two ends of some relations in the order of their ids.
+     */
+    private static String code(int number) {
+        return String.format(Locale.ROOT, "E2E%06d", number);
     }
 
     public Issue issue(String id) {
