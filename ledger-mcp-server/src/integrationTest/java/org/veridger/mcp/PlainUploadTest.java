@@ -225,7 +225,8 @@ class PlainUploadTest {
         String author = scenario.actorWith("web-type", "issue");
         // broken percent escapes, which no form can be read from, and text that reads as the fields of a form
         byte[][] files = {"%zz and 100%".getBytes(StandardCharsets.UTF_8), "a=b&c".getBytes(StandardCharsets.UTF_8)};
-        for (@Nullable String type : Arrays.asList(null, "application/octet-stream", "application/x-www-form-urlencoded")) {
+        for (@Nullable String type : Arrays.asList(null, "application/octet-stream", "application/x-www-form-urlencoded",
+                "multipart/form-data; boundary=x", "multipart/mixed; boundary=x")) {
             StagedUpload staged = StagedUpload.begin(session, author, files);
             for (int seq = 0; seq < files.length; seq++) {
                 HttpAnswer<String> taken = http.put(staged.files().get(seq).ticket(), files[seq], type);
