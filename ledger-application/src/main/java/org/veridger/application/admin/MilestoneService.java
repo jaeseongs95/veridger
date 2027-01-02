@@ -315,9 +315,11 @@ public class MilestoneService {
         String valid = ProjectId.of(project).value();
         List<Milestone> all = list(valid, true);
         List<String> picked = all.stream().filter(shown).map(Milestone::id).toList();
-        List<MilestoneRepository.Readiness> rows = picked.size() == 1
-                ? milestones.readinessOf(valid, picked.getFirst()).stream().toList()
-                : milestones.readiness(valid, true).stream().filter(row -> picked.contains(row.id())).toList();
+        List<MilestoneRepository.Readiness> rows = switch (picked.size()) {
+            case 0 -> List.of();
+            case 1 -> milestones.readinessOf(valid, picked.getFirst()).stream().toList();
+            default -> milestones.readiness(valid, true).stream().filter(row -> picked.contains(row.id())).toList();
+        };
         List<MilestoneVerdicts.Verdict> found = verdicts.of(valid, rows);
         Map<String, RecordChecks.Coverage> coverage = new HashMap<>();
         for (MilestoneVerdicts.Verdict verdict : found) {
