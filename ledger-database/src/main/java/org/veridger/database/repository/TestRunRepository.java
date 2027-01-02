@@ -1179,7 +1179,9 @@ public class TestRunRepository {
                     .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list()
                     .forEach(e -> out.put(e.getValue().caseId(), e));
         }
-        List<String> open = caseIds.stream().filter(id -> !out.containsKey(id)).toList();
+        // fewer runs than asked for are all there are, so a case without a result in them has none
+        List<String> open = newest.size() < NEWEST_RUNS ? List.of()
+                : caseIds.stream().filter(id -> !out.containsKey(id)).toList();
         for (List<String> chunk : InLists.chunks(open)) {
             lastResults(LAST_RESULTS.formatted(""), project, chunk, at)
                     .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list()
