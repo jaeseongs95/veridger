@@ -45,6 +45,8 @@ public class PageShell {
 
     /** The page of a failure: it must be shown also when the database does not answer, so it reads nothing. */
     static final String ERROR_PAGE = "error";
+    /** These carry a value that works once (the consent id, the handoff): a browser must not keep it on its disk. */
+    private static final Set<String> SINGLE_USE_PAGES = Set.of("oauth-consent", "oauth-ready");
 
     private final AdminMode mode;
     private final LedgerSourceProperties source;
@@ -78,7 +80,8 @@ public class PageShell {
         shell.put("signedIn", signedIn);
         shell.put("owner", owner);
         // What the browser may keep and show again: only what the owner reads, not a failure, and not what is shown once
-        shell.put("keep", owner && !ERROR_PAGE.equals(component) && !flashed(request) && !announces(page));
+        shell.put("keep", owner && !ERROR_PAGE.equals(component) && !SINGLE_USE_PAGES.contains(component)
+                && !flashed(request) && !announces(page));
         shell.put("oauthEnabled", console && oauth.enabled());
         shell.put("attachments", console && attachments.stream().anyMatch(AttachmentPanels::configured));
         shell.put("sourceUrl", source.url());

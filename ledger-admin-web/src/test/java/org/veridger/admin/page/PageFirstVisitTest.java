@@ -188,9 +188,23 @@ class PageFirstVisitTest {
         MockHttpServletRequest request = trusted();
         request.addHeader("X-Inertia", "true");
 
-        String body = console.render("oauth-consent", Map.of(property, "flash.presetCreated"), request, Locale.KOREAN).body();
+        String body = console.render("tasks", Map.of(property, "flash.presetCreated"), request, Locale.KOREAN).body();
 
         assertThat(JSON.readTree(body).at("/props/app/keep").asBoolean(true)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWC10")
+    @ParameterizedTest
+    @ValueSource(strings = {"oauth-consent", "oauth-ready"})
+    @DisplayName("a page that carries a value that works once is not kept, also for the owner")
+    void aPageWithASingleUseValueIsNotKept(String component) {
+        PageRenderer console = renderer(AdminMode.CONSOLE);
+        signIn();
+
+        JsonNode app = page(console, component, trusted()).at("/props/app");
+
+        assertThat(app.path("owner").asBoolean(false)).isTrue();
+        assertThat(app.path("keep").asBoolean(true)).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8932")

@@ -17,8 +17,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * The build names each file in its {@code assets} folder after the content of the file, so a browser may keep one without asking
  * again, and so may a shared cache: the file is the same for everyone. A script, a style sheet or a picture goes in the
  * compressed form that the build wrote beside it, and every answer for such a file says that it depends on
- * {@code Accept-Encoding}, also one with the file as it is and one without a body. The other static files keep their names from build to build and are cached
- * as {@code spring.web.resources.cache} says.
+ * {@code Accept-Encoding}, also one with the file as it is and one without a body. The other static files keep their
+ * names from build to build and are cached as {@code spring.web.resources.cache} says.
  */
 @Component
 class AssetCaching implements WebMvcConfigurer, HandlerInterceptor {
