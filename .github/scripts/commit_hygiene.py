@@ -2,7 +2,8 @@
 """Validate public Git commit messages and branch names for repository security hygiene.
 
 Public commit messages and branch names must never expose internal ledger or audit tracking identifiers, test-catalogue
-row IDs, static-analysis suppression markers, internal hostnames, or developer workstation paths. Run this script on a
+row IDs, static-analysis suppression markers, internal hostnames, or developer workstation paths, and a trailer that a
+message has must stand on its own line as ``Key: value``, or Git does not read it. Run this script on a
 commit-msg hook file (``--message-file``), on a Git revision range (``--range``) or on a branch name (``--branch``).
 """
 
@@ -18,7 +19,7 @@ from typing import NamedTuple
 
 
 class Finding(NamedTuple):
-    """One prohibited token match in a commit message."""
+    """One prohibited token or broken trailer in a commit message."""
 
     category: str
     token: str
@@ -50,6 +51,10 @@ _END = r"(?![A-Za-z0-9])"
 _LEDGER_NUMBER = r"(?:[ISTDC]-\d{4}|(?:VER|ADR|TC-[A-Z0-9_]+)-\d{4,})" + _END
 
 
+# The trailers that commits of this repository carry.
+_TRAILER_KEY = r"(?:Co-Authored-By|Claude-Session|Signed-off-by):"
+
+
 def _internal_ids() -> list[tuple[str, re.Pattern[str]]]:
     """The rules of ``internal-ids.txt``, the list that the check of the public documents reads as well."""
     rules: list[tuple[str, re.Pattern[str]]] = []
@@ -77,6 +82,16 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             + r"|\bsonar\.issue\.(?:ignore|enforce)\b"
             + r"|\bsonar\.skip\b",
             re.IGNORECASE,
+        ),
+    ),
+    (
+        # A trailer that lost its line break, joined to the text before it, or the space after its key. Text that only
+        # names a key, without an address or a link after it, is no trailer.
+        "broken commit trailer",
+        re.compile(
+            r"(?<=.)" + _TRAILER_KEY + r"(?=[^\S\n]*(?:[^<\n]*<[^<>\s]+@[^<>\s]+>|https?://))"
+            r"|^" + _TRAILER_KEY + r"(?=\S)",
+            re.IGNORECASE | re.MULTILINE,
         ),
     ),
     ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
@@ -118,6 +133,8 @@ PUBLISHED_EXCEPTIONS: dict[str, frozenset[tuple[str, str]]] = {
     "6599028f88fa5b4da211d002c0b2553bb0bd686a": frozenset({("internal audit marker", "wave3")}),
     "327f8625eb2d20ba42d162a293061e7b3a800611": frozenset({("internal audit marker", "wave3")}),
     "01e41fe71c46334565f554bfd5acf2eb152cdfff": frozenset({("internal audit marker", "wave3")}),
+    "176d0f1d932116b300393e433c8195ecead08a07": frozenset({("broken commit trailer", "Co-Authored-By:"), ("broken commit trailer", "Claude-Session:")}),
+    "447b0590ae0b8ce5371a72808200508be4b6f384": frozenset({("broken commit trailer", "Co-Authored-By:"), ("broken commit trailer", "Claude-Session:")}),
 }
 
 
@@ -220,7 +237,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def _report(findings: list[Finding], where: str) -> int:
     if not findings:
         return 0
-    print(f"commit-hygiene: prohibited internal identifier or workstation path in {where}:", file=sys.stderr)
+    print(f"commit-hygiene: prohibited text or broken trailer in {where}:", file=sys.stderr)
     for item in findings:
         print(f"  - [{item.category}] {item.token}", file=sys.stderr)
     return 1
