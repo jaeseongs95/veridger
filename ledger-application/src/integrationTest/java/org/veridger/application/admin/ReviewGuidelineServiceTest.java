@@ -40,23 +40,29 @@ class ReviewGuidelineServiceTest {
         AuthorId author = AuthorId.of(s.actorWith("read", "issue_create"));
         long start = service.newest().map(ReviewGuidelines::version).orElse(0L);
 
-        service.save(TEXT, start, TestOwners.OWNER);
-        ReviewGuidelines first = service.newest().orElseThrow();
-        assertThat(first.version()).isEqualTo(start + 1);
-        assertThat(first.text()).isEqualTo(TEXT);
-        assertThat(first.savedBy()).isEqualTo(TestOwners.OWNER.value());
-        assertThat(notices.forAuthor(reviewer)).isEqualTo(ReviewGuidelineNotices.NOTICE);
-        assertThat(notices.forAuthor(author)).isNull();
+        try {
+            service.save(TEXT, start, TestOwners.OWNER);
+            ReviewGuidelines first = service.newest().orElseThrow();
+            assertThat(first.version()).isEqualTo(start + 1);
+            assertThat(first.text()).isEqualTo(TEXT);
+            assertThat(first.savedBy()).isEqualTo(TestOwners.OWNER.value());
+            assertThat(notices.forAuthor(reviewer)).isEqualTo(ReviewGuidelineNotices.NOTICE);
+            assertThat(notices.forAuthor(author)).isNull();
 
-        service.save(TEXT, start + 1, TestOwners.OWNER);
-        assertThat(service.newest().orElseThrow().version()).as("the same text again").isEqualTo(start + 1);
-        Expect.fails(() -> service.save("Something else.", start, TestOwners.OWNER), ConflictCode.VERSION_CONFLICT);
-        assertThat(service.newest().orElseThrow().text()).isEqualTo(TEXT);
+            service.save(TEXT, start + 1, TestOwners.OWNER);
+            assertThat(service.newest().orElseThrow().version()).as("the same text again").isEqualTo(start + 1);
+            Expect.fails(() -> service.save("Something else.", start, TestOwners.OWNER), ConflictCode.VERSION_CONFLICT);
+            assertThat(service.newest().orElseThrow().text()).isEqualTo(TEXT);
 
-        service.save(" \n\t ", start + 1, TestOwners.OWNER);
-        ReviewGuidelines none = service.newest().orElseThrow();
-        assertThat(none.version()).isEqualTo(start + 2);
-        assertThat(none.inEffect()).as("white space only is no guidelines").isFalse();
-        assertThat(notices.forAuthor(reviewer)).isNull();
+            service.save(" \n\t ", start + 1, TestOwners.OWNER);
+            ReviewGuidelines none = service.newest().orElseThrow();
+            assertThat(none.version()).isEqualTo(start + 2);
+            assertThat(none.inEffect()).as("white space only is no guidelines").isFalse();
+            assertThat(notices.forAuthor(reviewer)).isNull();
+        } finally {
+            // the guidelines are one for the whole database: none stays in effect
+            service.newest().filter(ReviewGuidelines::inEffect)
+                    .ifPresent(left -> service.save("", left.version(), TestOwners.OWNER));
+        }
     }
 }
