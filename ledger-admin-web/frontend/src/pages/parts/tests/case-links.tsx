@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { ask } from "@/lib/ask";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { useLate } from "@/lib/late";
@@ -175,7 +176,7 @@ function useSpecSearch(typed: string, project: string) {
     const request = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(href("/api/search", { q: text, project }), {
+        const response = await ask(href("/api/search", { q: text, project }), {
           cache: "no-store",
           headers: { Accept: "application/json" },
           signal: request.signal,

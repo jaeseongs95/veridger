@@ -4,18 +4,38 @@
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { router } from "@inertiajs/react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
-import { askedNow, forgetPages, keepPage, keptPage, MAX_AGE_MS } from "@/lib/page-cache";
-import { isOld } from "@/lib/page-state";
+import { ask } from "@/lib/ask";
+import { askedNow, forgetPages, KEPT_PAGES, keepPage, keptPage, MAX_AGE_MS } from "@/lib/page-cache";
+import { closeDisk } from "@/lib/page-disk";
+import { isOld, SLOW_MS } from "@/lib/page-state";
 import { CHECK_LIMIT_MS, saysTheSame } from "@/lib/page-visits";
 import { postOnce } from "@/lib/requests";
 import type { AppInfo } from "@/lib/types";
 import { forgetLoaded, resolveOrReload } from "@/pages/resolve";
 import app from "./app.json";
+import { standIn } from "./idb";
 import { dialog, headAction, held, type Opened, openPage, type PageData, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
+
+// what a test leaves in the modules and the browser, also when it failed
+afterEach(() => {
+  forgetLoaded();
+  sessionStorage.clear();
+  forgetPages();
+  // the next test has a disk of its own, or none
+  closeDisk();
+  Reflect.deleteProperty(globalThis, "indexedDB");
+});
+
+/** A disk for the kept pages, which jsdom does not have. */
+function withDisk() {
+  const disk = standIn();
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: disk });
+  return disk;
+}
 
 const menuLink = (name: string) => within(screen.getByRole("navigation", { name: t("nav.label") })).getByRole("link", { name });
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
@@ -355,7 +375,6 @@ test("where the browser blocks its storage, a document loads itself anew at most
   await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1));
   await expect(gone()).rejects.toThrow("the file is not there");
   expect(go).toHaveBeenCalledTimes(1);
-  vi.restoreAllMocks();
 }));
 
 /** Keeps a page that nothing else asks for, and tells whether it is still there. */
@@ -429,4 +448,156 @@ test("the token of a page that the history brought back is not sent", veridgerCa
 
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]!.headers["X-CSRF-TOKEN"]).toBe("second");
+}));
+
+test.each<[string, () => Response, boolean]>([
+  ["is answered with 401", () => new Response("", { status: 401 }), false],
+  ["is led to the sign-in page", () => Object.defineProperties(new Response(""), { redirected: { value: true }, url: { value: `${location.origin}/login` } }), false],
+  ["is refused for a passkey that is not accepted", () => Response.json({ code: "PASSKEY_ASSERTION_INVALID" }, { status: 401 }), true],
+])("a request beside the pages that %s keeps the pages only if the sign-in has not ended", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD04", async (_, response, stays) => {
+  const disk = withDisk();
+  await openedIssues();
+  keepOne();
+  await vi.waitFor(() => expect(disk.pages.has("/kept-beside")).toBe(true));
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(response());
+
+  await ask("/api/search?q=a");
+
+  expect(stillKept()).toBe(stays);
+  await vi.waitFor(() => expect(disk.pages.has("/kept-beside")).toBe(stays));
+}));
+
+test("a page request that is refused without a page forgets the kept pages", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD05", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { user, answer, answered } = await openedIssues();
+  keepOne();
+  answer(() => ({ status: 401, body: "{}" }));
+
+  await user.click(menuLink(t("nav.tasks")));
+  await answered();
+
+  expect(stillKept()).toBe(false);
+}));
+
+test.each([true, false])("what was kept on the disk comes back only for the owner (%s)", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD06", async (owner) => {
+  const disk = withDisk();
+  disk.pages.set("/kept-before", { component: "tasks", url: "/kept-before", props: {}, sessions: [], at: Date.now(), buster: "test en desktop" });
+
+  await openPage("issues", { app: { owner } });
+
+  await vi.waitFor(() => {
+    expect(keptPage("/kept-before") !== undefined).toBe(owner);
+    expect(disk.pages.has("/kept-before")).toBe(owner);
+  });
+}));
+
+test("a page of one who is not the owner is not kept", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD07", async () => {
+  const tasks = await sample("tasks");
+  const { user, answer, answered } = await openPage("issues", { app: { owner: false } });
+  answer(() => ({ page: tasks }));
+
+  await user.click(menuLink(t("nav.tasks")));
+  await heading(t("nav.tasks"));
+  await answered();
+
+  expect(keptPage(tasks.url)).toBeUndefined();
+}));
+
+test.each(["flashKey", "flashWarningKey"])("an answer that says something once (%s) is not kept", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD08", (name) => {
+  const answer = answerOf("/said-once", "tasks");
+
+  keepPage({ ...answer, props: { ...answer.props, [name]: "flash.saved" } }, askedNow());
+
+  expect(keptPage("/said-once")).toBeUndefined();
+}));
+
+test("beyond the number that is kept, the page used longest ago goes, from memory and disk", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD09", async () => {
+  const disk = withDisk();
+  const keep = (index: number) => keepPage(answerOf(`/many-${index}`, "tasks"), askedNow());
+  for (let index = 0; index < KEPT_PAGES; index += 1) keep(index);
+  await vi.waitFor(() => expect(disk.pages.size).toBe(KEPT_PAGES));
+  expect(keptPage("/many-0")).toBeDefined();
+
+  keep(KEPT_PAGES);
+
+  expect(keptPage("/many-1")).toBeUndefined();
+  expect(keptPage("/many-0")).toBeDefined();
+  await vi.waitFor(() => {
+    expect(disk.pages.has(`/many-${KEPT_PAGES}`)).toBe(true);
+    expect(disk.pages.has("/many-1")).toBe(false);
+  });
+}));
+
+test("keeping a page takes out of the disk what has grown too old meanwhile", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD10", async () => {
+  const disk = withDisk();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  keepPage(answerOf("/grows-old", "tasks"), askedNow());
+  await vi.waitFor(() => expect(disk.pages.has("/grows-old")).toBe(true));
+
+  vi.setSystemTime(Date.now() + MAX_AGE_MS);
+  keepPage(answerOf("/new", "tasks"), askedNow());
+
+  await vi.waitFor(() => expect([...disk.pages.keys()]).toEqual(["/new"]));
+}));
+
+test("a write that a page cannot take after its check failed is told as that, with the way to try again", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD11", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const attachments = await sample("attachments");
+  const { user, answer } = await openPage(attachments);
+  answer(() => Promise.reject(new Error("connection lost")));
+  await comeBack();
+  await screen.findByText(t("navigation.failed"));
+
+  act(() => void postOnce("/projects/default", {}));
+
+  expect(screen.getAllByText(t("navigation.failed"))).toHaveLength(2);
+  expect(screen.queryByText(t("navigation.refreshing"))).toBeNull();
+  answer(() => ({ page: attachments }));
+  await user.click(screen.getAllByRole("button", { name: t("navigation.retry") }).at(-1)!);
+  await waitFor(() => expect(screen.queryByText(t("navigation.failed"))).toBeNull());
+}));
+
+test("a write after the session ended is told as that", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD12", async () => {
+  const signIn = await sample("login");
+  const { answer } = await openedIssues();
+  answer(() => ({ page: signIn }));
+  await comeBack();
+  await screen.findByText(t("navigation.expired"));
+
+  act(() => void postOnce("/projects/default", {}));
+
+  expect(screen.getByText(t("navigation.sessionExpired"))).toBeTruthy();
+}));
+
+test("a check that takes long is shown and what writes looks locked, without losing the focus", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD13", async () => {
+  const { answer } = await openPage("attachments");
+  answer(() => held().reply);
+  const button = save();
+  button.focus();
+  vi.useFakeTimers();
+
+  await comeBack();
+  await act(() => vi.advanceTimersByTimeAsync(SLOW_MS - 1));
+  expect(screen.getAllByText(t("navigation.checking"))).toHaveLength(1);
+  expect(button.closest("fieldset")!.className).not.toContain("opacity-50");
+
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  const said = screen.getAllByText(t("navigation.checking"));
+  expect(said.filter((one) => !one.closest("[aria-hidden='true']"))).toHaveLength(1);
+  expect(said).toHaveLength(2);
+  expect(button.closest("fieldset")!.className).toContain("opacity-50");
+  expect(button.matches(":disabled")).toBe(false);
+}));
+
+test("a navigation that a newer one replaced before it was sent is not sent", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD14", async () => {
+  const { sent, answer, answered } = await kept();
+  const specs = await sample("specs");
+  answer(() => ({ page: specs }));
+
+  fireEvent.click(menuLink(t("nav.attachments")));
+  fireEvent.click(menuLink(t("nav.specs")));
+  await heading(t("nav.specs"));
+  await answered();
+
+  expect(sent.map((one) => new URL(one.url, location.origin).pathname)).toEqual(["/specs"]);
 }));

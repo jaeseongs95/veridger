@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Follows the navigations: shows a kept page at once, asks the server for every old one, and lets only the answer to the newest
 // navigation make the page current.
-import type { ActiveVisit, HttpResponse, PendingVisit } from "@inertiajs/core";
+import { type ActiveVisit, http, type HttpResponse, type PendingVisit } from "@inertiajs/core";
 import { router } from "@inertiajs/react";
 import { resolvePage, forgetLoaded, isLoaded } from "@/pages/resolve";
 import { addressOf, askedNow, dropPage, forgetPages, keepPage, keptPage, openPages, type ShownPage, type Ticket } from "./page-cache";
@@ -15,6 +15,8 @@ export const CHECK_LIMIT_MS = 15_000;
 
 /** Marks the request that asks for the page on the screen itself. */
 const CHECK = "X-Veridger-Check";
+/** Marks a request that is not to be sent; it never reaches the server. */
+export const UNSENT = "X-Veridger-Unsent";
 
 /** What the server makes anew for every answer; a difference in these alone is no difference of the page. */
 const NEW_EVERY_ANSWER = new Set([
@@ -64,7 +66,9 @@ let latest: string | null = null;
 let latestAddress = "";
 /** The newest navigation stays on its page, such as a sort or a filter: what was typed and the focus stay, also on an old page. */
 let latestStays = false;
-/** Navigations that a newer one replaced: Inertia sends an instant visit late, and its answer must not be applied. */
+/** The navigations that have not been sent yet: Inertia sends an instant visit late. */
+const unsent = new Set<string>();
+/** Those of them that a newer one replaced: they are not sent, and no answer of theirs is applied. */
 const replaced = new Set<string>();
 /** The navigation that waits for a fetch ahead instead of asking by itself. */
 let waiting: PendingVisit | null = null;
@@ -75,7 +79,7 @@ const writing = new Set<string>();
 let limit = 0;
 
 function replaceLatest(next: string): void {
-  if (latest) replaced.add(latest);
+  if (latest && unsent.has(latest)) replaced.add(latest);
   latest = next;
   waiting = null;
 }
@@ -175,7 +179,14 @@ function answered(page: ShownPage): void {
   setStanding("current");
 }
 
-const limited = (id: string, over: () => void) => limits.set(id, window.setTimeout(over, CHECK_LIMIT_MS));
+const limited = (id: string, over: () => void) =>
+  limits.set(
+    id,
+    window.setTimeout(() => {
+      limits.delete(id);
+      over();
+    }, CHECK_LIMIT_MS),
+  );
 
 function unlimit(id: string): void {
   window.clearTimeout(limits.get(id));
@@ -203,6 +214,7 @@ function fetched(response: HttpResponse, visit: PendingVisit): void {
   const page = JSON.parse(response.data) as ShownPage;
   const { app } = page.props as unknown as BaseProps;
   if (!app.console || !app.signedIn || page.component === "login") return sessionEnded();
+  if (!app.owner) return forgetPages();
   if (ticket) keepPage(page, ticket);
   if (page.component === "error") return;
   // without its code the page would not be shown at once; it is loaded again when it is opened
@@ -215,6 +227,7 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
   base = null;
   latest = null;
   waiting = null;
+  unsent.clear();
   replaced.clear();
   asked.clear();
   writing.clear();
@@ -240,13 +253,15 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
   window.addEventListener("pageshow", restored);
   window.addEventListener("online", online);
   const stops = [
+    http.onRequest((request) => (request.headers?.[UNSENT] ? { ...request, signal: AbortSignal.abort() } : request)),
     router.on("before", (event) => {
       const { visit } = event.detail;
       // refused by an earlier listener, such as while a form is being sent
       if (event.defaultPrevented) return;
-      if (visit.prefetch) return void asked.set(visit.id, askedNow());
-      if (visit.async) return;
+      // a fetch ahead is noted when it is sent, as one that is here already is not sent again
+      if (visit.prefetch || visit.async) return;
       replaceLatest(visit.id);
+      unsent.add(visit.id);
       latestAddress = visit.url.href;
       latestStays = visit.preserveState === true && !visit.headers[CHECK];
       if (visit.method !== "get") return unarm();
@@ -260,19 +275,30 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
     }),
     router.on("start", ({ detail: { visit } }) => {
       if (isAhead(visit)) {
+        asked.set(visit.id, askedNow());
+        const giveUpFetch = () => {
+          asked.delete(visit.id);
+          dropFetches(visit.url);
+        };
         const silent = () => {
           unlimit(visit.id);
-          dropFetches(visit.url);
+          giveUpFetch();
           return false as const;
         };
         // set on the visit itself, so that neither the events of all visits nor a message hear of it
         const own = visit as ActiveVisit;
         own.onNetworkError = silent;
         own.onHttpException = silent;
-        return void limited(visit.id, () => dropFetches(visit.url));
+        return void limited(visit.id, giveUpFetch);
       }
-      // the answer to a navigation that was replaced before it was even sent is thrown away by Inertia
-      if (replaced.has(visit.id)) visit.cancelled = true;
+      unsent.delete(visit.id);
+      if (replaced.delete(visit.id)) {
+        // Inertia throws the answer away, and the request handler below keeps the request from being sent
+        visit.cancelled = true;
+        visit.headers = { ...visit.headers, [UNSENT]: "1" };
+        // no finish is told for it
+        return void asked.delete(visit.id);
+      }
       if (visit.method === "get") return;
       writing.add(visit.id);
       forgetPages();
@@ -280,19 +306,25 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
     router.on("prefetched", ({ detail: { response, visit } }) => fetched(response, visit)),
     router.on("success", ({ detail: { page, visitId } }) => {
       const ticket = visitId === undefined ? undefined : asked.get(visitId);
-      if (visitId !== undefined) asked.delete(visitId);
+      if (visitId !== undefined) {
+        asked.delete(visitId);
+        // one that was answered by what was fetched ahead is never sent
+        unsent.delete(visitId);
+      }
       shown = page as unknown as ShownPage;
       const { app, formErrorDetail } = page.props as unknown as BaseProps & { formErrorDetail?: string | null };
       // the forms may now be filled from what the write left; a refused one changed nothing
       if (visitId !== undefined && writing.has(visitId) && !formErrorDetail) wrote();
       tellSignedIn(app.signedIn);
-      if (!app.console || !app.signedIn) forgetPages();
+      if (!app.console || !app.signedIn || !app.owner) forgetPages();
       else if (ticket) keepPage(shown, ticket);
       if (visitId === latest) answered(shown);
     }),
     router.on("finish", ({ detail: { visit } }) => {
       unlimit(visit.id);
       asked.delete(visit.id);
+      unsent.delete(visit.id);
+      replaced.delete(visit.id);
       writing.delete(visit.id);
       // whether it succeeded or not: a write whose answer was lost may have been done
       if (visit.method !== "get") forgetPages();

@@ -5,8 +5,13 @@ import { useSyncExternalStore } from "react";
 
 export type Standing = "current" | "checking" | "failed" | "expired";
 
+/** Nielsen's limit of a response that leaves the flow of thought unbroken: a check that takes longer is shown. */
+export const SLOW_MS = 1_000;
+
 export interface PageState {
   standing: Standing;
+  /** The page has been checked for longer than SLOW_MS. */
+  slow: boolean;
   /** Goes up when the page must be drawn anew, so that nothing typed or remembered stays from what it showed before. */
   drawn: number;
   signedIn: boolean;
@@ -14,10 +19,11 @@ export interface PageState {
   written: number;
 }
 
-let present: PageState = { standing: "current", drawn: 0, signedIn: false, written: 0 };
+let present: PageState = { standing: "current", slow: false, drawn: 0, signedIn: false, written: 0 };
 /** Where the focus was when the page became old: its id, an empty text without one, null when nothing had it. */
 let focused: string | null = null;
 const listeners = new Set<() => void>();
+let slowness = 0;
 
 function tell(next: Partial<PageState>): void {
   present = { ...present, ...next };
@@ -40,7 +46,9 @@ export function setStanding(next: Standing): void {
     const active = document.activeElement;
     focused = active && active !== document.body ? active.id : null;
   }
-  tell({ standing: next });
+  window.clearTimeout(slowness);
+  if (next === "checking") slowness = window.setTimeout(() => tell({ slow: true }), SLOW_MS);
+  tell({ standing: next, slow: false });
 }
 
 /** A write succeeded, and the page already shows its answer: the forms read from it what they were filled from. */
@@ -51,7 +59,8 @@ export const tellSignedIn = (signedIn: boolean): void => void (signedIn === pres
 
 export function resetPageState(signedIn: boolean): void {
   focused = null;
-  tell({ standing: "current", drawn: 0, signedIn, written: 0 });
+  window.clearTimeout(slowness);
+  tell({ standing: "current", slow: false, drawn: 0, signedIn, written: 0 });
 }
 
 /** Once the page is current again: the focus goes back where it was, or to the content, unless the person has put it elsewhere. */

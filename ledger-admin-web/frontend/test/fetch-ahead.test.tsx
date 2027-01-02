@@ -15,7 +15,9 @@ const menuLink = (name: string) => within(screen.getByRole("navigation", { name:
 
 const onNetwork = (connection: object) => Object.defineProperty(navigator, "connection", { configurable: true, value: connection });
 
-afterEach(() => void Reflect.deleteProperty(navigator, "connection"));
+/** What a test started, ended also when it failed (test/setup.ts gives the browser its connection back). */
+const started: (() => void)[] = [];
+afterEach(() => started.splice(0).forEach((end) => end()));
 
 /** A screen with a pointer that can rest on a link. */
 function withPointer(): void {
@@ -65,7 +67,7 @@ test("on a desktop the pages of the menu are fetched one after the other", verid
   const first = held();
   answer(() => first.reply);
   vi.useFakeTimers();
-  const stop = fetchAhead({ ...issues.props, app, errors: {} } as unknown as BaseProps, "desktop", []);
+  started.push(fetchAhead({ ...issues.props, app, errors: {} } as unknown as BaseProps, "desktop", []));
 
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 3));
   expect(sent).toHaveLength(1);
@@ -73,5 +75,56 @@ test("on a desktop the pages of the menu are fetched one after the other", verid
   first.release({ page: issues });
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 2));
   expect(sent.length).toBeGreaterThan(1);
-  stop();
+}));
+
+const startAhead = (props: object) => started.push(fetchAhead({ ...props, app, errors: {} } as unknown as BaseProps, "desktop", []));
+
+test("on a cellular network nothing is fetched ahead: not the menu, not under a pointer, not at a touch", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD15", async () => {
+  withPointer();
+  onNetwork({ type: "cellular" });
+  const issues = await sample("issues");
+  const { user, sent } = await openPage(issues);
+  vi.useFakeTimers();
+  startAhead(issues.props);
+
+  await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 3));
+  vi.useRealTimers();
+  fireEvent.touchStart(menuLink(t("nav.tasks")));
+  await user.hover(menuLink(t("nav.tasks")));
+  // longer than the delay of a hover
+  await act(() => new Promise((done) => setTimeout(done, 150)));
+
+  expect(sent).toHaveLength(0);
+}));
+
+test("a desktop that does not say which network it is on fetches the menu and what is under the pointer", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD16", async () => {
+  withPointer();
+  onNetwork({});
+  const issues = await sample("issues");
+  const { user, sent } = await openPage(issues);
+
+  await user.hover(menuLink(t("nav.tasks")));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  vi.useFakeTimers();
+  startAhead(issues.props);
+  await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 2));
+
+  expect(sent.length).toBeGreaterThan(1);
+}));
+
+test("a network that changes counts from the next fetch", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD17", async () => {
+  const network = Object.assign(new EventTarget(), { type: "cellular" });
+  onNetwork(network);
+  const issues = await sample("issues");
+  const { sent } = await openPage(issues);
+  vi.useFakeTimers();
+  startAhead(issues.props);
+  await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 3));
+  expect(sent).toHaveLength(0);
+
+  network.type = "wifi";
+  network.dispatchEvent(new Event("change"));
+  await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 2));
+
+  expect(sent.length).toBeGreaterThan(0);
 }));

@@ -48,7 +48,7 @@ beforeEach(() => loadMessages("en"));
 // they never move the focus of the next test.
 const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 // What a test may put in the place of a part of the browser; each test gets the browser as the file found it.
-const replaceable: [object, string][] = [[navigator, "clipboard"], [navigator, "credentials"], [window, "PublicKeyCredential"], [document, "referrer"]];
+const replaceable: [object, string][] = [[navigator, "clipboard"], [navigator, "connection"], [navigator, "credentials"], [window, "PublicKeyCredential"], [document, "referrer"]];
 const found = replaceable.map(([owner, name]) => Object.getOwnPropertyDescriptor(owner, name));
 afterEach(async () => {
   // without the globals of Vitest the library takes down nothing by itself; before the page, whose body closePage empties
