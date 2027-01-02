@@ -74,6 +74,13 @@ public class MilestoneRepository {
             long unverifiedTasks, long version, long openEarlier, long reportedIssues, long reportedSpecs,
             long reportedTasks) {
 
+        /** This row with another number of unmet tests. */
+        public Readiness withTestsUnmet(long unmet) {
+            return new Readiness(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks,
+                    totalTasks, sortOrder, unmet, testsTotal, unverifiedIssues, unverifiedSpecs, unverifiedTasks, version,
+                    openEarlier, reportedIssues, reportedSpecs, reportedTasks);
+        }
+
         /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
         public long closedUnverified() {
             return unverifiedIssues + unverifiedSpecs + unverifiedTasks;

@@ -46,6 +46,7 @@ import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.support.TestBeans;
+import org.veridger.application.tests.LaterPasses;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
@@ -624,7 +625,13 @@ class AdminServicesBranchTest {
 
     /** The attributes of a project that leaves the coverage gate off, as a project does by default. */
     private static MilestoneVerdicts uncoveredVerdicts() {
-        return TestBeans.assemble(MilestoneVerdicts.class, List.of(coverageGateOff(), mock(RecordChecks.class)));
+        return TestBeans.assemble(MilestoneVerdicts.class, List.of(coverageGateOff(), mock(RecordChecks.class), noLaterPasses()));
+    }
+
+    private static LaterPasses noLaterPasses() {
+        LaterPasses laterPasses = mock(LaterPasses.class);
+        when(laterPasses.counted(any(), any())).thenAnswer(call -> call.getArgument(1));
+        return laterPasses;
     }
 
     private static ProjectAttributeService coverageGateOff() {

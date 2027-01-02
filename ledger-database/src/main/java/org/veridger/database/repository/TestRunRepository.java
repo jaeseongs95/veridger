@@ -155,6 +155,21 @@ public class TestRunRepository {
             + "s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, "
             + "CASE WHEN s.non_ci_flaky_flag = 1 AND s.non_ci_outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
             + "s.non_ci_publish_seq" + STATE_COUNTS_WHERE;
+    /*
+     * The active, enabled cases of some milestones that may be unmet: no counted result, one that is no pass, or a pass on a
+     * retry, which the window of the newest results judges. The state of a case is a scalar lookup as in STATE_COUNTS.
+     */
+    private static final String UNMET_CANDIDATES = "SELECT tcm.milestone_id, tcm.case_id FROM test_case_milestone tcm "
+            + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
+            + "AND s.case_id = tcm.case_id AND %1$s > tcm.linked_seq "
+            + "WHERE tcm.project_id = :project AND tcm.milestone_id IN (:milestones) AND tcm.disabled_flag = 0 "
+            + "AND (s.case_id IS NULL OR %2$s <> :passOutcome OR %3$s = 1) "
+            + "AND (SELECT c.state FROM test_case c WHERE c.id = tcm.case_id) = :activeState";
+    private static final String UNMET_OF_ALL_RUNS =
+            UNMET_CANDIDATES.formatted("s.publish_seq", "s.outcome", "s.flaky_flag");
+    private static final String UNMET_OF_NON_CI_RUNS =
+            UNMET_CANDIDATES.formatted("s.non_ci_publish_seq", "s.non_ci_outcome", "s.non_ci_flaky_flag");
+
     /** Narrows the two statements to the cases that an issue or a task of the milestone asks for, each once. */
     private static final String ASKED_FOR = "AND c.state = :activeState AND EXISTS (SELECT 1 FROM test_scope_member tm "
             + "WHERE tm.milestone_id = tcm.milestone_id AND tm.case_id = tcm.case_id AND tm.project_id = tcm.project_id)";
@@ -787,6 +802,23 @@ public class TestRunRepository {
                     return new StateCount(found == null ? null : TestOutcome.valueOf(found), rs.getInt(2) == 1, rs.getString(3),
                             rs.getInt(4));
                 }).list();
+    }
+
+    /**
+     * The cases that may be unmet in each of these milestones, by milestone: a superset of the unmet ones, as a pass on a retry
+     * is among them. The runs of CI are left out when {@code includeCi} is {@code false}.
+     */
+    public Map<String, List<String>> unmetCandidates(String project, Collection<String> milestoneIds, boolean includeCi) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (List<String> milestones : InLists.chunks(milestoneIds)) {
+            jdbc.sql(includeCi ? UNMET_OF_ALL_RUNS : UNMET_OF_NON_CI_RUNS).param("project", project)
+                    .param("milestones", milestones).param("passOutcome", TestOutcome.PASS.name())
+                    .param("activeState", TestCaseState.ACTIVE.token())
+                    .query(rs -> {
+                        out.computeIfAbsent(rs.getString(1), _ -> new ArrayList<>()).add(rs.getString(2));
+                    });
+        }
+        return out;
     }
 
     /** Counted states for only {@code caseIds}, honoring {@code publish_seq > linked_seq}. */

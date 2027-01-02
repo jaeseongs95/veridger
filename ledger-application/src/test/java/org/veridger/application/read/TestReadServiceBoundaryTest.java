@@ -32,6 +32,7 @@ import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.View;
 import org.veridger.application.support.TestBeans;
 import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.LaterPasses;
 import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordEvidence;
@@ -98,7 +99,7 @@ class TestReadServiceBoundaryTest {
                 standings, runs, linkedTests, scopes, testGate, lookup, mock(LinkRepository.class),
                 mock(IssueCaseRepository.class), mock(SpecRepository.class), mock(TaskRepository.class),
                 mock(PurposeRepository.class), mock(CoverageReads.class), mock(PurposeChecks.class), mock(RecordChecks.class),
-                mock(RecordEvidence.class)));
+                mock(RecordEvidence.class), mock(LaterPasses.class)));
         return new Harness(service, projects, milestones, cases, linkedTests, tags, runs, standings, scopes,
                 testGate, lookup);
     }

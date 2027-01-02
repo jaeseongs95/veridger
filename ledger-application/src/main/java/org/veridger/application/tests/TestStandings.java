@@ -361,7 +361,7 @@ public class TestStandings {
         return out;
     }
 
-    private boolean includeCi(String projectId) {
+    boolean includeCi(String projectId) {
         return new ProjectAttributes(projectId, projectAttrs.definitions(),
                 projectAttrs.values(projectId)).testCiGate();
     }

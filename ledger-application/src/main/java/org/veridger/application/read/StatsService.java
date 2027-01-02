@@ -166,7 +166,7 @@ public class StatsService {
         List<OpenEarlierItem> earlier = openEarlierItems(project, r);
         return new ReadinessSummary(r.id(), r.name(), r.description(), r.status().name(), r.openIssues(), r.totalIssues(),
                 r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(), r.closedUnverified(), earlier.size(), earlier,
-                verdict.state(), r.testsUnmet(), verdict.unchecked());
+                verdict.state(), verdict.row().testsUnmet(), verdict.unchecked());
     }
 
     private List<OpenEarlierItem> openEarlierItems(ProjectId project, MilestoneRepository.Readiness readiness) {
