@@ -335,7 +335,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(elsewhere.resolve("kept.txt")).hasContent("kept");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEWA04")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1759")
     @ParameterizedTest
     @EnumSource(Script.class)
     @DisplayName("a build whose parts folder or the folder above it is a link fails and says so, and makes and removes nothing "

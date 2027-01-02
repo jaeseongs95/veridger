@@ -103,7 +103,7 @@ test.each(["desktop", "tablet", "phone"] as const)("the %s list says in one line
   expect(screen.queryByText("Blocked")).toBeNull();
 }));
 
-test.each(["desktop", "tablet", "phone"] as const)("the %s list says that a milestone is ready to close only while it is active", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE05", async (device) => {
+test.each(["desktop", "tablet", "phone"] as const)("the %s list says that a milestone is ready to close only while it is active", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8946", async (device) => {
   const list = await sample("milestones");
   const [row] = list.props.milestones as object[];
   const rows = ["ACTIVE", "CLOSED"].map((status) => ({
@@ -116,7 +116,7 @@ test.each(["desktop", "tablet", "phone"] as const)("the %s list says that a mile
   expect(inRow("CLOSED").queryByText("Ready to close")).toBeNull();
 }));
 
-test("a test that passed only in a later closed version counts as met but not as passed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE06", async () => {
+test("a test that passed only in a later closed version counts as met but not as passed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8947", async () => {
   const list = await sample("milestones");
   const [row] = list.props.milestones as object[];
   const met = {

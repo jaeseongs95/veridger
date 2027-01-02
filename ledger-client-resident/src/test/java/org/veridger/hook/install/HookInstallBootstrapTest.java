@@ -35,7 +35,7 @@ class HookInstallBootstrapTest {
         assertThat(HookInstallBootstrap.splitPathEntries("")).isEqualTo(List.of());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA06")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8945")
     @Test
     @DisplayName("a SystemRoot or WINDIR that is relative or no path names no folder of system programs, and an absolute one does")
     void takesOnlyAnAbsoluteWindowsFolder() {

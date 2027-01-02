@@ -279,7 +279,7 @@ test(
 
 test(
   "the quick selection of the ready ones leaves out a milestone that is closed already",
-  veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE10", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-INT-10827", async () => {
     const rows = [await ready("r", "r-ready"), await ready("c", "c-closed", { status: "CLOSED" })];
     const page = await open(rows, { statusTab: "ALL" });
 

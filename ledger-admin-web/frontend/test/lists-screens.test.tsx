@@ -254,7 +254,7 @@ async function filtersOnTheirWay(name: string, props: Record<string, unknown> = 
   return { ...page, sheet, apply };
 }
 
-test("on a phone a range of dates that is on its way stays when the sheet is opened again for another filter", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE01", async () => {
+test("on a phone a range of dates that is on its way stays when the sheet is opened again for another filter", veridgerCase("PG_LEDGER_MCP-TC-INT-10822", async () => {
   const { user, sheet, apply } = await filtersOnTheirWay("issues");
 
   let box = await sheet();
@@ -270,7 +270,7 @@ test("on a phone a range of dates that is on its way stays when the sheet is ope
   expect(second.get("dateFrom")).toBe("2026-11-01");
 }));
 
-test("on a phone a choice of several values adds to the one that is on its way", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE02", async () => {
+test("on a phone a choice of several values adds to the one that is on its way", veridgerCase("PG_LEDGER_MCP-TC-INT-10823", async () => {
   const { user, sheet, apply } = await filtersOnTheirWay("issues");
 
   let box = await sheet();
@@ -283,7 +283,7 @@ test("on a phone a choice of several values adds to the one that is on its way",
   expect(second.getAll("status").toSorted()).toEqual(["OPEN", "VERIFIED"]);
 }));
 
-test("on a phone a date that the person empties is taken out of the filters", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE03", async () => {
+test("on a phone a date that the person empties is taken out of the filters", veridgerCase("PG_LEDGER_MCP-TC-INT-10824", async () => {
   const issues = await sample("issues");
   const { user, sheet, apply } = await filtersOnTheirWay("issues", { dates: { ...(issues.props.dates as object), dateFrom: "2026-11-01", dateField: "created" } });
 
@@ -294,7 +294,7 @@ test("on a phone a date that the person empties is taken out of the filters", ve
   expect([sent.get("dateFrom"), sent.get("dateField"), sent.get("dateZone")]).toEqual([null, null, null]);
 }));
 
-test("the popover of dates of a desktop does not undo a reset that is on its way", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE04", async () => {
+test("the popover of dates of a desktop does not undo a reset that is on its way", veridgerCase("PG_LEDGER_MCP-TC-INT-10825", async () => {
   const issues = await sample("issues");
   const { user, sent, answer } = await openPage("issues", { props: { dates: { ...(issues.props.dates as object), dateFrom: "2026-11-01", dateField: "created" } } });
   const reply = held();

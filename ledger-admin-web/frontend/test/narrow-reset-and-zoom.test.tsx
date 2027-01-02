@@ -73,7 +73,7 @@ test(
 
 test(
   "on a phone where three names do not fit side by side the bottom bar stands at the end of the page and covers nothing",
-  veridgerCase("PG_LEDGER_MCP-TC-UI-NEWE09", async () => {
+  veridgerCase("PG_LEDGER_MCP-TC-UI-0212", async () => {
     await openPage("issues", { device: "phone" });
 
     // under three cells of 3.75rem the five items take three lines or more, higher than the room kept below the page

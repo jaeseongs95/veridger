@@ -374,7 +374,7 @@ class AotStartTest {
         assertThat(copy.toString(StandardCharsets.UTF_8)).isEqualTo("cache");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA01")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8941")
     @Test
     @DisplayName("a file of as many bytes as the limit is copied, and one byte more is refused with nothing written")
     void aFileAboveTheLimitIsNotCopied() throws Exception {
@@ -388,7 +388,7 @@ class AotStartTest {
         assertThat(copy.toString(StandardCharsets.UTF_8)).isEqualTo("cache");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA02")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8942")
     @Test
     @DisplayName("a copy that is refused, cut short or failing leaves no file behind")
     void aCopyThatIsNotWholeIsRemoved() throws Exception {

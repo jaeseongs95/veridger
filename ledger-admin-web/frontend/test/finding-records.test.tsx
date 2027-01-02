@@ -120,7 +120,7 @@ test(
   }),
 );
 
-test("the records that were found before can be forgotten", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE07", () => {
+test("the records that were found before can be forgotten", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8948", () => {
   localStorage.setItem(FOUND_KEY, JSON.stringify([{ entity: "issue", id: "STUDIO-I-0001", title: "A title", state: "OPEN" }]));
 
   forgetFound();

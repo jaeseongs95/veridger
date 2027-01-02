@@ -381,7 +381,7 @@ test(
   }),
 );
 
-test("the links of the audit trail keep its filters, those that are on their way too", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE08", async () => {
+test("the links of the audit trail keep its filters, those that are on their way too", veridgerCase("PG_LEDGER_MCP-TC-INT-10826", async () => {
   const page = await sample("oauth-audit");
   const filter = { ...(page.props.filter as object), auditText: "bench" };
   const { user, sent, answer } = await openPage(

@@ -227,7 +227,7 @@ class RegisteredDriverTest {
         assertThat(JdbcUrlSecrets.carriesPassword(url)).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA03")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8943")
     @ParameterizedTest
     @ValueSource(strings = {
         "api_key", "api-key", "API%5FKEY", "secret_key", "access_key", "password_1", "passphrase", "passcode",
