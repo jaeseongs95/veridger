@@ -81,7 +81,7 @@ function NewCaseForm() {
       // comes to rest above them, not under them
       className={cx(
         "[&_*]:scroll-mb-24 [&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:border-t [&>div:last-child]:bg-canvas [&>div:last-child]:py-3 [&>div:last-child]:before:pointer-events-none [&>div:last-child]:before:absolute [&>div:last-child]:before:inset-x-0 [&>div:last-child]:before:bottom-full [&>div:last-child]:before:h-5 [&>div:last-child]:before:bg-linear-to-t [&>div:last-child]:before:from-canvas",
-        sheet ? "[&>div:last-child]:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0",
+        sheet ? "[&>div:last-child]:bottom-[calc(3.5rem+1px+env(safe-area-inset-bottom))] max-[11.25em]:[&>div:last-child]:bottom-0" : "[&>div:last-child]:bottom-0",
       )}
     >
       <p className="text-sm text-muted">{t("tests.cases.requiredHelp")}</p>

@@ -5,6 +5,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
 import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { FOUND_KEY } from "@/lib/found";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
 import { stateLabel, label } from "@/lib/labels";
@@ -40,12 +41,9 @@ interface Target {
   icon?: LucideIcon;
 }
 
-/** The records that were found last in this browser. */
-const RECENT = "veridger.found";
-
 function recent(): Hit[] {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
+    const kept: unknown = JSON.parse(localStorage.getItem(FOUND_KEY) ?? "[]");
     return Array.isArray(kept)
       ? kept.filter((one): one is Hit => ["entity", "id", "title", "state"].every((name) => typeof one?.[name] === "string"))
       : [];
@@ -57,7 +55,7 @@ function recent(): Hit[] {
 
 function remember(hit: Hit): void {
   try {
-    localStorage.setItem(RECENT, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)]));
+    localStorage.setItem(FOUND_KEY, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)]));
   } catch (failure) {
     console.error("the found record could not be kept", failure); // it is only not shown the next time
   }

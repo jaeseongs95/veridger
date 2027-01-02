@@ -24,7 +24,7 @@ import { Summary } from "../parts/milestone-workspace/summary";
 import { isItemKind, leftByKind, type WorkspaceProps } from "../parts/milestone-workspace/types";
 import { MilestoneForm } from "../parts/milestones/form";
 import { useLifecycle } from "../parts/milestones/lifecycle";
-import { workspaceHref } from "../parts/milestones/model";
+import { showsReadiness, workspaceHref } from "../parts/milestones/model";
 
 type Open = "edit" | "item" | "link" | "linkAll" | "carryOver" | null;
 
@@ -108,7 +108,7 @@ export default function MilestoneWorkspace() {
       badges={
         <>
           <Badge state={m.status}>{label("milestoneStatus", m.status)}</Badge>
-          {open && m.readinessState !== "BLOCKED" && <Badge state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Badge>}
+          {showsReadiness(m) && <Badge state={m.readinessState}>{label("milestoneReadiness", m.readinessState)}</Badge>}
         </>
       }
       // what concerns the milestone stands at its head, the same on every tab; what concerns the rows of a tab stands above them

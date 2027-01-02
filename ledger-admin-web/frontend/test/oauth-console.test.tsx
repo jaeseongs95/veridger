@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import type { Device } from "@/lib/types";
-import { choose, dialog, openPage, openPart, type PageData, sample, settled, severalFilter, takeAction } from "./page";
+import { choose, dialog, held, openPage, openPart, type PageData, sample, settled, severalFilter, takeAction } from "./page";
 
 veridgerKind("INT");
 
@@ -380,3 +380,24 @@ test(
     expect(query.get("projectId")).toBe("STUDIO");
   }),
 );
+
+test("the links of the audit trail keep its filters, those that are on their way too", veridgerCase("PG_LEDGER_MCP-TC-INT-NEWE08", async () => {
+  const page = await sample("oauth-audit");
+  const filter = { ...(page.props.filter as object), auditText: "bench" };
+  const { user, sent, answer } = await openPage(
+    { ...page, url: "/oauth?tab=audit&auditText=bench&auditAfter=9" },
+    { props: { filter, auditNextHref: "/oauth?tab=audit&auditText=bench&auditAfter=1&limit=50" } },
+  );
+  const reply = held();
+  answer(() => reply.reply);
+  const link = (name: string) => new URL(screen.getByRole("link", { name }).getAttribute("href")!, "http://console.test").searchParams;
+
+  const newest = link(t("oauth.audit.newest"));
+  expect([newest.get("tab"), newest.get("auditText"), newest.get("auditAfter")]).toEqual(["audit", "bench", null]);
+
+  await user.click(screen.getByRole("button", { name: t("ui.clearSearch") }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await waitFor(() => expect(link(t("paging.next")).has("auditText")).toBe(false));
+  expect(link(t("paging.next")).has("auditAfter")).toBe(false);
+  expect(link(t("oauth.audit.newest")).has("auditText")).toBe(false);
+}));

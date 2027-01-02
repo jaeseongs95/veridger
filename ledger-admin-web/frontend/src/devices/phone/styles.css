@@ -5,6 +5,13 @@
   html:where([data-device="phone"]) {
     scroll-padding: 4.5rem 0 6.5rem;
   }
+
+  /* where the bottom bar stands at the end of the page (three items do not fit side by side), nothing covers the bottom */
+  @media (width < 11.25em) {
+    html:where([data-device="phone"]) {
+      scroll-padding-bottom: 0;
+    }
+  }
 }
 
 /*

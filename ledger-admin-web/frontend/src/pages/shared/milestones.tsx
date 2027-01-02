@@ -94,7 +94,7 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
               </Button>
             }
             actions={[
-              quick("milestones.select.ready", found.filter((m) => m.readinessState === "READY_TO_CLOSE")),
+              quick("milestones.select.ready", found.filter((m) => showsReadiness(m) && m.readinessState === "READY_TO_CLOSE")),
               quick("milestones.select.empty", found.filter((m) => m.readinessState === "EMPTY")),
               quick("milestones.select.all", found),
             ]}

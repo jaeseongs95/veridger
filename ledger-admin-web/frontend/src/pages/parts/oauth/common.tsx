@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What several tabs of the OAuth page share.
+import { usePage } from "@inertiajs/react";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
+import { stepAsAsked, useAsked } from "@/lib/asked";
 import { t } from "@/lib/i18n";
 import type { Paging } from "@/lib/types";
 import { ButtonLink } from "@/ui/button";
@@ -15,9 +17,11 @@ import { Code } from "@/ui/text";
 /** A list whose cursor ran past its last row still needs the way back. */
 export function ListPager({ paging, total, shown, sizes }: { paging: Paging; total?: number; shown: number; sizes: number[] }) {
   const { Pager } = useKit();
+  const { url } = usePage();
+  useAsked();
   if (shown === 0 && paging.previousHref) {
     return (
-      <ButtonLink href={paging.previousHref} icon={<ChevronLeft />}>
+      <ButtonLink href={stepAsAsked(paging.previousHref, url)} icon={<ChevronLeft />}>
         {t("paging.previous")}
       </ButtonLink>
     );

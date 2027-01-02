@@ -8,7 +8,7 @@ import { cx } from "@/ui/cx";
 import { Section } from "@/ui/layout";
 import { Status } from "@/ui/status";
 import { TextLink } from "@/ui/text";
-import { type Readiness, coverageHref, workspaceHref } from "../milestones/model";
+import { type Readiness, coverageHref, showsReadiness, workspaceHref } from "../milestones/model";
 import { MilestoneProgress } from "../milestones/progress";
 import type { OverviewProps } from "./types";
 
@@ -17,7 +17,7 @@ const FEW = 3;
 
 /** A word for a milestone without open work. One with open work says how far it is under its name. */
 function State({ m }: { m: Readiness }) {
-  if (m.readinessState === "BLOCKED") return null;
+  if (!showsReadiness(m)) return null;
   return (
     <Status state={m.readinessState} className="shrink-0 text-sm whitespace-nowrap">
       {label("milestoneReadiness", m.readinessState)}

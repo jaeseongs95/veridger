@@ -80,7 +80,7 @@ export function GuidelinesForm({ initial, maxLength, onClose }: Props) {
         // the buttons stay in sight below a long text; a phone has its bar of pages at the bottom
         className={cx(
           "max-w-240 [&>div:last-child]:sticky [&>div:last-child]:z-10 [&>div:last-child]:bg-canvas [&>div:last-child]:py-2",
-          sheet ? "[&>div:last-child]:bottom-[calc(56px+env(safe-area-inset-bottom))]" : "[&>div:last-child]:bottom-0",
+          sheet ? "[&>div:last-child]:bottom-[calc(56px+env(safe-area-inset-bottom))] max-[11.25em]:[&>div:last-child]:bottom-0" : "[&>div:last-child]:bottom-0",
         )}
       >
         <Field label={t("reviewGuidelines.file")} hint={t("reviewGuidelines.file.help")} error={fileError}>

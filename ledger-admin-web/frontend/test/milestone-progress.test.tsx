@@ -80,11 +80,11 @@ test.each(["desktop", "tablet", "phone"] as const)("the %s list says in one line
   const [row] = list.props.milestones as object[];
   const none = {
     status: "ACTIVE", readinessState: "BLOCKED", items: 0, closedUnverified: 0, verifiedItems: 0, reportedItems: 0, unworkedItems: 0,
-    uncheckedRecords: 0, testsTotal: 0, testsPassed: 0,
+    uncheckedRecords: 0, testsTotal: 0, testsPassed: 0, testsUnmet: 0,
   };
   const rows = [
-    { name: "records", ...none, items: 2, verifiedItems: 2, uncheckedRecords: 4, testsTotal: 5, testsPassed: 3 },
-    { name: "tests", ...none, items: 2, verifiedItems: 2, testsTotal: 5, testsPassed: 3 },
+    { name: "records", ...none, items: 2, verifiedItems: 2, uncheckedRecords: 4, testsTotal: 5, testsPassed: 3, testsUnmet: 2 },
+    { name: "tests", ...none, items: 2, verifiedItems: 2, testsTotal: 5, testsPassed: 3, testsUnmet: 2 },
     { name: "ready", ...none, readinessState: "READY_TO_CLOSE", items: 3, verifiedItems: 2, closedUnverified: 1 },
     { name: "empty", ...none, readinessState: "EMPTY" },
     { name: "archived", ...none, status: "ARCHIVED", readinessState: "EMPTY" },
@@ -101,4 +101,32 @@ test.each(["desktop", "tablet", "phone"] as const)("the %s list says in one line
   expect(inRow("empty").queryByRole("img")).toBeNull();
   expect(inRow("archived").queryByText("Empty")).toBeNull();
   expect(screen.queryByText("Blocked")).toBeNull();
+}));
+
+test.each(["desktop", "tablet", "phone"] as const)("the %s list says that a milestone is ready to close only while it is active", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE05", async (device) => {
+  const list = await sample("milestones");
+  const [row] = list.props.milestones as object[];
+  const rows = ["ACTIVE", "CLOSED"].map((status) => ({
+    ...row, status, id: status, name: status, readinessState: "READY_TO_CLOSE", unworkedItems: 0, reportedItems: 0, uncheckedRecords: 0, testsUnmet: 0,
+  }));
+  await openPage(list, { device, props: { milestones: rows } });
+  const inRow = (name: string) => within(screen.getByRole("checkbox", { name: `Select milestone ${name}` }).closest<HTMLElement>("tr, li")!);
+
+  expect(inRow("ACTIVE").getByText("Ready to close")).toBeTruthy();
+  expect(inRow("CLOSED").queryByText("Ready to close")).toBeNull();
+}));
+
+test("a test that passed only in a later closed version counts as met but not as passed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWE06", async () => {
+  const list = await sample("milestones");
+  const [row] = list.props.milestones as object[];
+  const met = {
+    ...row, status: "ACTIVE", readinessState: "READY_TO_CLOSE", items: 0, closedUnverified: 0, verifiedItems: 0, reportedItems: 0,
+    unworkedItems: 0, uncheckedRecords: 0, testsTotal: 5, testsPassed: 3, testsUnmet: 0,
+  };
+  await openPage(list, { props: { milestones: [met] } });
+
+  expect(screen.queryByText(/Tests not passed/)).toBeNull();
+  expect(screen.getByText("Ready to close")).toBeTruthy();
+  // the count of the tests keeps saying what passed here
+  expect(screen.getByText("3/5")).toBeTruthy();
 }));

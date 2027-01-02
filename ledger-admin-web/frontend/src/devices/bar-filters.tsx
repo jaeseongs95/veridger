@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import type { Query } from "@/lib/links";
 import { SearchBox } from "@/records/controls";
 import { useDates } from "@/records/dates";
-import { chosenOf, isActive, useFilters, valueText } from "@/records/filters";
+import { chosenOf, isActive, useFilters, valueText, withAsked } from "@/records/filters";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { MultiSelect } from "@/ui/multi-select";
@@ -110,14 +110,36 @@ function SinglePill({ filter, open }: { filter: SelectFilter; open: (changed: Qu
   );
 }
 
-function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }>; open: (changed: Query) => void }) {
+type DatesFilter = Extract<Filter, { type: "dates" }>;
+
+/** The fields of the popover. They are made anew at each opening, from what was asked for last while that is on its way. */
+function DatesForm({ filter, apply }: { filter: DatesFilter; apply: (changed: Query) => void }) {
+  const [start] = useState(() => withAsked(filter, askedFor(window.location.pathname)) as DatesFilter);
+  // a recent range applies at once, as the other filters do; two dates of one's own wait for "apply"
+  const { fields, values, touched } = useDates(start, apply);
+  return (
+    <>
+      {fields}
+      <div className="flex gap-2">
+        <Button look="primary" onClick={() => apply(touched ? values : {})}>
+          {t("ui.apply")}
+        </Button>
+        {isActive(start) && (
+          <Button look="ghost" onClick={() => apply({ dateField: null, dateFrom: null, dateTo: null, dateZone: null })}>
+            {t("ui.clear")}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DatesPill({ filter, open }: { filter: DatesFilter; open: (changed: Query) => void }) {
   const [shown, setShown] = useState(false);
   const apply = (changed: Query) => {
     setShown(false);
     open(changed);
   };
-  // a recent range applies at once, as the other filters do; two dates of one's own wait for "apply"
-  const { fields, values } = useDates(filter, apply);
   return (
     <Popover.Root open={shown} onOpenChange={setShown}>
       <Popover.Trigger className={usePill(isActive(filter))}>
@@ -127,17 +149,7 @@ function DatesPill({ filter, open }: { filter: Extract<Filter, { type: "dates" }
       <Popover.Portal>
         <Popover.Positioner positionMethod="fixed" sideOffset={6} align="start" collisionPadding={12} className="z-50">
           <Popover.Popup aria-label={filter.label} className="grid w-72 gap-4 rounded-lg bg-surface p-4 shadow-pop outline-none">
-            {fields}
-            <div className="flex gap-2">
-              <Button look="primary" onClick={() => apply(values)}>
-                {t("ui.apply")}
-              </Button>
-              {isActive(filter) && (
-                <Button look="ghost" onClick={() => apply({ dateField: null, dateFrom: null, dateTo: null, dateZone: null })}>
-                  {t("ui.clear")}
-                </Button>
-              )}
-            </div>
+            <DatesForm filter={filter} apply={apply} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

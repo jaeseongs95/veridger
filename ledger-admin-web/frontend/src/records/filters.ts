@@ -26,6 +26,28 @@ export function parametersOf(filter: Filter): Query {
 /** The names of the parameters that a filter can put into the address. */
 const namesOf = (filter: Filter): string[] => (filter.type === "dates" ? ["dateField", "dateFrom", "dateTo", "dateZone"] : [filter.name]);
 
+/**
+ * The filter with what was asked for last under its names, which its fields start from while that answer is not there yet; the
+ * filter as it is when nothing is asked for.
+ */
+export function withAsked(filter: Filter, asked: URLSearchParams | null): Filter {
+  if (!asked) return filter;
+  switch (filter.type) {
+    case "dates":
+      return { ...filter, field: asked.get("dateField"), from: asked.get("dateFrom"), to: asked.get("dateTo") };
+    case "check":
+      return { ...filter, value: asked.get(filter.name) === "true" };
+    case "text":
+      return { ...filter, value: asked.get(filter.name) };
+    case "select": {
+      const values = asked.getAll(filter.name);
+      // a filter that always has a value gets it from the server when the address does not name one
+      if (filter.required && values.length === 0) return filter;
+      return { ...filter, value: filter.multiple ? values : (values[0] ?? null) };
+    }
+  }
+}
+
 /** True for a filter that narrows the list now. */
 export function isActive(filter: Filter): boolean {
   if (filter.type === "dates") return !!(filter.from || filter.to);
