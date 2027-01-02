@@ -14,6 +14,7 @@ import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.TagRow;
 import org.veridger.application.read.TestReadService.View;
+import org.veridger.application.tests.LaterPasses;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.TestCaseRepository;
@@ -47,6 +48,7 @@ public class TestCaseReads {
     private final CaseRows caseRows;
     private final TestTagRepository tags;
     private final TestStandings standings;
+    private final LaterPasses laterPasses;
     private final Cursors cursors;
 
     View catalog(String project, Query q, int limit) {
@@ -75,7 +77,8 @@ public class TestCaseReads {
                 c -> Long.toString(c.caseNo()));
         TestTally tally = milestoneId == null ? null : standings.tally(project, milestoneId);
         return new View("catalog", project, milestoneId, tally, null, null, page.items(), null, null, null,
-                page.truncated(), page.nextCursor(), null, null, null, null, null);
+                page.truncated(), page.nextCursor(), null, null, null, null, null,
+                milestoneId == null ? 0 : laterPasses.metLater(project, milestoneId).size());
     }
 
     View singleCase(String project, @Nullable String id, Set<String> readable) {
@@ -94,7 +97,7 @@ public class TestCaseReads {
         Set<String> shown = new HashSet<>(readable);
         shown.add(project);
         return new View("case", project, null, null, caseRows.checked(found, shown), null, null, null,
-                null, null, false, null, null, null, null, null, null);
+                null, null, false, null, null, null, null, null, null, 0);
     }
 
     View tagList(String project, int limit, @Nullable String cursor) {
@@ -104,6 +107,6 @@ public class TestCaseReads {
         Page<TagRow> page = TestViewPages.page(cursors, tags.page(project, after, limit + 1), limit, filter,
                 t -> new TagRow(t.code(), t.name(), t.state().token(), t.version()), TestTagRepository.Tag::code);
         return new View("tags", project, null, null, null, null, null, null, null, null, page.truncated(),
-                page.nextCursor(), null, page.items(), null, null, null);
+                page.nextCursor(), null, page.items(), null, null, null, 0);
     }
 }

@@ -15,6 +15,8 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.tests.RecordTexts;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestItemRepository;
+import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -40,6 +42,7 @@ class CompletionGates {
     private final CompletionWaivers waivers;
     private final RecordTexts recordTexts;
     private final MilestoneRepository milestones;
+    private final TestMilestonePin milestonePin;
 
     /** A record that is about to move to {@code to}. */
     record Completion(HistoryEntity entity, String id, ProjectId project, LifecycleState to) {
@@ -96,15 +99,15 @@ class CompletionGates {
      * @param itemText the text that holds the items of a specification or a task; an issue has none
      */
     Passed check(WriteContext ctx, Completion completion, @Nullable String itemText, Reasons reasons) {
-        pin(completion);
+        List<TestItemRepository.Change> asked = pin(completion);
         Optional<String> verification = verification(ctx, completion, reasons);
         TestGate.Status tests = tests(ctx, completion, reasons);
         WorkRuleCheckGate.WaiverPlan rules = rules(ctx, completion, reasons.rules());
         LifecycleState to = completion.to();
         ItemChecks.Waived items = null;
         if (completion.entity() != HistoryEntity.ISSUE && (to == SpecStatus.COMPLETED || to == TaskState.COMPLETED)) {
-            items = itemChecks.requireReturned(ctx, completion.entity(), completion.id(), completion.project().value(), itemText,
-                    reasons.items());
+            items = itemChecks.requireReturned(ctx, completion.entity(), completion.id(), completion.project().value(), asked,
+                    itemText, reasons.items());
         }
         return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), items, rules);
     }
@@ -141,12 +144,33 @@ class CompletionGates {
         return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), null, null);
     }
 
-    /** Pins the milestones that the coverage of a completion reads, before the first gate reads a standing. */
-    private void pin(Completion completion) {
+    /**
+     * Holds what the coverage and the items asked back of a completion read, before the first gate reads a standing: the
+     * milestones in the order of their ids, all at once, then the cases of the items of a specification ({@code LockOrder}).
+     * The test gate pins the milestone of the scope again, which holds already. The items asked back do not depend on a
+     * setting of the project.
+     *
+     * @return the items asked back; none when the move is no completion or nothing was asked
+     */
+    private List<TestItemRepository.Change> pin(Completion completion) {
         LifecycleState to = completion.to();
-        if (to == IssueStatus.RESOLVED || to == SpecStatus.COMPLETED || to == TaskState.COMPLETED) {
-            coverageGate.pin(completion.entity(), completion.id(), completion.project());
+        if (to != IssueStatus.RESOLVED && to != SpecStatus.COMPLETED && to != TaskState.COMPLETED) {
+            return List.of();
         }
+        HistoryEntity entity = completion.entity();
+        String id = completion.id();
+        String project = completion.project().value();
+        List<TestItemRepository.Change> asked = entity == HistoryEntity.ISSUE ? List.of() : itemChecks.asked(entity, id);
+        TreeSet<String> pinned = new TreeSet<>(coverageGate.milestones(entity, id, completion.project()));
+        if (!asked.isEmpty()) {
+            testGate.itemsMilestone(entity, id, project).ifPresent(pinned::add);
+        }
+        pinned.forEach(milestone -> milestonePin.pin(project, milestone));
+        if (!asked.isEmpty() && entity == HistoryEntity.SPEC) {
+            testGate.pinItemCases(id, project,
+                    asked.stream().map(TestItemRepository.Change::key).collect(Collectors.toUnmodifiableSet()));
+        }
+        return asked;
     }
 
     /** The work rules of a completion: what was not checked and is waived for {@code reason}, or null. */

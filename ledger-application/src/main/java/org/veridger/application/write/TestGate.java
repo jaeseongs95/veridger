@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -259,8 +260,7 @@ public class TestGate {
     public ItemsBack itemsBack(HistoryEntity entity, String id, String project, Set<String> present) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestScopeRepository.Link> links = scopes.links(project, owner);
-        String milestone = entity != HistoryEntity.TASK || links.isEmpty() ? null
-                : Objects.requireNonNull(links.getFirst().milestoneId());
+        String milestone = resultsMilestone(entity, links);
         Map<String, TestStanding> standing = milestone == null || left(project, entity, id, milestone) ? Map.of()
                 : standingsOf(owner, project, milestone);
         List<TestScopeRepository.Link> named = links.stream().filter(l -> l.kind() == TestPatternKind.CASE
@@ -271,6 +271,28 @@ public class TestGate {
                         || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied()))
                 .map(l -> Objects.requireNonNull(l.itemKey())).collect(Collectors.toUnmodifiableSet());
         return new ItemsBack(met, milestone, standing);
+    }
+
+    /** The milestone whose results {@link #itemsBack} reads: that of the links of a task, else none. */
+    Optional<String> itemsMilestone(HistoryEntity entity, String id, String project) {
+        return Optional.ofNullable(resultsMilestone(entity,
+                scopes.links(project, new TestScopeRepository.Owner(entity.name(), id))));
+    }
+
+    private static @Nullable String resultsMilestone(HistoryEntity entity, List<TestScopeRepository.Link> links) {
+        return entity != HistoryEntity.TASK || links.isEmpty() ? null
+                : Objects.requireNonNull(links.getFirst().milestoneId());
+    }
+
+    /**
+     * Holds the cases linked to these items of a specification, whose state alone {@link #itemsBack} reads: a case that no
+     * milestone holds has no summary to wait for, so an edit of it waits on its own row.
+     */
+    void pinItemCases(String id, String project, Set<String> items) {
+        cases.pinRows(scopes.links(project, new TestScopeRepository.Owner(HistoryEntity.SPEC.name(), id)).stream()
+                .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null
+                        && items.contains(l.itemKey()))
+                .map(TestScopeRepository.Link::pattern).collect(Collectors.toCollection(TreeSet::new)));
     }
 
     /** Whether the work left the milestone that the links of its scope read: its results say nothing about it anymore. */

@@ -68,18 +68,18 @@ class MilestoneReadinessSqlTuningTest {
         });
 
         var full = new MilestoneRepository.Readiness(ms + "ma", "a-full", "d", MilestoneStatus.ACTIVE,
-                2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+                2, 2, 1, 1, 1, 1, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         var empty = new MilestoneRepository.Readiness(ms + "mb", "b-empty", "d", MilestoneStatus.ACTIVE,
-                0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L);
+                0, 0, 0, 0, 0, 0, 2L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 3L, 0L, 0L, 0L);
         List<MilestoneRepository.Readiness> activeOnly = milestones.readiness(projectId, false);
         assertThat(activeOnly).containsExactly(full, empty);
 
         List<MilestoneRepository.Readiness> all = milestones.readiness(projectId, true);
         assertThat(all).containsExactly(full, empty,
                 new MilestoneRepository.Readiness(ms + "mc", "c-issues-only", "d", MilestoneStatus.CLOSED,
-                        1, 1, 0, 0, 0, 0, 3L, 0L, 0L, 0L, 0L, 0L, 1L, 3L, 0L, 0L, 0L),
+                        1, 1, 0, 0, 0, 0, 3L, 0L, 0L, 0L, 0L, 0L, 0L, 1L, 3L, 0L, 0L, 0L),
                 new MilestoneRepository.Readiness(ms + "md", "d-archived", "d", MilestoneStatus.ARCHIVED,
-                        0, 0, 0, 0, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 1L, 4L, 0L, 0L, 0L));
+                        0, 0, 0, 0, 0, 0, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 1L, 4L, 0L, 0L, 0L));
 
         assertReadAlone(milestones, projectId);
 

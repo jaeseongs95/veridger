@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -30,6 +31,7 @@ import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.VerifiedDetailService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
@@ -51,6 +53,7 @@ import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
@@ -624,5 +627,57 @@ class TestScopeReviewTest {
         assertThat(details.task(task).askedItems()).singleElement()
                 .satisfies(item -> assertThat(item.met()).isFalse());
         Expect.fails(() -> complete(s, "task", task, version.getAsLong()), TransitionCode.ITEMS_NOT_RETURNED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB01")
+    @Test
+    @DisplayName("with both gates off, the completion of a task that owes items waits for a publication in the milestone of its "
+            + "links and is refused when that publication fails a case of an item")
+    void aCompletionThatOwesItemsWaitsForAPublication(Scenario s) throws Exception {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "N");
+        String pays = TestRuns.newCase(s, "k::pays", MILESTONE).id();
+        String ships = TestRuns.newCase(s, "k::ships", MILESTONE).id();
+        String task = itemized(s, "task", "success_condition", s.taskFields("pays and ships"), pays, ships);
+        LongSupplier version = () -> s.task(task).version();
+        askBack(s, "task", task, "success_condition", version);
+        pass(s, "k::pays", "k::ships");
+        String publisher = s.actorWith("test_upload");
+        TransitionCommand completion = s.withEvidence(Scenario.AUTHOR,
+                s.move("task", task, version.getAsLong(), "COMPLETED", Scenario.EVIDENCE));
+
+        HeldTransaction<?> publication = HeldTransaction.start(s.ctx(), () -> s.bean(TestSyncService.class).results(publisher,
+                TestResultsCommand.of(Scenario.uuid(), s.projectId(), null, MILESTONE, null, "linux",
+                        List.of(TestRuns.result(s, "k::ships", "FAIL")), Scenario.REASON)));
+        Optional<ErrorCode> outcome = publication.commitAgainst(
+                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, completion));
+
+        assertThat(outcome).contains(TransitionCode.ITEMS_NOT_RETURNED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEWB02")
+    @Test
+    @DisplayName("the completion of a specification that owes items waits for the retirement of a linked case that no milestone "
+            + "holds and is refused")
+    void aCompletionThatOwesItemsWaitsForARetirementOfItsCase(Scenario s) throws Exception {
+        enable(s);
+        String pays = TestRuns.newCase(s, "l::pays", MILESTONE).id();
+        String ships = TestRuns.newCase(s, "l::ships", MILESTONE).id();
+        String spec = itemized(s, "spec", "acceptance_criteria", s.specFields("pays and ships"), pays, ships);
+        LongSupplier version = () -> s.spec(spec).version();
+        askBack(s, "spec", spec, "acceptance_criteria", version);
+        TestRuns.unlink(s, "l::ships",
+                s.bean(MilestoneRepository.class).find(s.projectId(), MILESTONE).orElseThrow().id());
+        String retirer = s.actorWith("test_sync");
+        TransitionCommand completion = s.withEvidence(Scenario.AUTHOR,
+                s.move("spec", spec, version.getAsLong(), "COMPLETED", Scenario.EVIDENCE));
+
+        HeldTransaction<?> retirement = HeldTransaction.start(s.ctx(), () -> s.bean(TestSyncService.class).saveCase(retirer,
+                new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), ships, 0L, null, null, null, null, null, null, null,
+                        null, null, null, null, null, "RETIRED", null, null, Scenario.REASON)));
+        Optional<ErrorCode> outcome = retirement.commitAgainst(
+                () -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, completion));
+
+        assertThat(outcome).contains(TransitionCode.ITEMS_NOT_RETURNED);
     }
 }
