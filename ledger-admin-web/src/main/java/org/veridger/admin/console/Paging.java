@@ -73,11 +73,12 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
             return otherwise;
         }
         Cookie cookie = WebUtils.getCookie(attributes.getRequest(), ROWS_COOKIE);
-        if (cookie == null) {
+        String value = cookie == null ? null : cookie.getValue();
+        if (value == null) {
             return otherwise;
         }
-        boolean fitting = cookie.getValue().startsWith(FITTING);
-        String number = fitting ? cookie.getValue().substring(FITTING.length()) : cookie.getValue();
+        boolean fitting = value.startsWith(FITTING);
+        String number = fitting ? value.substring(FITTING.length()) : value;
         return SIZES.stream().filter(size -> Objects.equals(size.toString(), number)).findFirst()
                 .map(size -> fitting ? Math.min(size, otherwise) : size).orElse(otherwise);
     }
