@@ -85,7 +85,9 @@ public class MilestoneService {
      * The readiness of one milestone as the console shows it: the counts of its open and linked items, and the readiness state they
      * make. The {@code unverified} counts are the items that were rejected, merged or cancelled, which the state takes as done.
      * {@code testsTotal} and {@code testsUnmet} count the linked test cases of a project whose test gate is on, and are zero for
-     * any other project, whose tests keep no milestone from being closed. {@code uncheckedRecords} counts the records that are
+     * any other project, whose tests keep no milestone from being closed. {@code testsPassed} counts those met in the milestone
+     * itself; {@code testsUnmet} leaves out those that a later closed or archived milestone met, so the two need not add up to
+     * {@code testsTotal}. {@code uncheckedRecords} counts the records that are
      * neither checked nor waived under the coverage gate; they are items already, so they are not part of {@link #total}.
      * They are read only for a milestone that is not archived and that its items and tests leave ready to close, and are zero
      * for any other ({@code MilestoneVerdicts}).
@@ -98,14 +100,14 @@ public class MilestoneService {
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             MilestoneReadinessState readinessState, long uncheckedRecords, long sortOrder, long testsUnmet,
-            long testsTotal, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version,
+            long testsTotal, long testsPassed, long unverifiedIssues, long unverifiedSpecs, long unverifiedTasks, long version,
             long openEarlier, long reportedIssues, long reportedSpecs, long reportedTasks) {
 
         public static Readiness of(String id, String name, @Nullable String description, MilestoneStatus status,
                 long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
                 MilestoneReadinessState readinessState, long sortOrder) {
             return new Readiness(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    readinessState, 0L, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+                    readinessState, 0L, sortOrder, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         }
 
         /** The items that count as done although nobody verified them. */
@@ -133,10 +135,6 @@ public class MilestoneService {
             return openIssues + openSpecs + openTasks - reportedItems();
         }
 
-        public long testsPassed() {
-            return testsTotal - testsUnmet;
-        }
-
         /** Everything the readiness counts: items and, with the test gate, linked test cases. */
         public long total() {
             return totalIssues + totalSpecs + totalTasks + testsTotal;
@@ -157,7 +155,7 @@ public class MilestoneService {
             return new Readiness(row.id(), row.name(), row.description(), row.status(), row.openIssues(),
                     row.totalIssues(), row.openSpecs(), row.totalSpecs(), row.openTasks(), row.totalTasks(),
                     verdict.state(), verdict.unchecked().size(), row.sortOrder(), row.testsUnmet(),
-                    row.testsTotal(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version(),
+                    row.testsTotal(), row.testsPassed(), row.unverifiedIssues(), row.unverifiedSpecs(), row.unverifiedTasks(), row.version(),
                     row.openEarlier(), row.reportedIssues(), row.reportedSpecs(), row.reportedTasks());
         }
     }
@@ -317,9 +315,11 @@ public class MilestoneService {
         String valid = ProjectId.of(project).value();
         List<Milestone> all = list(valid, true);
         List<String> picked = all.stream().filter(shown).map(Milestone::id).toList();
-        List<MilestoneRepository.Readiness> rows = picked.size() == 1
-                ? milestones.readinessOf(valid, picked.getFirst()).stream().toList()
-                : milestones.readiness(valid, true).stream().filter(row -> picked.contains(row.id())).toList();
+        List<MilestoneRepository.Readiness> rows = switch (picked.size()) {
+            case 0 -> List.of();
+            case 1 -> milestones.readinessOf(valid, picked.getFirst()).stream().toList();
+            default -> milestones.readiness(valid, true).stream().filter(row -> picked.contains(row.id())).toList();
+        };
         List<MilestoneVerdicts.Verdict> found = verdicts.of(valid, rows);
         Map<String, RecordChecks.Coverage> coverage = new HashMap<>();
         for (MilestoneVerdicts.Verdict verdict : found) {

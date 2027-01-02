@@ -114,7 +114,7 @@ class OAuthGrantContractTest {
     }
 
     private static int mcp(RawHttp http, JsonNode tokens) {
-        return http.initialize(Header.bearer(tokens.get("access_token").stringValue())).status();
+        return http.initializeOnly(Header.bearer(tokens.get("access_token").stringValue())).status();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10712")

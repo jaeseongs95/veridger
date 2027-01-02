@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { usePageState } from "@/lib/page-state";
-import { isAhead } from "@/lib/page-visits";
+import { isAhead, retry } from "@/lib/page-visits";
 import { tellTrouble, useTrouble } from "@/lib/trouble";
 import { Button } from "./button";
 import { refusalClaimed } from "./refusal";
@@ -51,7 +51,16 @@ export function RequestTrouble() {
       <div aria-live="assertive" className="fixed inset-x-4 top-4 z-60 mx-auto max-w-120 empty:hidden">
         {shown && (
           <div className="rounded-md bg-surface shadow-pop">
-            <Notice tone="bad" alert actions={<Button look="ghost" label={t("common.close")} icon={<X />} onClick={() => tellTrouble(null)} />}>
+            <Notice
+              tone="bad"
+              alert
+              actions={
+                <>
+                  {trouble.key === "navigation.failed" && <Button onClick={retry}>{t("navigation.retry")}</Button>}
+                  <Button look="ghost" label={t("common.close")} icon={<X />} onClick={() => tellTrouble(null)} />
+                </>
+              }
+            >
               {t(trouble.key)}
             </Notice>
           </div>

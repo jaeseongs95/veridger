@@ -55,7 +55,7 @@ public class TestRunReads {
         Page<RunRow> page = TestViewPages.page(cursors, rows, limit, filter, r -> runRow(r, measured.get(r.id())),
                 r -> Long.toString(r.runNo()));
         return new View("runs", project, milestone.id(), null, null, null, null, page.items(), null, null,
-                page.truncated(), page.nextCursor(), null, null, coverages.ofMilestone(project, milestone.id()), null, null);
+                page.truncated(), page.nextCursor(), null, null, coverages.ofMilestone(project, milestone.id()), null, null, 0);
     }
 
     View run(String project, @Nullable String id, boolean unmetOnly, int limit, @Nullable String cursor) {
@@ -76,7 +76,7 @@ public class TestRunReads {
             return resultRow(r.caseId(), c, results.get(r.caseId()));
         }, TestRunRepository.Result::caseId);
         return new View("run", project, run.milestoneId(), null, null, runRow(run, coverages.ofRuns(List.of(runId)).get(runId)),
-                null, null, page.items(), null, page.truncated(), page.nextCursor(), null, null, null, null, null);
+                null, null, page.items(), null, page.truncated(), page.nextCursor(), null, null, null, null, null, 0);
     }
 
     private static ResultRow resultRow(String caseId, TestCaseRepository.@Nullable Case c, TestCaseResult result) {

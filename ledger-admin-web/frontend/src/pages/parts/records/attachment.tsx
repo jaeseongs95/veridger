@@ -3,6 +3,7 @@ import { usePage } from "@inertiajs/react";
 import { Download, Eye } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
+import { ask } from "@/lib/ask";
 import { SearchBox } from "@/records/controls";
 import { t } from "@/lib/i18n";
 import { bytes } from "@/lib/format";
@@ -114,7 +115,7 @@ function OneFile({ attachment, file, preview, popup, pending }: OneFileProps) {
 async function fileAt(address: string, version: string | null, signal: AbortSignal): Promise<FilePanel | "signedOut"> {
   const headers: Record<string, string> = { Accept: "application/json", "X-Inertia": "true" };
   if (version) headers["X-Inertia-Version"] = version;
-  const response = await fetch(address, { cache: "no-store", headers, signal });
+  const response = await ask(address, { cache: "no-store", headers, signal });
   if (response.status === 401 || (response.redirected && new URL(response.url).pathname === "/login")) return "signedOut";
   // the server has another build of the pages
   if (response.status === 409) location.reload();

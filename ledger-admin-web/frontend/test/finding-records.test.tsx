@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
+import { FOUND_KEY, forgetFound } from "@/lib/found";
 import { closeDialog, openPage, openPanel, openPart, sample, withProps } from "./page";
 
 veridgerKind("UNIT");
@@ -118,3 +119,11 @@ test(
     expect(to(t("history.attachment.download"))).toEqual(["/attachments/many/details?preview=false", "/attachments/one/download?seq=4"]);
   }),
 );
+
+test("the records that were found before can be forgotten", veridgerCase("PG_LEDGER_MCP-TC-UNIT-8948", () => {
+  localStorage.setItem(FOUND_KEY, JSON.stringify([{ entity: "issue", id: "STUDIO-I-0001", title: "A title", state: "OPEN" }]));
+
+  forgetFound();
+
+  expect(localStorage.getItem(FOUND_KEY)).toBeNull();
+}));

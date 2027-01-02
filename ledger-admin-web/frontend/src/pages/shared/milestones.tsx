@@ -16,7 +16,7 @@ import { Menu } from "@/ui/menu";
 import { Badge } from "@/ui/status";
 import { MilestoneForm } from "../parts/milestones/form";
 import { type Target, useLifecycle } from "../parts/milestones/lifecycle";
-import type { Readiness } from "../parts/milestones/model";
+import { type Readiness, showsReadiness } from "../parts/milestones/model";
 import { MilestoneRecords } from "../parts/milestones/records";
 
 interface Props {
@@ -94,7 +94,7 @@ function Milestones({ editing, edit }: { editing: Readiness | "new" | null; edit
               </Button>
             }
             actions={[
-              quick("milestones.select.ready", found.filter((m) => m.readinessState === "READY_TO_CLOSE")),
+              quick("milestones.select.ready", found.filter((m) => showsReadiness(m) && m.readinessState === "READY_TO_CLOSE")),
               quick("milestones.select.empty", found.filter((m) => m.readinessState === "EMPTY")),
               quick("milestones.select.all", found),
             ]}

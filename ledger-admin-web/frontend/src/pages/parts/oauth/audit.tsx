@@ -3,6 +3,7 @@ import { usePage } from "@inertiajs/react";
 import { ChevronRight, ChevronsLeft } from "lucide-react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { stepAsAsked } from "@/lib/asked";
 import { shortTime } from "@/lib/format";
 import { hasText, t } from "@/lib/i18n";
 import { label, useNames } from "@/lib/labels";
@@ -42,7 +43,6 @@ export function Audit() {
     auditActorMethods,
     auditClientNames = {},
     projectNames,
-    tabHrefs,
     filter,
     auditActions = [],
     auditDayChoices = [],
@@ -102,7 +102,8 @@ export function Audit() {
       },
     ],
   };
-  const { narrowed, resetHref } = useFilters(narrowing);
+  // this also draws the links below again when what is asked for changes
+  const { narrowed, resetHref, hrefWith } = useFilters(narrowing);
   return (
     <Section title={t("oauth.audit.title")} description={t("oauth.audit.intro")}>
       {/* the records grow without end: they are narrowed to one action or to the last days, never counted whole */}
@@ -158,12 +159,12 @@ export function Audit() {
             </p>
           )}
           {later && (
-            <ButtonLink href={tabHrefs.audit ?? "/oauth?tab=audit"} icon={<ChevronsLeft />}>
+            <ButtonLink href={hrefWith({})} icon={<ChevronsLeft />}>
               {t("oauth.audit.newest")}
             </ButtonLink>
           )}
           {auditNextHref && (
-            <ButtonLink href={auditNextHref} icon={<ChevronRight />}>
+            <ButtonLink href={stepAsAsked(auditNextHref, url)} icon={<ChevronRight />}>
               {t("paging.next")}
             </ButtonLink>
           )}

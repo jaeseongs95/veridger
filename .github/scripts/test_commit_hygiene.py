@@ -207,6 +207,31 @@ class CommitHygieneTest(unittest.TestCase):
             self.assertRegex(sha, r"^[0-9a-f]{40}$")
             self.assertTrue(findings, sha)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8972")
+    def test_detects_a_broken_trailer(self) -> None:
+        author = "Claude <noreply@anthropic.com>"
+        session = "https://claude.ai/code/session_example"
+        joined = (
+            "refactor: keep the statements wholeCo-Authored-By:Claude<noreply@anthropic.com>"
+            f"Claude-Session:{session}\n"
+        )
+        self.assertEqual(
+            {("broken commit trailer", "Co-Authored-By:"), ("broken commit trailer", "Claude-Session:")},
+            {(f.category, f.token) for f in commit_hygiene.check_message(joined)},
+        )
+        for broken in (
+            f"fix: a thing\n\nThe reason. Co-Authored-By: {author}\n",
+            f"fix: a thing\n\nCo-Authored-By:{author}\n",
+            f"fix: a thing\n\nCo-Authored-By: {author}Claude-Session: {session}\n",
+        ):
+            self.assertTrue(commit_hygiene.check_message(broken), broken)
+        for whole in (
+            "fix: a thing",
+            "fix: a thing\n\nA body that names the Co-Authored-By: trailer.\n",
+            f"fix: a thing\n\nCo-Authored-By: {author}\nClaude-Session: {session}\n",
+        ):
+            self.assertEqual([], commit_hygiene.check_message(whole), whole)
+
     @veridger_case("PG_LEDGER_MCP-TC-UNIT-8186")
     def test_strip_commit_comments_and_scissors(self) -> None:
         raw = (

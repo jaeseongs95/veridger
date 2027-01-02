@@ -24,7 +24,10 @@ export function compressed(bytes: Uint8Array): Record<".br" | ".gz", Buffer> {
   return { ".br": br, ".gz": gz };
 }
 
-/** Writes beside each script, style sheet and picture of the build its compressed forms, which the server sends as they are. */
+/**
+ * Writes beside each script, style sheet and picture of the build its compressed forms, which the server sends as they are; a
+ * form that is not smaller than the file is not written.
+ */
 export function precompress(): Plugin {
   return {
     name: "veridger-precompress",
@@ -35,7 +38,9 @@ export function precompress(): Plugin {
         const path = join(options.dir!, name);
         const bytes = readFileSync(path);
         if (bytes.length < SMALLEST) continue;
-        for (const [extension, content] of Object.entries(compressed(bytes))) writeFileSync(path + extension, content);
+        for (const [extension, content] of Object.entries(compressed(bytes))) {
+          if (content.length < bytes.length) writeFileSync(path + extension, content);
+        }
       }
     },
   };

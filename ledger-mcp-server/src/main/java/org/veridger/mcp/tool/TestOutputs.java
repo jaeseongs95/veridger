@@ -28,7 +28,7 @@ public final class TestOutputs {
     public record Tally(@JsonProperty("members") int members, @JsonProperty("met") int met,
             @JsonProperty("not_run") int notRun, @JsonProperty("fail") int failed,
             @JsonProperty("error") int errored, @JsonProperty("skip") int skipped, @JsonProperty("unstable") int unstable,
-            @JsonProperty("satisfied") boolean satisfied) {
+            @JsonProperty("satisfied") boolean satisfied, @JsonProperty("met_later") @Nullable Integer metLater) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -244,7 +244,7 @@ public final class TestOutputs {
     }
 
     public static Tests of(TestReadService.View v) {
-        return new Tests(v.view(), v.projectId(), v.milestoneId(), tally(v.tally()),
+        return new Tests(v.view(), v.projectId(), v.milestoneId(), tally(v.tally(), v.metLater()),
                 v.testCase() == null ? null : item(v.testCase()), v.run() == null ? null : run(v.run()),
                 v.cases() == null ? null : v.cases().stream().map(TestOutputs::item).toList(),
                 v.runs() == null ? null : v.runs().stream().map(TestOutputs::run).toList(),
@@ -297,9 +297,10 @@ public final class TestOutputs {
                 c.branches().covered(), c.branches().percent());
     }
 
-    private static @Nullable Tally tally(@Nullable TestTally t) {
+    /** {@code metLater} of the unmet cases were met in a later milestone, which satisfies them for the close of this one. */
+    private static @Nullable Tally tally(@Nullable TestTally t, int metLater) {
         return t == null ? null : new Tally(t.members(), t.met(), t.notRun(), t.failed(), t.errored(),
-                t.skipped(), t.unstable(), t.satisfied());
+                t.skipped(), t.unstable(), t.members() > 0 && t.unmet() <= metLater, metLater == 0 ? null : metLater);
     }
 
     private static Case item(TestReadService.CaseRow c) {

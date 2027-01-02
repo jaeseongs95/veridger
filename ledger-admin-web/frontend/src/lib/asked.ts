@@ -43,7 +43,7 @@ export function asAsked(path: string, query: Query): Query {
 }
 
 /** The parameters that say which page of a list is shown. */
-const PLACE = ["cursor", "back"];
+const PLACE = ["cursor", "back", "ccursor", "cback", "auditAfter"];
 
 function withoutPlace(parameters: URLSearchParams): URLSearchParams {
   const rest = new URLSearchParams(parameters);

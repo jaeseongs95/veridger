@@ -35,6 +35,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -927,6 +928,16 @@ class PagesInTheBrowserTest {
     /** The records of {@link #records}, from the first test that opens them on. */
     private @Nullable SeededData seeded;
 
+    /** The signing key and the rotation request of {@link #records}: the server has one set of them for every test. */
+    private final String signingKeyId = "ok_vp_" + UUID.randomUUID().toString().substring(0, 8);
+    private final String keyRequestId = "okr_vp_" + UUID.randomUUID().toString().substring(0, 8);
+
+    @AfterAll
+    void takeBackTheKeyRows() {
+        jdbc.sql("DELETE FROM oauth_key_request WHERE id = :id").param("id", keyRequestId).update();
+        jdbc.sql("DELETE FROM oauth_signing_key WHERE key_id = :kid").param("kid", signingKeyId).update();
+    }
+
     /** What the pages show, made once: the tests that open them find the records by their ids. */
     private synchronized SeededData records() throws Exception {
         if (seeded == null) {
@@ -1397,6 +1408,11 @@ class PagesInTheBrowserTest {
         int[] first = windows.sizes().getFirst();
         browser.open(base() + path, first[0], first[1], windows.device());
         ConsolePages.drawn(browser);
+        browser.settleRequests();
+        // as in load(): a walk whose session ended would look at the sign-in page and find nothing wrong
+        if (!"/login".equals(path) && "/login".equals(browser.evaluate("location.pathname").asString())) {
+            problems.add(path + " on a " + windows.device() + ": the session has ended");
+        }
         standsOut(browser, path + " on a " + windows.device(), problems);
         for (String folds : List.of("closed", "open")) {
             if ("open".equals(folds)) {
@@ -2207,13 +2223,12 @@ class PagesInTheBrowserTest {
                 .param("cid", clientId).param("res", RESOURCE_URI).update();
         KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         String pubKey = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
-        String keyId = "ok_vp_" + UUID.randomUUID().toString().substring(0, 8);
         jdbc.sql("INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at) VALUES (:kid, :pub, 'VERIFY_ONLY', :ts)")
-                .param("kid", keyId).param("pub", pubKey).param("ts", Timestamp.from(clock.instant().minusSeconds(60)))
+                .param("kid", signingKeyId).param("pub", pubKey).param("ts", Timestamp.from(clock.instant().minusSeconds(60)))
                 .update();
         jdbc.sql("INSERT INTO oauth_key_request (id, requested_by, requested_at, fulfilled_at, new_key_id, note) VALUES (:id, :by, :ts, "
                 + "NULL, NULL, :note)")
-                .param("id", "okr_vp_" + UUID.randomUUID().toString().substring(0, 8))
+                .param("id", keyRequestId)
                 .param("by", "token:owner").param("ts", Timestamp.from(clock.instant()))
                 .param("note", "Quarterly signing key rotation request for viewport verification").update();
 

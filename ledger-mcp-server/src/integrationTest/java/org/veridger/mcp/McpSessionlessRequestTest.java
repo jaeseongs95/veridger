@@ -77,11 +77,15 @@ class McpSessionlessRequestTest {
         assertThat(initialize.status()).isEqualTo(200);
         assertThat(initialize.header("Set-Cookie")).isEmpty();
         String sessionId = initialize.header("Mcp-Session-Id").orElseThrow();
-        assertThat(http.initialized(sessionId, token).header("Set-Cookie")).isEmpty();
-        Reply tools = http.listTools(sessionId, token);
-        assertThat(tools.status()).isEqualTo(200);
-        assertThat(tools.header("Set-Cookie")).isEmpty();
-        assertThat(tools.payload()).contains("ledger_projects");
+        try {
+            assertThat(http.initialized(sessionId, token).header("Set-Cookie")).isEmpty();
+            Reply tools = http.listTools(sessionId, token);
+            assertThat(tools.status()).isEqualTo(200);
+            assertThat(tools.header("Set-Cookie")).isEmpty();
+            assertThat(tools.payload()).contains("ledger_projects");
+        } finally {
+            http.delete("/mcp", token, Header.session(sessionId));
+        }
 
         try (McpSession sdk = McpSession.open(context)) {
             assertThat(sdk.sessionId()).isPresent();

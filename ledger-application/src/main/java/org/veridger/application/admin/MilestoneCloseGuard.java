@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
@@ -43,8 +44,10 @@ public class MilestoneCloseGuard {
      * @throws TransitionException MILESTONE_NOT_READY
      */
     void requireAllReady(ProjectId project, MilestoneStatus target, List<MilestoneRepository.Stored> candidates) {
-        Map<String, MilestoneRepository.Readiness> readinessById = milestones.readiness(project.value(), true).stream()
-                .collect(Collectors.toMap(MilestoneRepository.Readiness::id, Function.identity(),
+        Set<String> asked = candidates.stream().map(MilestoneRepository.Stored::id).collect(Collectors.toSet());
+        Map<String, MilestoneRepository.Readiness> readinessById = verdicts.counted(project.value(),
+                        milestones.readiness(project.value(), true).stream().filter(row -> asked.contains(row.id())).toList())
+                .stream().collect(Collectors.toMap(MilestoneRepository.Readiness::id, Function.identity(),
                         (existing, ignored) -> existing));
         Map<String, List<MilestoneVerdicts.Unchecked>> unchecked = verdicts.unchecked(project.value(),
                 candidates.stream().map(MilestoneRepository.Stored::id).toList());

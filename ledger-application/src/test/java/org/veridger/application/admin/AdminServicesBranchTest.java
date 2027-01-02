@@ -46,6 +46,7 @@ import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.support.TestBeans;
+import org.veridger.application.tests.LaterPasses;
 import org.veridger.application.tests.MilestoneVerdicts;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
@@ -330,7 +331,7 @@ class AdminServicesBranchTest {
         when(milestones.list(List.of("p1"), false))
                 .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
         assertThat(service.readiness("p1", false)).hasSize(1);
 
@@ -401,7 +402,7 @@ class AdminServicesBranchTest {
                     .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "M-" + id, null, MilestoneStatus.ACTIVE, 1L, 0L)));
         }
         when(milestones.readiness("p1", true)).thenReturn(sixIds.stream().map(id -> new MilestoneRepository.Readiness(
-                id, "M-" + id, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)).toList());
+                id, "M-" + id, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)).toList());
         assertThatThrownBy(() -> service.changeStatuses("p1", sixIds.stream().map(AdminServicesBranchTest::read).toList(),
                 MilestoneStatus.CLOSED, OWNER))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
@@ -411,7 +412,7 @@ class AdminServicesBranchTest {
 
         // Ready milestone transitions and records batched owner audit
         when(milestones.readiness("p1", true)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)));
         when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
         assertThat(service.changeStatus("p1", read("mid-1"), MilestoneStatus.CLOSED, OWNER)).isTrue();
         verify(audit).recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of("1.0.0"));
@@ -624,7 +625,13 @@ class AdminServicesBranchTest {
 
     /** The attributes of a project that leaves the coverage gate off, as a project does by default. */
     private static MilestoneVerdicts uncoveredVerdicts() {
-        return TestBeans.assemble(MilestoneVerdicts.class, List.of(coverageGateOff(), mock(RecordChecks.class)));
+        return TestBeans.assemble(MilestoneVerdicts.class, List.of(coverageGateOff(), mock(RecordChecks.class), noLaterPasses()));
+    }
+
+    private static LaterPasses noLaterPasses() {
+        LaterPasses laterPasses = mock(LaterPasses.class);
+        when(laterPasses.counted(any(), any())).thenAnswer(call -> call.getArgument(1));
+        return laterPasses;
     }
 
     private static ProjectAttributeService coverageGateOff() {

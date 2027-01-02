@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { http, HttpResponseError, type HttpResponse, type RequestPayload, router, type VisitOptions } from "@inertiajs/core";
-import { isOld } from "./page-state";
-import { isAhead, sessionEnded } from "./page-visits";
+import { mayFetchAhead } from "./connection";
+import { forgetFound } from "./found";
+import { isOld, standing } from "./page-state";
+import { isAhead, sessionEnded, UNSENT } from "./page-visits";
 import { tellTrouble } from "./trouble";
 import type { BaseProps } from "./types";
 
@@ -29,6 +31,13 @@ const ENDS_SESSION = /^\/(logout|sessions\/revoke)/;
 /** The sends of buttons that are on their way, by address and fields. */
 const pending = new Set<string>();
 
+/** Why nothing can be written from the old page on the screen, by how it stands. */
+function tellOld(): void {
+  const now = standing();
+  const key = now === "failed" ? "navigation.failed" : now === "expired" ? "navigation.sessionExpired" : "navigation.refreshing";
+  tellTrouble({ key, write: false });
+}
+
 /**
  * Sends what a button of a page sends, which has no form to hold it shut: the same send a second time, while the first is still on its
  * way, is dropped. It tells whether it was sent.
@@ -37,7 +46,7 @@ export function postOnce(url: string, data: Record<string, string | string[]> = 
   const key = JSON.stringify([url, data]);
   if (pending.has(key)) return false;
   if (isOld() && url !== "/logout") {
-    tellTrouble({ key: "navigation.refreshing", write: false });
+    tellOld();
     return false;
   }
   pending.add(key);
@@ -66,10 +75,19 @@ export function connectRequests(first: { component: string; props: BaseProps }):
   shown = 0;
   pending.clear();
   tellTrouble(null);
+  // opened at the sign-in page: what an earlier sign-in found is not kept for whoever comes next
+  if (first.component === "login") forgetFound();
   const keepPage = (answer: HttpResponse) => {
     if (writes > 0 && answer.status >= 500) throw new KeepsPage("navigation.writeFailed");
-    if (!answer.headers["x-inertia"]) return;
+    if (!answer.headers["x-inertia"]) {
+      // refused before a page could be made: nobody is signed in any more
+      if (answer.status !== 401 || !app.signedIn) return;
+      sessionEnded();
+      throw new KeepsPage("navigation.sessionExpired");
+    }
     const page = JSON.parse(answer.data) as { component: string; props: BaseProps };
+    // also after signing out and ending the present session, which lead here
+    if (page.component === "login") forgetFound();
     if (page.component === "login" && app.signedIn && open !== "login" && !ENDS_SESSION.test(asked)) {
       sessionEnded();
       throw new KeepsPage("navigation.sessionExpired");
@@ -89,9 +107,10 @@ export function connectRequests(first: { component: string; props: BaseProps }):
       shown += 1;
     }),
     router.on("before", ({ detail: { visit } }) => {
-      if (visit.prefetch) return writes > 0 ? false : undefined;
+      // every fetch ahead passes here, whatever asks for it
+      if (visit.prefetch) return writes > 0 || !mayFetchAhead() ? false : undefined;
       if (visit.method !== "get" && visit.url.pathname !== "/logout" && isOld()) {
-        tellTrouble({ key: "navigation.refreshing", write: false });
+        tellOld();
         return false;
       }
       if (writes > 0 && visit.method === "get") {
@@ -119,7 +138,7 @@ export function connectRequests(first: { component: string; props: BaseProps }):
     }),
     http.onRequest((request) => {
       // a fetch ahead sends nothing and ends no session, so it does not stand for what was asked last
-      if (!isAhead({ headers: { ...request.headers } })) asked = new URL(request.url, location.href).pathname;
+      if (!isAhead({ headers: { ...request.headers } }) && !request.headers?.[UNSENT]) asked = new URL(request.url, location.href).pathname;
       if (request.method.toLowerCase() === "get") return request;
       const headers: Record<string, unknown> = { ...request.headers };
       if (app.csrf) headers["X-CSRF-TOKEN"] = app.csrf;

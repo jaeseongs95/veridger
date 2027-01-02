@@ -2,6 +2,7 @@
 // While an update is staged or waits for the host, the status is asked again and again. A changed state loads the page anew:
 // another version of the server brings its own scripts and styles.
 import { useEffect, useState } from "react";
+import { ask } from "@/lib/ask";
 import { t } from "@/lib/i18n";
 
 const POLL_MS = 2000;
@@ -31,7 +32,7 @@ export function useUpdatePoll(state: string, version: string): string | null {
       let status = 0;
       let delay = POLL_MS;
       try {
-        const answer = await fetch("/updates/status", { cache: "no-store", headers: { Accept: "application/json" }, signal: abort.signal });
+        const answer = await ask("/updates/status", { cache: "no-store", headers: { Accept: "application/json" }, signal: abort.signal });
         status = answer.status;
         if (status === 401 || status === 403 || answer.redirected) return location.reload();
         if (answer.ok) {

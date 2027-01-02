@@ -3,7 +3,6 @@
 package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -69,15 +68,18 @@ class ResidentProcessTest {
     @DisplayName("a process of another account is not the program, although its pid and its start time are the ones of the address")
     void aProcessOfAnotherAccountIsNotTheProgram() {
         Optional<String> own = ProcessAccount.name();
+        long start = processes.startOfCurrent();
+        assertThat(ResidentProcess.isWriter(own.orElse(null), start, start)).isTrue();
+        assertThat(ResidentProcess.isWriter(own.orElse("") + "-another", start, start)).isFalse();
+
+        // A test cannot start a process of another account, and one may see none (hidepid on Linux; Windows without the rights of
+        // an administrator names no account but one's own). Where one is visible, what the platform says of it is checked too.
         // one look at each process: a process of the machine may end at any moment, and its facts go with it
-        Optional<Map.Entry<Long, ProcessHandle.Info>> foreign = ProcessHandle.allProcesses().filter(ProcessHandle::isAlive)
+        ProcessHandle.allProcesses().filter(ProcessHandle::isAlive)
                 .map(process -> Map.entry(process.pid(), process.info()))
                 .filter(found -> found.getValue().user().isPresent() && !found.getValue().user().equals(own))
-                .filter(found -> found.getValue().startInstant().isPresent()).findFirst();
-        assumeTrue(foreign.isPresent(), "needs a process of another account that this account can look at");
-        Map.Entry<Long, ProcessHandle.Info> process = foreign.orElseThrow();
-
-        assertThat(processes.isLive(address(process.getKey(), process.getValue().startInstant().orElseThrow().toEpochMilli())))
-                .isFalse();
+                .filter(found -> found.getValue().startInstant().isPresent()).findFirst()
+                .ifPresent(process -> assertThat(processes.isLive(address(process.getKey(),
+                        process.getValue().startInstant().orElseThrow().toEpochMilli()))).isFalse());
     }
 }

@@ -178,9 +178,9 @@ class ItemChecks {
      * case is linked to it (for a task: none that is met in its test scope). The owner at the admin console goes past it with
      * {@code waiverReason}; answers what that reason let through, or null when nothing was.
      */
-    @Nullable Waived requireReturned(WriteContext ctx, HistoryEntity entity, String id, String project, @Nullable String text,
-            @Nullable String waiverReason) {
-        Returned returned = returned(entity, id, project, text);
+    @Nullable Waived requireReturned(WriteContext ctx, HistoryEntity entity, String id, String project,
+            List<TestItemRepository.Change> asked, @Nullable String text, @Nullable String waiverReason) {
+        Returned returned = returned(entity, id, project, asked, text);
         if (returned.missing().isEmpty()) {
             return null;
         }
@@ -197,14 +197,18 @@ class ItemChecks {
     private record Returned(List<String> missing, Waived counted) {
     }
 
-    /** The texts of the items asked back that hold the completion of the record with this text. */
-    List<String> notReturned(HistoryEntity entity, String id, String project, @Nullable String text) {
-        return returned(entity, id, project, text).missing();
+    /** The items that reviewers asked back from the record. */
+    List<TestItemRepository.Change> asked(HistoryEntity entity, String id) {
+        return items.demandsOf(new TestScopeRepository.Owner(entity.name(), id));
     }
 
-    private Returned returned(HistoryEntity entity, String id, String project, @Nullable String text) {
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        List<TestItemRepository.Change> asked = items.demandsOf(owner);
+    /** The texts of the items asked back that hold the completion of the record with this text. */
+    List<String> notReturned(HistoryEntity entity, String id, String project, @Nullable String text) {
+        return returned(entity, id, project, asked(entity, id), text).missing();
+    }
+
+    private Returned returned(HistoryEntity entity, String id, String project, List<TestItemRepository.Change> asked,
+            @Nullable String text) {
         if (asked.isEmpty()) {
             return new Returned(List.of(), new Waived(null, TestTally.EMPTY));
         }

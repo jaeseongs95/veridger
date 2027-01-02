@@ -25,6 +25,7 @@ public class MilestoneVerdicts {
 
     private final ProjectAttributeService attributes;
     private final RecordChecks recordChecks;
+    private final LaterPasses laterPasses;
 
     /** A record that keeps a milestone from being closed. */
     public record Unchecked(HistoryEntity kind, String id, RecordChecks.Standing standing) {
@@ -38,11 +39,17 @@ public class MilestoneVerdicts {
             RecordChecks.@Nullable Coverage coverage) {
     }
 
+    /** The rows whose unmet tests are those that keep a milestone from being closed ({@link LaterPasses}). */
+    public List<MilestoneRepository.Readiness> counted(String project, List<MilestoneRepository.Readiness> rows) {
+        return laterPasses.counted(project, rows);
+    }
+
     /**
      * The verdicts on the milestones of one project, in their order. The records are read only where they can change the
      * answer: for a milestone that is not archived and that its items and tests leave ready to close.
      */
-    public List<Verdict> of(String project, List<MilestoneRepository.Readiness> rows) {
+    public List<Verdict> of(String project, List<MilestoneRepository.Readiness> found) {
+        List<MilestoneRepository.Readiness> rows = counted(project, found);
         List<String> ready = rows.stream()
                 .filter(row -> row.status() != MilestoneStatus.ARCHIVED
                         && state(row, 0) == MilestoneReadinessState.READY_TO_CLOSE)

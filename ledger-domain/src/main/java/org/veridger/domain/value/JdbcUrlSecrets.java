@@ -18,8 +18,9 @@ import lombok.NoArgsConstructor;
  * <p>Credentials end at the last {@code @} of the URL, as a password may hold any character. A user name is shown only when it is
  * a plain name followed by the separator of its password ({@code //name:password@}, or {@code name/password@} of Oracle).
  *
- * <p>A parameter is secret by the end of its name, read after percent decoding and without the digits that number it. Its value
- * ends at the delimiter of its form:
+ * <p>A parameter is secret by the end of its name, read after percent decoding, without case, without the {@code _},
+ * {@code -}, {@code .}, blanks and control characters that drivers join words with, and without the digits that number it. A
+ * private key given as the value is a secret; the path of a key file is none. The value ends at the delimiter of its form:
  * {@code &} in a query, {@code ;} in a property list. Where the form or the end is not certain, all that follows is secret.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -28,8 +29,15 @@ public final class JdbcUrlSecrets {
     private static final String SCHEME = "jdbc:";
     private static final String ORACLE = "jdbc:oracle:";
     private static final String MASK = "***";
-    private static final List<String> SECRET_NAME_ENDS = List.of("password", "passwd", "pwd", "pass", "secret", "token",
-            "apikey", "secretkey", "accesskey");
+    /**
+     * The ends of the names as {@link #isSecretName} reads them. {@code privatekeybase} is the {@code private_key_base64} of
+     * Snowflake, {@code keyvaultproviderclientkey} the client secret of Azure Key Vault for SQL Server (its {@code clientKey} is a
+     * path), {@code pvtkey} the {@code OAuthPvtKey} of BigQuery.
+     */
+    private static final List<String> SECRET_NAME_ENDS = List.of("password", "passwd", "pwd", "pass", "passphrase", "passcode",
+            "secret", "token", "apikey", "secretkey", "accesskey", "privatekey", "privatekeybase", "pvtkey",
+            "keyvaultproviderclientkey");
+    private static final String BETWEEN_WORDS = "_-.";
     /** What can stand before a parameter name; only the first three say where its value ends. */
     private static final String BEFORE_A_NAME = "?&;(,=";
 
@@ -193,11 +201,18 @@ public final class JdbcUrlSecrets {
 
     private static boolean isSecretName(String written) {
         String name = decoded(written);
-        int end = name.length();
-        while (end > 0 && (VisibleText.isBlankOrControl(name.charAt(end - 1)) || Character.isDigit(name.charAt(end - 1)))) {
+        StringBuilder words = new StringBuilder(name.length());
+        for (int at = 0; at < name.length(); at++) {
+            char c = name.charAt(at);
+            if (BETWEEN_WORDS.indexOf(c) < 0 && !VisibleText.isBlankOrControl(c)) {
+                words.append(c);
+            }
+        }
+        int end = words.length();
+        while (end > 0 && Character.isDigit(words.charAt(end - 1))) {
             end--;
         }
-        String read = name.substring(0, end).toLowerCase(Locale.ROOT);
+        String read = words.substring(0, end).toLowerCase(Locale.ROOT);
         return SECRET_NAME_ENDS.stream().anyMatch(read::endsWith);
     }
 

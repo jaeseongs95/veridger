@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -271,6 +272,34 @@ class TestScopeRepositoryTest {
         scopes.replaceMembers(other, project, milestone, ids);
         assertThat(scopes.holdersWithLinks(project, milestone, ids.getFirst())).containsExactly(issue);
         assertThat(scopes.holdersWithLinks(project, later, ids.getFirst())).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10835")
+    @Test
+    @DisplayName("the links of no kind of record are none, and nothing is asked for them")
+    void noKindOfRecordHasNoLink() {
+        spy.clear();
+
+        assertThat(scopes.linksOfProject(project, List.of())).isEmpty();
+        assertThat(spy.statements()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10836")
+    @Test
+    @DisplayName("more tags than one statement takes match their links all the same, each once and in the order of the owner and of "
+            + "their number")
+    void manyTagsAreReadInParts() {
+        String id = rows.cases(1).getFirst();
+        Link byNumber = link(issue, 2, TestSelectorMode.INCLUDE, TestPatternKind.CASE, id);
+        Link byLastTag = link(issue, 1, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "t-69999");
+        Link byFirstTag = link(task, 1, TestSelectorMode.INCLUDE, TestPatternKind.TAG, "t-0");
+        for (Link each : List.of(byNumber, byLastTag, byFirstTag)) {
+            scopes.insertLink(each);
+        }
+
+        assertThat(scopes.linksMatching(project, milestone, id, "UNIT",
+                IntStream.range(0, 70_000).mapToObj(n -> "t-" + n).toList()))
+                .containsExactly(entry(issue, List.of(byLastTag, byNumber)), entry(task, List.of(byFirstTag)));
     }
 
     /** The rows of test_link that this connection has read since its counts were last handed on. */

@@ -49,6 +49,8 @@ public final class HookInstallBootstrap {
         if (systemRoot.isBlank()) {
             systemRoot = valueOf(hostValues, "WINDIR");
         }
+        // a relative one would name programs below the current folder
+        Optional<Path> windows = systemRoot.isBlank() ? Optional.empty() : absolutePath(systemRoot);
         List<Path> pathEntries = splitPathEntries(valueOf(hostValues, "PATH"));
 
         String xdgData = valueOf(hostValues, "XDG_DATA_HOME");
@@ -65,13 +67,10 @@ public final class HookInstallBootstrap {
                 : homeDir.resolve(".local").resolve("bin");
 
         Path javaExecutable = resolveJavaExecutable(valueOf(hostValues, "java.home"));
-        boolean windowsShells = hasWindowsPowerShell(systemRoot);
+        boolean windowsShells = windows.map(HookInstallBootstrap::hasWindowsPowerShell).orElse(false);
 
         List<Path> schedulerDirs = new ArrayList<>(POSIX_SEARCH_DIRS.stream().map(Path::of).toList());
-        Path systemRootDir = systemRoot.isBlank() ? null : Path.of(systemRoot);
-        if (systemRootDir != null) {
-            schedulerDirs.add(systemRootDir.resolve("System32"));
-        }
+        windows.ifPresent(folder -> schedulerDirs.add(folder.resolve("System32")));
         schedulerDirs.addAll(pathEntries);
 
         return new InstallFolders(homeDir, dataDir, configDir, defaultCliBin, javaExecutable, windowsShells, pathEntries,
@@ -113,11 +112,8 @@ public final class HookInstallBootstrap {
     }
 
     /** Whether this system has PowerShell in its own folder; the PATH of a Linux on Windows names the PowerShell of its host too. */
-    private static boolean hasWindowsPowerShell(String systemRoot) {
-        if (systemRoot.isBlank()) {
-            return false;
-        }
-        Path powerShell = Path.of(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    private static boolean hasWindowsPowerShell(Path windows) {
+        Path powerShell = windows.resolve("System32").resolve("WindowsPowerShell").resolve("v1.0").resolve("powershell.exe");
         return Files.isRegularFile(powerShell) && Files.isExecutable(powerShell);
     }
 
@@ -132,17 +128,18 @@ public final class HookInstallBootstrap {
         List<Path> entries = new ArrayList<>();
         for (String piece : PATH_SPLIT.split(rawPath)) {
             if (piece.indexOf('"') < 0) {
-                usableEntry(piece.strip()).ifPresent(entries::add);
+                absolutePath(piece.strip()).ifPresent(entries::add);
             }
         }
         return List.copyOf(entries);
     }
 
-    private static Optional<Path> usableEntry(String entry) {
+    /** The absolute path that a variable of the user names; empty where it is none that a command would take. */
+    private static Optional<Path> absolutePath(String text) {
         try {
-            return Optional.of(PathGuards.userPath(entry)).filter(Path::isAbsolute);
+            return Optional.of(PathGuards.userPath(text)).filter(Path::isAbsolute);
         } catch (InvalidPathException unusable) {
-            LOG.debug("an entry of PATH is left out", unusable);
+            LOG.debug("a path of the environment is left out", unusable);
             return Optional.empty();
         }
     }

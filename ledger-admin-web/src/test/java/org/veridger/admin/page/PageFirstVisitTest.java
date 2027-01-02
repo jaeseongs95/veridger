@@ -3,6 +3,7 @@
 package org.veridger.admin.page;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.MessageSource;
@@ -32,6 +35,9 @@ import org.veridger.admin.AdminTestBeans;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerSourceProperties;
 import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.passkey.OwnerAccounts;
+import org.veridger.admin.security.AdminTokenProvider;
+import org.veridger.application.admin.ChoiceLists;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -63,13 +69,17 @@ class PageFirstVisitTest {
                 return messages;
             });
             givens.registerBean(BuildProperties.class, () -> new BuildProperties(new Properties()));
+            givens.registerBean(ChoiceLists.class, () -> mock(ChoiceLists.class));
         }, AdminTestBeans.Rendering.class).getBean(PageRenderer.class);
     }
 
-    /** Signed in without being the owner, so the shell reads no catalog. */
     private static void signIn() {
+        signIn(AdminTokenProvider.OWNER_AUTHORITY);
+    }
+
+    private static void signIn(String authority) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated("someone", null,
-                List.of(new SimpleGrantedAuthority("ROLE_PASSKEY"))));
+                List.of(new SimpleGrantedAuthority(authority))));
     }
 
     /** A request of a browser at an address that it trusts. */
@@ -147,6 +157,54 @@ class PageFirstVisitTest {
         assertThat(page(console, "tasks", redirected).at("/props/app/keep").asBoolean(true)).isFalse();
         assertThat(page(console, PageShell.ERROR_PAGE, trusted()).at("/props/app/keep").asBoolean(true)).isFalse();
         assertThat(page(renderer(AdminMode.SETUP), "driver", trusted()).at("/props/app/keep").asBoolean(true)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8967")
+    @Test
+    @DisplayName("only the owner is told to keep a page; a session that may only register a passkey is signed in and told not to")
+    void onlyTheOwnerKeepsPages() {
+        PageRenderer console = renderer(AdminMode.CONSOLE);
+        signIn(OwnerAccounts.ENROLL_AUTHORITY);
+
+        JsonNode enrolling = page(console, "passkeys", trusted()).at("/props/app");
+        assertThat(enrolling.path("signedIn").asBoolean(false)).isTrue();
+        assertThat(enrolling.path("owner").asBoolean(true)).isFalse();
+        assertThat(enrolling.path("keep").asBoolean(true)).isFalse();
+
+        signIn();
+
+        JsonNode owner = page(console, "passkeys", trusted()).at("/props/app");
+        assertThat(owner.path("owner").asBoolean(false)).isTrue();
+        assertThat(owner.path("keep").asBoolean(false)).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8968")
+    @ParameterizedTest
+    @ValueSource(strings = {"flashKey", "flashWarningKey"})
+    @DisplayName("a page that holds a message of its own is not kept")
+    void aPageWithAMessageIsNotKept(String property) {
+        PageRenderer console = renderer(AdminMode.CONSOLE);
+        signIn();
+        MockHttpServletRequest request = trusted();
+        request.addHeader("X-Inertia", "true");
+
+        String body = console.render("tasks", Map.of(property, "flash.presetCreated"), request, Locale.KOREAN).body();
+
+        assertThat(JSON.readTree(body).at("/props/app/keep").asBoolean(true)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8975")
+    @ParameterizedTest
+    @ValueSource(strings = {"oauth-consent", "oauth-ready"})
+    @DisplayName("a page that carries a value that works once is not kept, also for the owner")
+    void aPageWithASingleUseValueIsNotKept(String component) {
+        PageRenderer console = renderer(AdminMode.CONSOLE);
+        signIn();
+
+        JsonNode app = page(console, component, trusted()).at("/props/app");
+
+        assertThat(app.path("owner").asBoolean(false)).isTrue();
+        assertThat(app.path("keep").asBoolean(true)).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8932")

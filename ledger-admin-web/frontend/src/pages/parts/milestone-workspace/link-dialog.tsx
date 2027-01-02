@@ -2,6 +2,7 @@
 // Finds a record of the project by number or title and links it to the milestone.
 import { useEffect, useRef, useState } from "react";
 import { useProps } from "@/lib/app";
+import { ask } from "@/lib/ask";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { useLate } from "@/lib/late";
@@ -23,7 +24,7 @@ interface Candidate {
 
 /** The records that the search finds, or that the sign-in has ended; any other answer is a failure. */
 async function candidatesAt(address: string, signal: AbortSignal): Promise<Candidate[] | "signedOut"> {
-  const response = await fetch(address, { cache: "no-store", headers: { Accept: "application/json" }, signal });
+  const response = await ask(address, { cache: "no-store", headers: { Accept: "application/json" }, signal });
   if (response.status === 401 || (response.redirected && new URL(response.url).pathname === "/login")) return "signedOut";
   if (!response.ok) throw new Error(`the search was answered with ${response.status}`);
   return (await response.json()) as Candidate[];

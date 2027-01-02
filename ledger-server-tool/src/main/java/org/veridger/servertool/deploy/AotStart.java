@@ -87,6 +87,11 @@ public final class AotStart {
     private static final String CACHE = "app.aot";
     private static final String DRIVER_SETTINGS = "jdbc-driver.yaml";
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
+    /**
+     * One cache is about 160 MB (docs/release-notes/18.4.0.md). The limit keeps the account of the services, which makes the file
+     * that is copied, from having root write as much as that account likes.
+     */
+    private static final long MAX_CACHE_BYTES = 1024L * 1024 * 1024;
     /** Room for the three training runs side by side beside the services and the database that run meanwhile. */
     private static final long MEMORY_TO_BUILD_AT_ONCE = 8L * 1024 * 1024 * 1024;
 
@@ -428,9 +433,8 @@ public final class AotStart {
                     || !Objects.equals(Files.getOwner(made, LinkOption.NOFOLLOW_LINKS), owner)) {
                 return false;
             }
-            try (SeekableByteChannel cache = Files.newByteChannel(made, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
-                    OutputStream copy = Files.newOutputStream(folder.resolve(CACHE), StandardOpenOption.CREATE_NEW)) {
-                return copyAsItStands(cache, copy);
+            try (SeekableByteChannel cache = Files.newByteChannel(made, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                return keepWhole(cache, folder.resolve(CACHE), MAX_CACHE_BYTES);
             }
         } finally {
             FolderRemoval.remove(output);
@@ -447,13 +451,39 @@ public final class AotStart {
     }
 
     /**
-     * Copies as many bytes as {@code from} has when asked once, so that a writer that still holds the file open cannot make the
-     * copy go on.
-     *
-     * @return whether the file had just these bytes; not when it ended before them or grew meanwhile
+     * Copies {@code from} into the new file {@code copy} as {@link #copyAsItStands} does. The file is left only when it is the
+     * whole of it.
      */
-    static boolean copyAsItStands(SeekableByteChannel from, OutputStream to) throws IOException {
+    static boolean keepWhole(SeekableByteChannel from, Path copy, long maxBytes) throws IOException {
+        OutputStream to = Files.newOutputStream(copy, StandardOpenOption.CREATE_NEW);
+        boolean whole = false;
+        try {
+            try (to) {
+                if (!copyAsItStands(from, to, maxBytes)) {
+                    return false;
+                }
+            }
+            whole = true;
+            return true;
+        } finally {
+            if (!whole) {
+                Files.deleteIfExists(copy);
+            }
+        }
+    }
+
+    /**
+     * Copies as many bytes as {@code from} has when asked once, so that a writer that still holds the file open cannot make the
+     * copy go on. A file of more than {@code maxBytes} is not copied at all.
+     *
+     * @return whether the file had just these bytes; not when it has more than {@code maxBytes}, ended before them or grew
+     *         meanwhile
+     */
+    static boolean copyAsItStands(SeekableByteChannel from, OutputStream to, long maxBytes) throws IOException {
         long size = from.size();
+        if (size > maxBytes) {
+            return false;
+        }
         ByteBuffer buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES);
         long left = size;
         while (left > 0) {
