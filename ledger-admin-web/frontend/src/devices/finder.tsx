@@ -5,6 +5,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
 import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ask } from "@/lib/ask";
 import { FOUND_KEY } from "@/lib/found";
 import { t } from "@/lib/i18n";
 import { holdComposingEnter } from "@/lib/ime";
@@ -66,7 +67,7 @@ const NOTHING: Found = { text: "", hits: [], more: false };
 const REST_MILLIS = 200;
 
 async function search(text: string, project: string | null, signal: AbortSignal): Promise<Found> {
-  const answer = await fetch(href("/api/search", { q: text, project }), {
+  const answer = await ask(href("/api/search", { q: text, project }), {
     cache: "no-store",
     headers: { Accept: "application/json" },
     signal,

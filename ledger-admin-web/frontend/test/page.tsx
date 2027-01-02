@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Opens a page of the console as the browser does: from the data that the server put into the document, against a stand-in server.
-import type { HttpClient } from "@inertiajs/core";
+import { HttpCancelledError, type HttpClient } from "@inertiajs/core";
 import { http, router } from "@inertiajs/react";
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -106,6 +106,8 @@ export async function openPage(
   });
   async function reply(config: Parameters<HttpClient["request"]>[0]) {
     const ready = await http.processRequest(config);
+    // a request handler called it off: a browser sends nothing then
+    if (ready.signal !== config.signal && ready.signal?.aborted) throw new HttpCancelledError("the request was called off", ready.url);
     const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
     const request = {
       method: ready.method.toUpperCase(),

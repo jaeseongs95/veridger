@@ -3,23 +3,12 @@
 import { router } from "@inertiajs/react";
 import { navGroups, navHref, type PageProjects, projectOf, rememberedProject } from "@/devices/nav";
 import { pageNames, resolvePage } from "@/pages/resolve";
+import { mayFetchAhead, onNetworkChange } from "./connection";
 import { isAhead } from "./page-visits";
 import type { BaseProps, Device } from "./types";
 
 /** The pause between two fetches ahead: short enough to have the menu within a few seconds, long enough to leave the server idle. */
 export const AHEAD_GAP_MS = 300;
-
-interface Connection {
-  type?: string;
-  saveData?: boolean;
-}
-
-const connection = (): Connection | undefined => (navigator as Navigator & { connection?: Connection }).connection;
-
-export const savesData = (): boolean => connection()?.saveData === true;
-
-/** A touch is fetched ahead only where data costs nothing; a browser that does not say is taken to pay for it. */
-export const onOwnNetwork = (): boolean => !savesData() && ["wifi", "ethernet"].includes(connection()?.type ?? "");
 
 /**
  * An address that starts something or costs something outside the ledger when it is asked for: a sign-in, a download, the end of
@@ -33,7 +22,7 @@ export const startsSomething = (address: string): boolean => /^\/(reauth|api|log
  */
 export function fetchAhead(first: BaseProps, device: Device, names: string[] = pageNames(device)): () => void {
   const { app } = first;
-  if (device !== "desktop" || !app.console || !app.signedIn || savesData()) return () => {};
+  if (device !== "desktop" || !app.console || !app.signedIn) return () => {};
   const code = [...names];
   let menu: string[] | null = null;
   let last = "";
@@ -41,11 +30,16 @@ export function fetchAhead(first: BaseProps, device: Device, names: string[] = p
   let busy = "";
   let stopped = false;
   let timer = 0;
+  /** Nothing is fetched on the network of now; the next step waits for another one. */
+  let waits = false;
   const later = () => {
     if (!stopped) timer = window.setTimeout(step, AHEAD_GAP_MS);
   };
   function step(): void {
     if (busy || (last && router.getPrefetching(last))) return later();
+    // asked at every step, so that another network counts from the next one
+    waits = !mayFetchAhead();
+    if (waits) return;
     const name = code.shift();
     if (name !== undefined) {
       void resolvePage(name, device)
@@ -64,6 +58,11 @@ export function fetchAhead(first: BaseProps, device: Device, names: string[] = p
     later();
   }
   const stops = [
+    onNetworkChange(() => {
+      if (!waits || !mayFetchAhead()) return;
+      waits = false;
+      later();
+    }),
     router.on("start", ({ detail: { visit } }) => {
       if (isAhead(visit) || visit.async || visit.cancelled) return;
       busy = visit.id;

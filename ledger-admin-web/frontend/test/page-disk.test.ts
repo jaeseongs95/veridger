@@ -2,53 +2,10 @@
 // What the kept pages on the disk promise, against a small stand-in for IndexedDB, which jsdom does not have.
 import { veridgerCase, veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { clearDisk, closeDisk, generation, readDisk, writeDisk } from "@/lib/page-disk";
+import { clearDisk, closeDisk, generation, KEPT_PAGES, MAX_AGE_MS, readDisk, writeDisk } from "@/lib/page-disk";
+import { standIn } from "./idb";
 
 veridgerKind("UNIT");
-
-/** Stores in memory. A request ends in a later microtask, and its transaction once none is left. */
-function standIn() {
-  const stores: Record<string, Map<unknown, unknown>> = { pages: new Map(), meta: new Map() };
-  let broken = 0;
-  const database = {
-    objectStoreNames: { contains: (name: string) => name in stores },
-    close() {},
-    transaction() {
-      if (broken > 0) {
-        broken -= 1;
-        throw new Error("the connection is closed");
-      }
-      const transaction: { oncomplete?: () => void; onabort?: () => void; objectStore: (name: string) => object } = {
-        objectStore: (name) => {
-          const store = stores[name]!;
-          return {
-            get: (key: unknown) => request(() => store.get(key)),
-            put: (value: unknown, key: unknown) => request(() => store.set(key, value)),
-            delete: (key: unknown) => request(() => store.delete(key)),
-            clear: () => request(() => store.clear()),
-            getAll: () => request(() => [...store.values()]),
-            getAllKeys: () => request(() => [...store.keys()]),
-          };
-        },
-      };
-      setImmediate(() => transaction.oncomplete?.());
-      return transaction;
-    },
-  };
-  function request(work: () => unknown) {
-    const asked: { onsuccess?: () => void; result?: unknown } = {};
-    queueMicrotask(() => {
-      asked.result = work();
-      asked.onsuccess?.();
-    });
-    return asked;
-  }
-  return {
-    open: () => request(() => database),
-    break: (times: number) => void (broken = times),
-    pages: stores["pages"]!,
-  };
-}
 
 let disk: ReturnType<typeof standIn>;
 
@@ -102,4 +59,38 @@ test("after a clearing that failed, nothing is read until one succeeds", veridge
   await clearDisk();
   await writeDisk("/next", { page: 2 }, generation());
   expect(await readDisk(() => true)).toEqual([["/next", { page: 2 }]]);
+}));
+
+test("the disk holds no more than the number that is kept, and lets the oldest go", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD01", async () => {
+  const now = Date.now();
+  for (let index = 0; index <= KEPT_PAGES; index += 1) await writeDisk(`/p${index}`, { at: now - KEPT_PAGES + index }, generation());
+
+  expect(disk.pages.size).toBe(KEPT_PAGES);
+  expect(disk.pages.has("/p0")).toBe(false);
+  expect(disk.pages.has(`/p${KEPT_PAGES}`)).toBe(true);
+}));
+
+test("a write takes out what is older than a sign-in session can live", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD02", async () => {
+  await writeDisk("/old", { at: Date.now() - MAX_AGE_MS }, generation());
+  await writeDisk("/new", { at: Date.now() }, generation());
+
+  expect([...disk.pages.keys()]).toEqual(["/new"]);
+}));
+
+test("a database that another tab holds is not waited for, and its late connection is closed", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD03", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  disk.hold();
+
+  expect(await generation()).toBeNull();
+  await writeDisk("/page", { at: Date.now() }, generation());
+  expect(await readDisk(() => true)).toEqual([]);
+  await clearDisk();
+
+  disk.release();
+  expect(disk.closed()).toBe(1);
+  // the clearing did not happen, so nothing is read before one does
+  expect(await readDisk(() => true)).toEqual([]);
+  await clearDisk();
+  await writeDisk("/page", { at: Date.now() }, generation());
+  expect((await readDisk(() => true)).map(([url]) => url)).toEqual(["/page"]);
 }));

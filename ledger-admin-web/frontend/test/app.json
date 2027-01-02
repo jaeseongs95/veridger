@@ -5,6 +5,7 @@
  "deviceChosen": false,
  "console": true,
  "signedIn": true,
+ "owner": true,
  "oauthEnabled": true,
   "attachments": true,
  "sourceUrl": "https://github.com/jaeseongs95/veridger",

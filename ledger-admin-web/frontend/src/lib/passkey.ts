@@ -2,6 +2,7 @@
 // The passkey ceremonies, with the WebAuthn API of the browser. The options and the answers travel as JSON in which every byte
 // string is base64url text, as the WebAuthn support of Spring Security reads them.
 
+import { ask } from "./ask";
 import { forgetPages } from "./page-cache";
 import { isOld } from "./page-state";
 
@@ -33,7 +34,9 @@ async function post<T>(path: string, csrf: string | null, body?: Json): Promise<
   if (isOld()) throw new Error("the page has not been checked");
   // a write that does not pass through the pages: what was kept before it, or during it, may say something else now
   forgetPages();
-  const response = await fetch(path, { method: "POST", headers, body: body && JSON.stringify(body) }).finally(forgetPages);
+  // in a sign-in a 401 says that the passkey is not the right one, not that a session has ended
+  const send = path === "/login/webauthn" || path.startsWith("/webauthn/authenticate/") ? fetch : ask;
+  const response = await send(path, { method: "POST", headers, body: body && JSON.stringify(body) }).finally(forgetPages);
   if (!response.ok) throw new RefusedRequest(response.status);
   return (await response.json()) as T;
 }

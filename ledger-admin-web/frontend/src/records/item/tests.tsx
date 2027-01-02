@@ -3,6 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useKit } from "@/devices/kit";
 import { useProps } from "@/lib/app";
+import { ask } from "@/lib/ask";
 import { t } from "@/lib/i18n";
 import { label } from "@/lib/labels";
 import { href, recordHref } from "@/lib/links";
@@ -95,7 +96,7 @@ function useScopeCases(first: CaseStanding[], total: number, met: boolean) {
   return useParts(first, total, async (from) => {
     const query = { met: String(met), from: String(from) };
     const address = entity === "task" ? href("/tasks/cases", { id, ...query }) : href(`/issues/${encodeURIComponent(id)}/cases`, query);
-    const response = await fetch(address, { headers: { Accept: "application/json" } });
+    const response = await ask(address, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`the cases answered ${response.status}`);
     return (await response.json()) as CaseStanding[];
   });

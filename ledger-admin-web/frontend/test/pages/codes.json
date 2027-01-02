@@ -922,6 +922,7 @@
    "deviceChosen": false,
    "console": true,
    "signedIn": true,
+   "owner": true,
    "oauthEnabled": true,
    "sourceUrl": "https://github.com/jaeseongs95/veridger",
    "csrf": "tnnKREwkqb6d_YIFxb3LW6JxVSkjnJx3XhMhQOHsC8UJ7hVZ1E2rJygcmo6wxeFm8pD_OccUeBEarPlaZnUQcNGJOvQ5iHBr",
