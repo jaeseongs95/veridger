@@ -33,6 +33,7 @@ import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
@@ -67,15 +68,10 @@ abstract class VeridgerRun implements BuildService<BuildServiceParameters.None>,
 
     /** Holds the parts for this build and empties the folder of one task below them. */
     void prepare(File folder) {
+        // before anything is made, opened or removed
+        requireOwnFolders(folder, false)
         hold(folder.parentFile)
-        folder.mkdirs()
-        // a link would have the files of another folder removed
-        [folder.parentFile, folder].each { File each ->
-            BasicFileAttributes found = Files.readAttributes(each.toPath(), BasicFileAttributes, LinkOption.NOFOLLOW_LINKS)
-            if (found.isSymbolicLink() || found.isOther()) {
-                throw new GradleException("veridger: ${each} is a link; remove it, so that the build makes a folder of its own there")
-            }
-        }
+        requireOwnFolders(folder, true)
         File[] files = folder.listFiles()
         if (files == null) {
             throw new GradleException("veridger: the files of ${folder} cannot be listed; make it a folder that the build can read")
@@ -84,6 +80,40 @@ abstract class VeridgerRun implements BuildService<BuildServiceParameters.None>,
             if (file.isFile()) {
                 file.delete()
             }
+        }
+    }
+
+    /**
+     * Refuses a link on the way to a folder, which would have the files of another folder made and removed; the adapter writes
+     * the parts by the same rule. With {@code make}, the folders that are missing are made one at a time, and each is looked at
+     * once it is there, so that a link that came in between is refused too.
+     */
+    private static void requireOwnFolders(File folder, boolean make) {
+        Path path = folder.toPath().toAbsolutePath().normalize()
+        Path current = path.root
+        for (Path segment : path) {
+            current = current.resolve(segment)
+            BasicFileAttributes found = attributesOf(current)
+            if (found == null && make) {
+                current.toFile().mkdir()
+                found = attributesOf(current)
+            }
+            if (found != null && (found.isSymbolicLink() || found.isOther())) {
+                throw new GradleException("veridger: ${current} is a link; remove it, so that the build makes a folder of its own there")
+            }
+            // nothing is below what is missing or no folder; making or listing it says so
+            if (found == null || !found.isDirectory()) {
+                return
+            }
+        }
+    }
+
+    /** What is at the path itself, never what a link points to; null when nothing is there. */
+    private static BasicFileAttributes attributesOf(Path path) {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes, LinkOption.NOFOLLOW_LINKS)
+        } catch (NoSuchFileException missing) {
+            return null
         }
     }
 
@@ -103,7 +133,7 @@ abstract class VeridgerRun implements BuildService<BuildServiceParameters.None>,
         }
         FileChannel channel
         try {
-            lockFile.parent.toFile().mkdirs()
+            requireOwnFolders(lockFile.parent.toFile(), true)
             channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
         } catch (IOException refused) {
             throw new GradleException("veridger: ${parts} cannot be kept from other builds, for its lock file cannot be opened: "

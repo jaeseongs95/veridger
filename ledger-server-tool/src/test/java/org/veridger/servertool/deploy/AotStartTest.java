@@ -3,6 +3,7 @@
 package org.veridger.servertool.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -362,15 +363,49 @@ class AotStartTest {
     void aGrowingFileIsNotCopiedWithoutEnd() throws Exception {
         ByteArrayOutputStream copy = new ByteArrayOutputStream();
 
-        assertThat(AotStart.copyAsItStands(new Endless(5), copy)).isFalse();
+        assertThat(AotStart.copyAsItStands(new Endless(5), copy, 5)).isFalse();
 
         assertThat(copy.size()).isEqualTo(5);
         Path file = Files.writeString(root.resolve("made"), "cache");
         try (SeekableByteChannel whole = Files.newByteChannel(file)) {
             copy.reset();
-            assertThat(AotStart.copyAsItStands(whole, copy)).isTrue();
+            assertThat(AotStart.copyAsItStands(whole, copy, 5)).isTrue();
         }
         assertThat(copy.toString(StandardCharsets.UTF_8)).isEqualTo("cache");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA01")
+    @Test
+    @DisplayName("a file of as many bytes as the limit is copied, and one byte more is refused with nothing written")
+    void aFileAboveTheLimitIsNotCopied() throws Exception {
+        Path made = Files.writeString(root.resolve("made"), "cache");
+        ByteArrayOutputStream copy = new ByteArrayOutputStream();
+        try (SeekableByteChannel from = Files.newByteChannel(made)) {
+            assertThat(AotStart.copyAsItStands(from, copy, 4)).isFalse();
+            assertThat(copy.size()).isZero();
+            assertThat(AotStart.copyAsItStands(from, copy, 5)).isTrue();
+        }
+        assertThat(copy.toString(StandardCharsets.UTF_8)).isEqualTo("cache");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWA02")
+    @Test
+    @DisplayName("a copy that is refused, cut short or failing leaves no file behind")
+    void aCopyThatIsNotWholeIsRemoved() throws Exception {
+        Path kept = root.resolve("app.aot");
+
+        assertThat(AotStart.keepWhole(new Endless(6), kept, 5)).isFalse();
+        assertThat(kept).doesNotExist();
+        assertThat(AotStart.keepWhole(new Endless(5), kept, 5)).isFalse();
+        assertThat(kept).doesNotExist();
+        assertThatThrownBy(() -> AotStart.keepWhole(new Unreadable(5), kept, 5)).isInstanceOf(IOException.class);
+        assertThat(kept).doesNotExist();
+
+        Path made = Files.writeString(root.resolve("made"), "cache");
+        try (SeekableByteChannel from = Files.newByteChannel(made)) {
+            assertThat(AotStart.keepWhole(from, kept, 5)).isTrue();
+        }
+        assertThat(kept).hasContent("cache");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8858")
@@ -527,6 +562,45 @@ class AotStartTest {
             int count = target.remaining();
             target.position(target.limit());
             return count;
+        }
+
+        @Override
+        public int write(ByteBuffer source) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long position() {
+            return 0;
+        }
+
+        @Override
+        public SeekableByteChannel position(long newPosition) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SeekableByteChannel truncate(long newSize) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+            // nothing to close
+        }
+    }
+
+    /** A file of {@code size} bytes that cannot be read. */
+    private record Unreadable(long size) implements SeekableByteChannel {
+
+        @Override
+        public int read(ByteBuffer target) throws IOException {
+            throw new IOException("unreadable");
         }
 
         @Override
