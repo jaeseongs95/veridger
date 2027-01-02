@@ -250,6 +250,9 @@ class WorkRuleApplyTest {
         sets.retireSharedSet(apart, TestOwners.OWNER);
         assertThatThrownBy(() -> propose(s, "claude:lost", apart, WorkRuleDraftAction.ADD, null, "Lost"))
                 .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_RETIRED, apart, applying));
-        assertThat(propose(s, "claude:lost", "COMMON", WorkRuleDraftAction.ADD, null, "For everybody")).startsWith("COMMON-P-");
+        String forEverybody = propose(s, "claude:lost", "COMMON", WorkRuleDraftAction.ADD, null, "For everybody");
+        // every test shares that set: nothing of this one stays waiting there
+        s.bean(WorkRuleDraftService.class).decideProposalAsOwner("COMMON", forEverybody, false, WHY, 0L, 0L, TestOwners.OWNER);
+        assertThat(forEverybody).startsWith("COMMON-P-");
     }
 }

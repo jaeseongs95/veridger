@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -84,9 +85,11 @@ class BatchReadsTest {
                 BatchOpInput.Save.of("issue", Fields.of(s.issueFields("one")), Scenario.REASON, null, null),
                 BatchOpInput.Save.of("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
         LedgerException late;
+        Instant before = s.ctx().clock().instant();
+        Thread writer = Thread.currentThread();
         // the token runs out once the first operation has written its issue: the proof of the second one must say so
         s.ctx().spy().watch(sql -> {
-            if (INSERT_ISSUE.matcher(sql).matches()) {
+            if (Thread.currentThread() == writer && INSERT_ISSUE.matcher(sql).matches()) {
                 s.ctx().clock().advance(Duration.ofDays(1));
             }
         });
@@ -98,6 +101,7 @@ class BatchReadsTest {
         } finally {
             s.ctx().spy().watch(_ -> {
             });
+            s.ctx().clock().set(before);
         }
         assertThat(late.details()).containsAllEntriesOf(Map.of("op_index", List.of("2")));
         assertThat(s.issueCountInProject()).isZero();
