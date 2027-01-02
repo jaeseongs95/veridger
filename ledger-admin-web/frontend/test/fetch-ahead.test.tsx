@@ -83,16 +83,15 @@ test("on a cellular network nothing is fetched ahead: not the menu, not under a 
   withPointer();
   onNetwork({ type: "cellular" });
   const issues = await sample("issues");
-  const { user, sent } = await openPage(issues);
+  const { sent } = await openPage(issues);
   vi.useFakeTimers();
   startAhead(issues.props);
 
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 3));
-  vi.useRealTimers();
   fireEvent.touchStart(menuLink(t("nav.tasks")));
-  await user.hover(menuLink(t("nav.tasks")));
+  fireEvent.mouseEnter(menuLink(t("nav.tasks")));
   // longer than the delay of a hover
-  await act(() => new Promise((done) => setTimeout(done, 150)));
+  await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS));
 
   expect(sent).toHaveLength(0);
 }));
