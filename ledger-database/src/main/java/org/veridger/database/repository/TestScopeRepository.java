@@ -10,6 +10,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -71,8 +72,8 @@ public class TestScopeRepository {
             + LINKS_WITH_PATTERN + ":kindKind AND pattern = :kind";
     private static final String IN_ORDER_OF_OWNER = " ORDER BY owner_entity, owner_id, link_no";
     private static final String MATCHING = LINKS_OF_CASE_AND_KIND + IN_ORDER_OF_OWNER;
-    private static final String MATCHING_WITH_TAGS = LINKS_OF_CASE_AND_KIND + " UNION ALL " + LINKS_WITH_PATTERN
-            + ":tagKind AND pattern IN (:tags)" + IN_ORDER_OF_OWNER;
+    private static final String LINKS_OF_TAGS = LINKS_WITH_PATTERN + ":tagKind AND pattern IN (:tags)";
+    private static final String MATCHING_WITH_TAGS = LINKS_OF_CASE_AND_KIND + " UNION ALL " + LINKS_OF_TAGS + IN_ORDER_OF_OWNER;
 
     private static final int BATCH = 1000;
     private static final List<String> MEMBER_COLUMNS = List.of("owner_entity", "owner_id", "case_id", "project_id",
@@ -123,16 +124,26 @@ public class TestScopeRepository {
      */
     public Map<Owner, List<Link>> linksMatching(String project, String milestone, String caseId, String kindCode,
             Collection<String> tags) {
-        JdbcClient.StatementSpec spec = jdbc.sql(tags.isEmpty() ? MATCHING : MATCHING_WITH_TAGS)
+        List<List<String>> chunks = InLists.chunks(tags);
+        JdbcClient.StatementSpec spec = jdbc.sql(chunks.isEmpty() ? MATCHING : MATCHING_WITH_TAGS)
                 .param("project", project).param("milestone", milestone)
                 .param("caseKind", TestPatternKind.CASE.name()).param("case", caseId)
                 .param("kindKind", TestPatternKind.KIND.name()).param("kind", kindCode);
-        if (!tags.isEmpty()) {
-            spec = spec.param("tagKind", TestPatternKind.TAG.name()).param("tags", List.copyOf(tags));
+        if (!chunks.isEmpty()) {
+            spec = spec.param("tagKind", TestPatternKind.TAG.name()).param("tags", chunks.getFirst());
+        }
+        List<Link> found = new ArrayList<>(spec.query((rs, _) -> linkRow(rs)).list());
+        if (chunks.size() > 1) {
+            // the further tags are read by themselves, so that no link of the case or of its kind comes twice
+            for (List<String> chunk : chunks.subList(1, chunks.size())) {
+                found.addAll(jdbc.sql(LINKS_OF_TAGS).param("project", project).param("milestone", milestone)
+                        .param("tagKind", TestPatternKind.TAG.name()).param("tags", chunk)
+                        .query((rs, _) -> linkRow(rs)).list());
+            }
+            found.sort(Comparator.comparing(Link::ownerEntity).thenComparing(Link::ownerId).thenComparingInt(Link::linkNo));
         }
         Map<Owner, List<Link>> out = new LinkedHashMap<>();
-        spec.query((rs, _) -> linkRow(rs)).list()
-                .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
+        found.forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
         return out;
     }
 
@@ -308,6 +319,9 @@ public class TestScopeRepository {
 
     /** The links of the records of a project of the kinds {@code entities}, by owner, each list in the order of the number. */
     public Map<Owner, List<Link>> linksOfProject(String project, Collection<String> entities) {
+        if (entities.isEmpty()) {
+            return Map.of();
+        }
         Map<Owner, List<Link>> out = new LinkedHashMap<>();
         jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project AND owner_entity IN (:entities) "
                 + "ORDER BY owner_entity, owner_id, link_no")
