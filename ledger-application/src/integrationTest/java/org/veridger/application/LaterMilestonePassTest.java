@@ -40,6 +40,7 @@ class LaterMilestonePassTest {
     /** Both milestones, in this order, with the one case linked to each and not run in either. */
     private static void linkToBoth(Scenario s) {
         TestRuns.enable(s, EARLIER);
+        TestRuns.attribute(s, "test_gate", "Y");
         s.ensureMilestone(LATER);
         TestRuns.sync(s, EARLIER, CASE);
         TestRuns.sync(s, LATER, CASE);
