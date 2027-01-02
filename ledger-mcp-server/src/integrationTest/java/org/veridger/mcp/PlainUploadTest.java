@@ -231,6 +231,9 @@ class PlainUploadTest {
             for (int seq = 0; seq < files.length; seq++) {
                 HttpAnswer<String> taken = http.put(staged.files().get(seq).ticket(), files[seq], type);
                 assertThat(taken.statusCode()).as("%s: %s", type, taken.body()).isEqualTo(200);
+            }
+            // the bundle is sealed, and its files can be read, once the last of them is there
+            for (int seq = 0; seq < files.length; seq++) {
                 assertThat(stored(session, http, author, staged.attachmentId(), seq)).as("type %s", type).isEqualTo(files[seq]);
             }
         }

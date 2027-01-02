@@ -396,7 +396,9 @@ class RecordCoverageTest {
         twoCases(s);
         String task = taskIn(s, "both asked back", "1. Pays\n2. Ships\n");
         link(s, "task", task, TestRuns.caseId(s, "r::one"), 1);
-        String lost = TestRuns.caseId(s, "r::two");
+        // dropped is a case that leaves the scope before it is met: one without a result
+        TestRuns.sync(s, MILESTONE, "r::one", "r::two", "r::lost");
+        String lost = TestRuns.caseId(s, "r::lost");
         batch(s, TestRuns.rule(s, "task", task, null, "CASE", lost), TestRuns.rule(s, "task", task, "EXCLUDE", "CASE", lost));
         editTask(s, task, "1. Pays\n");
         complete(s, "task", task);
