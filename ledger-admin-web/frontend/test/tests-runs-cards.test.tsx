@@ -116,8 +116,8 @@ test("a specification lists the cases that check it, one without a test marked, 
   const spec = {
     ...(page.props.spec as object),
     testCases: [
-      { caseId: "CASE-TESTED", title: "Stored once", withoutTest: false, standings: [{ milestone: "2.0.0", standing: "MET" }] },
-      { caseId: "CASE-BARE", title: "Stored after a retry", withoutTest: true, standings: [{ milestone: "2.0.0", standing: "NOT_RUN" }] },
+      { linkNo: 1, caseId: "CASE-TESTED", title: "Stored once", withoutTest: false, standings: [{ milestone: "2.0.0", standing: "MET" }] },
+      { linkNo: 2, caseId: "CASE-BARE", title: "Stored after a retry", withoutTest: true, standings: [{ milestone: "2.0.0", standing: "NOT_RUN" }] },
     ],
   };
   const { user } = await openPage(withProps(page, { spec }));
