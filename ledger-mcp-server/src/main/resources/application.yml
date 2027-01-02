@@ -7,6 +7,11 @@ spring:
       max-file-size: 256KB
       max-request-size: 272KB
       file-size-threshold: 256KB
+  mvc:
+    formcontent:
+      filter:
+        # No address takes a form with PUT, PATCH or DELETE, and this filter would read the body of a plain upload as one.
+        enabled: false
   messages:
     # the bundles of the domain (error codes, validation reasons) and of this server (tool and argument texts)
     basename: messages/ledger-errors,messages/ledger-subjects,messages/ledger-reasons,messages/mcp

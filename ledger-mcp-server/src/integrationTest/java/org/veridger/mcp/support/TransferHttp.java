@@ -91,8 +91,15 @@ public final class TransferHttp {
 
     /** Sends a whole file as the body of one plain request, as {@code curl -T} does: it names no client version. */
     public HttpAnswer<String> put(@Nullable String ticket, byte[] file) throws IOException, InterruptedException {
-        return send(withTicket(requestWithoutVersion(UPLOAD_PATH), TransferHeaders.UPLOAD, ticket)
-                .method("PUT").body(file));
+        return put(ticket, file, null);
+    }
+
+    /** As {@link #put(String, byte[])}, naming {@code contentType} for the body, or none for null. */
+    public HttpAnswer<String> put(@Nullable String ticket, byte[] file, @Nullable String contentType)
+            throws IOException, InterruptedException {
+        TestHttp.Request request = withTicket(requestWithoutVersion(UPLOAD_PATH), TransferHeaders.UPLOAD, ticket)
+                .method("PUT").body(file);
+        return send(contentType == null ? request : request.header("Content-Type", contentType));
     }
 
     /** Asks for the progress of the upload of an attachment file. */

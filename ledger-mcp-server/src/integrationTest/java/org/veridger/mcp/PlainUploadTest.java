@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -215,6 +216,23 @@ class PlainUploadTest {
         HttpAnswer<String> refused = http.put(wrong.files().getFirst().uploadTicket(), new byte[0]);
         assertThat(refused.statusCode()).isEqualTo(409);
         assertThat(refused.body()).contains("ARTIFACT_HASH_MISMATCH");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10844")
+    @Test
+    @DisplayName("a plain upload is stored byte for byte whatever Content-Type it names, also that of a form")
+    void theContentTypeDoesNotChangeAPlainUpload(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-type", "issue");
+        // broken percent escapes, which no form can be read from, and text that reads as the fields of a form
+        byte[][] files = {"%zz and 100%".getBytes(StandardCharsets.UTF_8), "a=b&c".getBytes(StandardCharsets.UTF_8)};
+        for (@Nullable String type : Arrays.asList(null, "application/octet-stream", "application/x-www-form-urlencoded")) {
+            StagedUpload staged = StagedUpload.begin(session, author, files);
+            for (int seq = 0; seq < files.length; seq++) {
+                HttpAnswer<String> taken = http.put(staged.files().get(seq).ticket(), files[seq], type);
+                assertThat(taken.statusCode()).as("%s: %s", type, taken.body()).isEqualTo(200);
+                assertThat(stored(session, http, author, staged.attachmentId(), seq)).as("type %s", type).isEqualTo(files[seq]);
+            }
+        }
     }
 
     private static long received(McpSession session, TransferHttp http, String ticket, String uploadId) throws Exception {
