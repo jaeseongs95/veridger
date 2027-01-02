@@ -71,13 +71,15 @@ public sealed interface PinnedDirectory extends AutoCloseable
     }
 
     /**
-     * Whether the ACL of {@code directory} takes nothing from the folders above; false on a host without such ACLs. A symbolic
-     * link or reparse point at {@code directory} is refused.
+     * Whether the ACL of {@code directory} takes nothing from the folders above; false on a host without such ACLs and for a
+     * folder of another provider. A symbolic link or reparse point at {@code directory} is refused.
      */
     static boolean keepsOutInherited(Path directory) throws IOException {
+        if (!Objects.equals(directory.getFileSystem(), FileSystems.getDefault())) {
+            return false;
+        }
         PathGuards.requireNotLink(directory);
-        return Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()
-                && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
+        return WindowsPinnedDirectory.isSupported() && WindowsPinnedDirectory.keepsOutInherited(directory.toAbsolutePath());
     }
 
     /**
@@ -89,8 +91,11 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * @throws java.nio.file.AccessDeniedException when this account may not change the ACL of the folder
      */
     static void keepOutInherited(Path directory) throws IOException {
+        if (!Objects.equals(directory.getFileSystem(), FileSystems.getDefault())) {
+            return;
+        }
         PathGuards.requireNotLink(directory);
-        if (Objects.equals(directory.getFileSystem(), FileSystems.getDefault()) && WindowsPinnedDirectory.isSupported()) {
+        if (WindowsPinnedDirectory.isSupported()) {
             WindowsPinnedDirectory.keepOutInherited(directory.toAbsolutePath());
         }
     }

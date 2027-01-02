@@ -63,7 +63,7 @@ class AcceptedEncodingResolver extends EncodedResourceResolver {
     /** The {@code q} among the parameters, 1 without one; one that breaks its grammar counts as 0. */
     private static double weight(String[] parts) {
         return Arrays.stream(parts).skip(1).map(parameter -> parameter.split("=", 2))
-                .filter(parameter -> parameter[0].strip().equalsIgnoreCase("q"))
+                .filter(parameter -> "q".equalsIgnoreCase(parameter[0].strip()))
                 .mapToDouble(parameter -> parameter.length == 2 && WEIGHT.matcher(parameter[1].strip()).matches()
                         ? Double.parseDouble(parameter[1].strip()) : 0)
                 .min().orElse(1);

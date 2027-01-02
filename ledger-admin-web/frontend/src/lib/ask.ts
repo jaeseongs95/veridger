@@ -7,11 +7,7 @@ async function endsSession(response: Response): Promise<boolean> {
   if (response.redirected && new URL(response.url).pathname === "/login") return true;
   if (response.status !== 401) return false;
   // the one 401 of a person who is signed in: a passkey that was not accepted
-  const problem = (await response
-    .clone()
-    .json()
-    .catch(() => null)) as { code?: string } | null;
-  return problem?.code !== "PASSKEY_ASSERTION_INVALID";
+  return !(await response.clone().text()).includes('"PASSKEY_ASSERTION_INVALID"');
 }
 
 /** `fetch`, whose answer the caller reads as before. */
