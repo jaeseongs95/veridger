@@ -226,7 +226,7 @@ class WriteOpsBoundaryTest {
         CorrectOperation correctOp = TestBeans.assemble(CorrectOperation.class, List.of(gate, mock(ReceiptService.class), rows,
                 mock(HistoryWriter.class), FIXED_CLOCK, historyRows, mock(AttachmentLinks.class), mock(LedgerJson.class),
                 mock(VerificationRepository.class), mock(AdrRepository.class), mock(CaseDemands.class),
-                mock(WorkParticipants.class)));
+                mock(ItemChecks.class), mock(WorkParticipants.class)));
         var resolution = correctOp.resolve(CorrectCommand.of("op-c", 99L, "attempted correction reason"));
         assertThat(resolution.failure()).satisfies(refusal("history_id", ValidationReason.CANNOT_BE_SAVED, HistoryEntity.RULE.token()));
         assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));
