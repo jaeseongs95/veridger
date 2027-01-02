@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -38,6 +39,12 @@ public class PageRenderer {
     static final String INERTIA_LOCATION = "X-Inertia-Location";
     /** What an answer of a page depends on: the protocol and the build of the asking page, and the kind of its device. */
     static final String VARY = "X-Inertia, X-Inertia-Version, User-Agent, Sec-CH-UA-Mobile";
+
+    /**
+     * How an HTML page is kept: not at all, and as it is. A script that a proxy puts into a page is one the content security
+     * policy refuses, so the proxy is told not to change it.
+     */
+    public static final CacheControl HTML_CACHE_CONTROL = CacheControl.noStore().noTransform();
 
     /** The component of the sign-in page (src/pages/shared/login.tsx). */
     private static final String SIGN_IN_PAGE = "login";
@@ -106,6 +113,7 @@ public class PageRenderer {
         }
         String title = HtmlUtils.htmlEscape(messages.getMessage("app.name", null, locale));
         String device = String.valueOf(app.get("device"));
+        headers.setCacheControl(HTML_CACHE_CONTROL);
         return new Rendered(HTML_TYPE, headers, assets.document(locale, title, data, component, device));
     }
 
