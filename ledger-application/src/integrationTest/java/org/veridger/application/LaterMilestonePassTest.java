@@ -72,7 +72,12 @@ class LaterMilestonePassTest {
         TestRuns.publish(s, LATER, "PASS", CASE);
         close(s, LATER);
 
-        assertThat(unmet(s, EARLIER)).isZero();
+        assertThat(s.bean(MilestoneService.class).readiness(s.projectId(), true)).filteredOn(m -> EARLIER.equals(m.name()))
+                .singleElement().satisfies(m -> {
+                    assertThat(m.testsUnmet()).isZero();
+                    assertThat(m.testsTotal()).isEqualTo(1);
+                    assertThat(m.testsPassed()).as("it passed in the later milestone alone").isZero();
+                });
         CatalogService catalog = s.bean(CatalogService.class);
         var project = catalog.projects(new CatalogService.ProjectsQuery(null, null, s.projectId(), null)).items();
         assertThat(catalog.milestonesByProject(project, true).get(s.projectId()))

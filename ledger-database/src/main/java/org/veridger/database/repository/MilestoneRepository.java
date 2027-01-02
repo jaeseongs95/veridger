@@ -70,14 +70,14 @@ public class MilestoneRepository {
      */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-            long sortOrder, long testsUnmet, long testsTotal, long unverifiedIssues, long unverifiedSpecs,
+            long sortOrder, long testsUnmet, long testsTotal, long testsPassed, long unverifiedIssues, long unverifiedSpecs,
             long unverifiedTasks, long version, long openEarlier, long reportedIssues, long reportedSpecs,
             long reportedTasks) {
 
-        /** This row with another number of unmet tests. */
+        /** This row with another number of unmet tests; what passed in the milestone itself stays. */
         public Readiness withTestsUnmet(long unmet) {
             return new Readiness(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks,
-                    totalTasks, sortOrder, unmet, testsTotal, unverifiedIssues, unverifiedSpecs, unverifiedTasks, version,
+                    totalTasks, sortOrder, unmet, testsTotal, testsPassed, unverifiedIssues, unverifiedSpecs, unverifiedTasks, version,
                     openEarlier, reportedIssues, reportedSpecs, reportedTasks);
         }
 
@@ -334,7 +334,7 @@ public class MilestoneRepository {
                 rs.getLong("open_specs"), rs.getLong("total_specs"),
                 rs.getLong("open_tasks"), rs.getLong("total_tasks"),
                 rs.getLong("sort_order"), rs.getLong("tests_unmet"),
-                rs.getLong("tests_total"), rs.getLong("unverified_issues"),
+                rs.getLong("tests_total"), rs.getLong("tests_total") - rs.getLong("tests_unmet"), rs.getLong("unverified_issues"),
                 rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"),
                 rs.getLong("version"), rs.getLong("open_earlier"), rs.getLong("reported_issues"),
                 rs.getLong("reported_specs"), rs.getLong("reported_tasks"));
