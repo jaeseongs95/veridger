@@ -7,6 +7,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { t } from "@/lib/i18n";
 import { ask } from "@/lib/ask";
+import { FOUND_KEY } from "@/lib/found";
 import { askedNow, forgetPages, KEPT_PAGES, keepPage, keptPage, MAX_AGE_MS } from "@/lib/page-cache";
 import { closeDisk } from "@/lib/page-disk";
 import { isOld, SLOW_MS } from "@/lib/page-state";
@@ -23,6 +24,7 @@ veridgerKind("UNIT");
 // what a test leaves in the modules and the browser, also when it failed
 afterEach(() => {
   forgetLoaded();
+  localStorage.clear();
   sessionStorage.clear();
   forgetPages();
   // the next test has a disk of its own, or none
@@ -600,4 +602,44 @@ test("a navigation that a newer one replaced before it was sent is not sent", ve
   await answered();
 
   expect(sent.map((one) => new URL(one.url, location.origin).pathname)).toEqual(["/specs"]);
+}));
+
+const FOUND = JSON.stringify([{ entity: "issue", id: "STUDIO-I-0002", title: "The export loses a second", state: "VERIFIED" }]);
+
+/** A page of one who is signed in and has found records, which using the console does not take away. */
+async function withFoundRecords() {
+  const tasks = await sample("tasks");
+  const opened = await openPage("issues", { storage: { [FOUND_KEY]: FOUND } });
+  opened.answer(() => ({ page: tasks }));
+  await opened.user.click(menuLink(t("nav.tasks")));
+  await heading(t("nav.tasks"));
+  await opened.answered();
+  expect(localStorage.getItem(FOUND_KEY), "still signed in").toBe(FOUND);
+  return opened;
+}
+
+test.each<[string, () => Promise<unknown>]>([
+  [
+    "a request beside the pages is refused",
+    async () => {
+      await withFoundRecords();
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 401 }));
+      await ask("/api/search?q=a");
+    },
+  ],
+  [
+    "the person signs out",
+    async () => {
+      const signIn = await sample("login");
+      const { answer, answered } = await withFoundRecords();
+      answer(() => ({ page: signIn }));
+      act(() => void postOnce("/logout"));
+      await answered();
+    },
+  ],
+  ["the document opens at the sign-in page", () => openPage("login", { app: { signedIn: false }, storage: { [FOUND_KEY]: FOUND } })],
+])("the records found before are forgotten when %s", veridgerCase("PG_LEDGER_MCP-TC-UNIT-NEWD18", async (_, end) => {
+  await end();
+
+  await waitFor(() => expect(localStorage.getItem(FOUND_KEY)).toBeNull());
 }));

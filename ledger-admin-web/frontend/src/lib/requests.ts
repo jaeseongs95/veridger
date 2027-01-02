@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { http, HttpResponseError, type HttpResponse, type RequestPayload, router, type VisitOptions } from "@inertiajs/core";
 import { mayFetchAhead } from "./connection";
+import { forgetFound } from "./found";
 import { isOld, standing } from "./page-state";
 import { isAhead, sessionEnded, UNSENT } from "./page-visits";
 import { tellTrouble } from "./trouble";
@@ -74,6 +75,8 @@ export function connectRequests(first: { component: string; props: BaseProps }):
   shown = 0;
   pending.clear();
   tellTrouble(null);
+  // opened at the sign-in page: what an earlier sign-in found is not kept for whoever comes next
+  if (first.component === "login") forgetFound();
   const keepPage = (answer: HttpResponse) => {
     if (writes > 0 && answer.status >= 500) throw new KeepsPage("navigation.writeFailed");
     if (!answer.headers["x-inertia"]) {
@@ -83,6 +86,8 @@ export function connectRequests(first: { component: string; props: BaseProps }):
       throw new KeepsPage("navigation.sessionExpired");
     }
     const page = JSON.parse(answer.data) as { component: string; props: BaseProps };
+    // also after signing out and ending the present session, which lead here
+    if (page.component === "login") forgetFound();
     if (page.component === "login" && app.signedIn && open !== "login" && !ENDS_SESSION.test(asked)) {
       sessionEnded();
       throw new KeepsPage("navigation.sessionExpired");
