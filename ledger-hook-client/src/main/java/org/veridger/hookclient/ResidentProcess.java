@@ -42,11 +42,14 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
         if (!handle.isAlive() || ProcStat.isZombieOrDead(handle.pid(), true)) {
             return false;
         }
-        Optional<String> account = ProcessAccount.nameOf(handle);
+        return isWriter(ProcessAccount.nameOf(handle), startOf(handle), processStart);
+    }
+
+    /** The comparison apart from the process, for the facts of one that this account may not be able to look at. */
+    static boolean isWriter(Optional<String> account, long started, long processStart) {
         if (account.isPresent() && !Objects.equals(account, ProcessAccount.name())) {
             return false;
         }
-        long started = startOf(handle);
         // where the platform tells no start time, the program has written none: the pid and the account are all there is to compare
         return started == processStart && (started != 0 || account.isPresent());
     }
